@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+.venv-bpy/
+*.blend1
+renders/tmp/
+.env
+.env.*
+.vercel/
+dist/
+__pycache__/
+.DS_Store
