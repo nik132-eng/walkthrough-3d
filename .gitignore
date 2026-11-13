@@ -9,3 +9,4 @@ renders/tmp/
 dist/
 __pycache__/
 .DS_Store
+blender/out/
