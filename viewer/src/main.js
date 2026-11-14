@@ -46,7 +46,8 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------------------------------------------------------------- state
-const S = { x: 7.2, y: 5.6, onStair: false, h: 0, yaw: 0.6, pitch: -0.05, fov: 68, mode: 'day', style: 0 };
+// portrait phones get a taller field of view so rooms do not feel cropped
+const S = { x: 7.2, y: 5.6, onStair: false, h: 0, yaw: 0.6, pitch: -0.05, fov: window.innerWidth < window.innerHeight ? 84 : 68, mode: 'day', style: 0 };
 let plan, matDefs, lmInfo, assets, nav, house;
 const mats = new Map();          // "name|group" -> material
 const texCache = new Map();
@@ -374,7 +375,7 @@ function measureTap(hit) {
 
 // ---------------------------------------------------------------- input
 const ptrs = new Map();
-let pinch0 = 0, fov0 = 68, moved = 0, downAt = 0;
+let pinch0 = 0, fov0 = S.fov, moved = 0, downAt = 0;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -398,7 +399,7 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinch0 > 0) { S.fov = Math.max(28, Math.min(85, fov0 * (pinch0 / d))); dirty = true; }
+    if (pinch0 > 0) { S.fov = Math.max(28, Math.min(95, fov0 * (pinch0 / d))); dirty = true; }
   }
 });
 function up(e) {
