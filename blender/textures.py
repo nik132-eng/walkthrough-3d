@@ -81,9 +81,9 @@ def planks(name, base, rows=5):
         g = np.roll(grain[r * h:(r + 1) * h], shift, axis=1)
         f = np.roll(fine[r * h:(r + 1) * h], shift, axis=1)
         out[r * h:(r + 1) * h] = b[None, None] * tone * (0.86 + 0.2 * g[..., None] + 0.08 * f[..., None])
-        out[r * h:r * h + 2] *= 0.72
+        out[r * h:r * h + 2] *= 0.82
         jx = (shift * 7) % N
-        out[r * h:(r + 1) * h, jx:jx + 2] *= 0.72
+        out[r * h:(r + 1) * h, jx:jx + 2] *= 0.82
     save(name, out)
 
 
@@ -94,7 +94,7 @@ def main():
     tile("tile_wall", "#EDEAE3", "#D8D4CB", nx=2, ny=1, gw=3, cloud=0.02, grout_col=0.86)
     tile("marble", "#EEEBE6", "#8F8E8C", gw=0, cloud=0.03)
     tile("paver", "#B7A691", "#8F7F6C", nx=2, ny=2, gw=5, cloud=0.12, grout_col=0.62)
-    planks("wood_oak", "#BE9462")
+    planks("wood_oak", "#CDB088")
 
     # greyscale wood grain for tinted furniture
     g = 0.80 + 0.22 * noise(beta=1.7, aniso=(0.10, 2.8), seed=11) + 0.06 * noise(beta=0.6, aniso=(0.04, 3), seed=12)

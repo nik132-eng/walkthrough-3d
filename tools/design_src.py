@@ -56,7 +56,7 @@ F("pj_mat", "pooja", "rug", 930, 262, 985, 338, 0.012, pattern="pooja")
 F("pj_lamp_a", "pooja", "samai", 1012, 244, 1030, 262, 0.75)
 F("pj_lamp_b", "pooja", "samai", 1012, 336, 1030, 354, 0.75)
 F("pj_bell", "pooja", "bell", 990, 292, 1004, 306, 0.5, z0=1.9, solid=False)
-F("pj_shelf", "pooja", "wall_shelf", 850, 364, 950, 369, 0.04, face="n", z0=1.1, solid=False)
+F("pj_shelf", "pooja", "wall_shelf", 860, 364, 930, 369, 0.04, face="n", z0=1.2, solid=False)
 
 # ------------------------------------------------------------------ lobby + basin alcove
 F("lb_vanity", "lobby", "vanity", 453, 560, 531, 603, 0.85, face="s")
@@ -106,17 +106,16 @@ F("ct_rail", "ctoilet", "towel_rail", 330, 664, 400, 668, 0.05, face="n", z0=1.2
 F("t_wc", "toilet", "wc", 240, 752, 282, 818, 0.78, face="n")
 F("t_basin", "toilet", "vanity", 300, 776, 362, 818, 0.85, face="n")
 F("t_mirror", "toilet", "wall_art", 304, 816, 358, 819, 0.7, face="n", z0=1.1, solid=False, kind="mirror_lit")
-F("t_shower", "toilet", "shower_set", 322, 679, 346, 686, 1.5, face="s", z0=0.6, solid=False)
-F("t_screen", "toilet", "glass_screen", 372, 679, 376, 760, 2.0, face="w")
+F("t_shower", "toilet", "shower_set", 254, 679, 278, 686, 1.5, face="s", z0=0.6, solid=False)
+F("t_screen", "toilet", "glass_screen", 318, 679, 322, 742, 2.0, face="w")
 F("t_rail", "toilet", "towel_rail", 436, 690, 439, 740, 0.05, face="w", z0=1.2, solid=False)
 
 # ------------------------------------------------------------------ kitchen / dining
-F("kt_fridge", "kitchen", "fridge", 909, 802, 975, 872, 1.85, face="s")
-F("kt_base_n", "kitchen", "base_cabinet", 975, 802, 1077, 859, 0.9, face="s")
-F("kt_base_e", "kitchen", "base_cabinet", 1021, 859, 1077, 1086, 0.9, face="w", hob=(902, 948), sink=(996, 1052))
-F("kt_wall_n", "kitchen", "wall_cabinet", 975, 802, 1077, 836, 0.75, face="s", z0=1.45, solid=False)
+F("kt_fridge", "kitchen", "fridge", 1011, 802, 1077, 872, 1.85, face="s")
+F("kt_base_n", "kitchen", "base_cabinet", 940, 802, 1011, 859, 0.9, face="s")
+F("kt_base_e", "kitchen", "base_cabinet", 1021, 872, 1077, 1086, 0.9, face="w", hob=(908, 954), sink=(996, 1052))
+F("kt_wall_n", "kitchen", "wall_cabinet", 940, 802, 1011, 836, 0.75, face="s", z0=1.45, solid=False)
 F("kt_wall_e", "kitchen", "wall_cabinet", 1043, 1050, 1077, 1086, 0.75, face="w", z0=1.45, solid=False)
-F("kt_shelf", "kitchen", "wall_shelf", 1055, 836, 1077, 866, 0.04, face="w", z0=1.5, solid=False)
 F("dn_table", "kitchen", "dining_table", 742, 862, 818, 990, 0.75)
 for i, cy in enumerate((884, 926, 968)):
     F(f"dn_chair_w{i}", "kitchen", "chair", 704, cy - 21, 748, cy + 21, 0.82, face="e")
@@ -198,7 +197,7 @@ grid("ctoilet", (330,), (608,), 2.68, 14)
 grid("toilet", (330,), (735,), 2.68, 14)
 L("toilet", "strip", 331, 812, 1.85, 10, "task", size=(0.5, 0.04))
 grid("kitchen", (880, 990), (900, 1010, 1120), 2.68, 20)
-L("kitchen", "strip", 1026, 838, 1.43, 16, "task", size=(1.0, 0.04))      # under-cabinet light
+L("kitchen", "strip", 975, 838, 1.43, 14, "task", size=(0.7, 0.04))      # under-cabinet light
 L("kitchen", "strip", 1060, 1068, 1.43, 8, "task", size=(0.04, 0.35))
 L("kitchen", "lamp", 801, 896, 1.6, 14, "accent")                         # dining pendants
 L("kitchen", "lamp", 801, 956, 1.6, 14, "accent")
@@ -215,3 +214,23 @@ def lights(mx, my):
         e["x"], e["y"] = mx(l["px"][0]), my(l["px"][1])
         out.append(e)
     return out
+
+
+# ------------------------------------------------------------------ jump points
+# room id -> (stand px x, y, look-at px x, y): where "jump to room" puts you in the viewer
+VIEWS = {
+    "living": (700, 740, 930, 480),
+    "pooja": (845, 318, 1060, 300),
+    "lobby": (610, 740, 500, 575),
+    "bedroom": (560, 500, 290, 370),
+    "ctoilet": (410, 630, 250, 590),
+    "toilet": (405, 715, 262, 800),
+    "mbed": (600, 870, 300, 1040),
+    "kitchen": (890, 880, 1010, 1010),
+    "verandah": (1250, 430, 1130, 640),
+    "wash": (990, 1235, 760, 1240),
+}
+
+
+def views(mx, my):
+    return {k: {"pos": [mx(v[0]), my(v[1])], "look": [mx(v[2]), my(v[3])]} for k, v in VIEWS.items()}

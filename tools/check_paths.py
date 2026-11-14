@@ -45,21 +45,19 @@ def check(width):
     start = lab[int(c(2.55, OY)), int(c(9.1, OX))]   # just inside the main door
     res = {}
     for room in plan["rooms"]:
-        ok = False
-        for r in room["rects"]:
-            sub = lab[int(c(r[1], OY)):int(c(r[3], OY)), int(c(r[0], OX)):int(c(r[2], OX))]
-            if start and (sub == start).any():
-                ok = True
-        res[room["id"]] = ok
+        # the room's jump point (plus 0.4 m of slack) must be connected to the entrance
+        vx, vy = plan["views"][room["id"]]["pos"]
+        sub = lab[int(c(vy - 0.4, OY)):int(c(vy + 0.4, OY)) + 1, int(c(vx - 0.4, OX)):int(c(vx + 0.4, OX)) + 1]
+        res[room["id"]] = bool(start and (sub == start).any())
     return res, start != 0
 
 
 if __name__ == "__main__":
     bad = False
-    for width in (0.8, 0.7, 0.6):
+    for width in (0.8, 0.68, 0.6):
         res, ok = check(width)
         fails = [k for k, v in res.items() if not v]
         print(f"clear width {width} m: start ok={ok} unreachable={fails}")
-        if width == 0.6 and fails:
+        if width == 0.68 and fails:
             bad = True
     sys.exit(1 if bad else 0)

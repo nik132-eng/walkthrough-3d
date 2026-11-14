@@ -1,0 +1,284 @@
+{
+ "wall": {
+  "c": "#F1EADF",
+  "t": "plaster_g",
+  "s": 2.0,
+  "r": 0.9,
+  "swap": "wall"
+ },
+ "wall_feature": {
+  "c": "#CFC3B2",
+  "t": "plaster_g",
+  "s": 2.0,
+  "r": 0.9
+ },
+ "ceiling": {
+  "c": "#F6F3EE",
+  "r": 0.95
+ },
+ "ext_wall": {
+  "c": "#E9E6E0",
+  "t": "plaster_g",
+  "s": 2.0,
+  "r": 0.95
+ },
+ "ext_accent": {
+  "c": "#FFFFFF",
+  "t": "stone_clad",
+  "s": 1.6,
+  "r": 0.9
+ },
+ "floor_main": {
+  "c": "#FFFFFF",
+  "t": "tile_beige",
+  "s": 0.6,
+  "r": 0.28,
+  "swap": "floor"
+ },
+ "floor_bed": {
+  "c": "#FFFFFF",
+  "t": "wood_oak",
+  "s": 1.0,
+  "r": 0.45
+ },
+ "floor_wet": {
+  "c": "#FFFFFF",
+  "t": "tile_wet",
+  "s": 0.6,
+  "r": 0.6
+ },
+ "floor_pooja": {
+  "c": "#FFFFFF",
+  "t": "marble",
+  "s": 1.2,
+  "r": 0.2
+ },
+ "floor_out": {
+  "c": "#FFFFFF",
+  "t": "paver",
+  "s": 0.8,
+  "r": 0.8
+ },
+ "tile_wall": {
+  "c": "#FFFFFF",
+  "t": "tile_wall",
+  "s": 0.6,
+  "r": 0.2
+ },
+ "backsplash": {
+  "c": "#E9DFD0",
+  "t": "tile_wall",
+  "s": 0.3,
+  "r": 0.2
+ },
+ "stone_sill": {
+  "c": "#FFFFFF",
+  "t": "granite",
+  "s": 0.5,
+  "r": 0.3
+ },
+ "roof": {
+  "c": "#BEB9B0",
+  "r": 0.9
+ },
+ "ground": {
+  "c": "#FFFFFF",
+  "t": "paver",
+  "s": 1.2,
+  "r": 0.9
+ },
+ "grass": {
+  "c": "#FFFFFF",
+  "t": "grass",
+  "s": 1.5,
+  "r": 1.0
+ },
+ "step_stone": {
+  "c": "#CFC5B6",
+  "t": "plaster_g",
+  "s": 1.0,
+  "r": 0.6
+ },
+ "oak": {
+  "c": "#C49A63",
+  "t": "grain_g",
+  "s": 0.9,
+  "r": 0.5,
+  "swap": "wood"
+ },
+ "walnut": {
+  "c": "#6A4A33",
+  "t": "grain_g",
+  "s": 0.9,
+  "r": 0.45
+ },
+ "door_wood": {
+  "c": "#5C3F2B",
+  "t": "grain_g",
+  "s": 0.9,
+  "r": 0.4
+ },
+ "brass": {
+  "c": "#B58E55",
+  "r": 0.32,
+  "m": 1.0
+ },
+ "metal_dark": {
+  "c": "#2B2B2D",
+  "r": 0.45,
+  "m": 0.8
+ },
+ "steel": {
+  "c": "#BFC2C4",
+  "r": 0.3,
+  "m": 1.0
+ },
+ "fabric": {
+  "c": "#B8AA98",
+  "t": "weave_g",
+  "s": 0.25,
+  "r": 0.95,
+  "swap": "fabric"
+ },
+ "fabric_dark": {
+  "c": "#4A4849",
+  "t": "weave_g",
+  "s": 0.25,
+  "r": 0.95
+ },
+ "fabric_accent": {
+  "c": "#B9603A",
+  "t": "weave_g",
+  "s": 0.25,
+  "r": 0.95,
+  "swap": "accent"
+ },
+ "linen": {
+  "c": "#EDE6DA",
+  "t": "weave_g",
+  "s": 0.25,
+  "r": 0.95
+ },
+ "bedding": {
+  "c": "#F4F0EA",
+  "t": "weave_g",
+  "s": 0.3,
+  "r": 0.95
+ },
+ "rug": {
+  "c": "#C9BEAE",
+  "t": "weave_g",
+  "s": 0.12,
+  "r": 1.0
+ },
+ "rug_dark": {
+  "c": "#5A5553",
+  "t": "weave_g",
+  "s": 0.12,
+  "r": 1.0
+ },
+ "rug_accent": {
+  "c": "#A9573A",
+  "t": "weave_g",
+  "s": 0.12,
+  "r": 1.0,
+  "swap": "accent"
+ },
+ "curtain": {
+  "c": "#E8E0D2",
+  "t": "weave_g",
+  "s": 0.2,
+  "r": 1.0
+ },
+ "cab_lower": {
+  "c": "#8E8577",
+  "r": 0.5
+ },
+ "cab_white": {
+  "c": "#EFEBE4",
+  "r": 0.45
+ },
+ "granite": {
+  "c": "#FFFFFF",
+  "t": "granite",
+  "s": 0.5,
+  "r": 0.18
+ },
+ "marble": {
+  "c": "#FFFFFF",
+  "t": "marble",
+  "s": 1.2,
+  "r": 0.15
+ },
+ "ceramic": {
+  "c": "#F7F6F3",
+  "r": 0.12
+ },
+ "charcoal": {
+  "c": "#38373A",
+  "r": 0.6
+ },
+ "terracotta": {
+  "c": "#B5613F",
+  "r": 0.8
+ },
+ "leaf": {
+  "c": "#4E7A45",
+  "r": 0.6
+ },
+ "leaf_dark": {
+  "c": "#35603A",
+  "r": 0.6
+ },
+ "soil": {
+  "c": "#3B2E25",
+  "r": 1.0
+ },
+ "screen": {
+  "c": "#0B0B0D",
+  "r": 0.08
+ },
+ "mirror": {
+  "c": "#DADFE0",
+  "r": 0.03,
+  "m": 1.0
+ },
+ "art": {
+  "c": "#FFFFFF",
+  "t": "art",
+  "s": 1.0,
+  "r": 0.8
+ },
+ "plastic_blue": {
+  "c": "#5E86A8",
+  "r": 0.4
+ },
+ "idol": {
+  "c": "#C9A24F",
+  "r": 0.3,
+  "m": 1.0
+ },
+ "saffron": {
+  "c": "#D98A2B",
+  "t": "weave_g",
+  "s": 0.2,
+  "r": 0.95
+ },
+ "glass": {
+  "c": "#CFE3E6",
+  "r": 0.05,
+  "a": 0.18
+ },
+ "emit_warm": {
+  "c": "#FFE2B0",
+  "e": 6.0
+ },
+ "emit_soft": {
+  "c": "#FFEFD6",
+  "e": 2.0
+ },
+ "emit_flame": {
+  "c": "#FFB347",
+  "e": 10.0
+ }
+}

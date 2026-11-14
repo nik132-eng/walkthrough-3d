@@ -1,0 +1,45 @@
+# Human check before construction
+
+This walkthrough is a visualisation built from one floor plan image. It is not a construction
+document. A licensed architect and a structural engineer must verify everything below.
+
+## Structural items (not designed here)
+- Column positions were read from the hatched squares on the plan (12 found, about 230 mm square). Sizes, reinforcement and footings are not shown on the plan.
+- Beams are not on the plan. The model adds drop beams (soffit 2.4 m) where the living room opens to the dining area and to the lobby, only so the openings look right.
+- Roof slab is drawn 150 mm thick with a 0.14 m overhang as a visual assumption.
+- The stair headroom box above the roof and the terrace door are assumed from the exterior render.
+- Wall types are assumed: 230 mm external and main internal walls, 115 mm partitions around the toilets and pooja room.
+- The verandah roof is assumed to be a slab carried by the two drawn columns.
+
+## Dimensions to confirm on site drawings
+| Item | Value used | Source |
+|---|---|---|
+| Overall size | 32'3" x 35'3" (9.83 x 10.74 m) | written on plan |
+| Scale error | under 0.5%, about 11 mm per wall face | 1 px of tracing |
+| Ceiling height | 3.0 m living and verandah, 2.7 m elsewhere | assumed |
+| Door head | 2.1 m, main door 2.25 m | assumed |
+| Window sills | 0.9 m; W4 kitchen 1.02 m (S.L. 40" written); ventilators 1.75 m | W4 written, rest assumed |
+| Plinth height | 0.6 m (4 verandah steps) | assumed from step count |
+| Stair | 18 risers of 175 mm, treads 266 mm (10.5" written), width 1.07 m (3'6" written) | drawn tread count |
+| Door widths | D1 1.21 m, D2 about 1.05 m, D3 0.82 m | measured off the plan |
+
+## Points an architect should look at
+1. **Stair riser count.** The plan note reads "16c" but 18 risers are drawn (6 + 2 winders + 10). With 3.15 m floor to floor, 16 risers would be 197 mm each, which is steep. Confirm the count and the floor-to-floor height.
+2. **Winders at the turn.** The landing is split into two winder treads. Many codes prefer a flat quarter landing; check local rules and comfort.
+3. **Headroom under the upper flight.** The dining table sits under it as drawn. Clear height falls to about 1.9 m at the south end of the table and lower beyond. Confirm that the stair soffit is acceptable above the dining seats.
+4. **Headroom on the lower flight.** With a 3.0 m slab the clearance at the turn is about 1.95 m. Confirm against the required 2.0 to 2.1 m.
+5. **Bedroom north window W2.** It sits under the high end of the external stair, so it gets very little daylight and no view. Consider moving it or relying on W1.
+6. **Hob under window W4.** The plan shows the hob and sink under the east window, so a wall chimney hood cannot be fitted there. Decide on a ceiling hood, or swap the hob to the north counter.
+7. **Main door swing.** The 1.21 m leaf opens onto the TV wall. The TV unit was shortened so the leaf clears it; confirm the swing or use a door stop.
+8. **Common toilet door D3** is about 0.82 m wide and opens inward over the washing area. Check the clear opening and the swing against the Indian pan.
+9. **Lobby** has no window; it borrows light from the living room.
+10. **Wash area walls (CB1)** are drawn as single lines. They are modelled 115 mm thick, 1.8 m high and open to the sky. Confirm height, roofing and drainage.
+11. **External north stair.** Modelled as a simple straight flight to the terrace. Its landing, railing and structure are not detailed on the plan.
+12. **Wet areas.** Floor drops, slopes, waterproofing and plumbing shafts are not shown and are not modelled.
+13. **Electrical and lighting.** Light positions in the tour are a design proposal, not an electrical layout.
+14. **Orientation.** North is taken as up, as the compass on the plan shows. Sun direction in the tour is a morning sun from the south-east chosen to show the rooms well; it is not a daylight study.
+
+## What the tour does not include
+- Upper floor, terrace and the lower-level parking visible in the exterior render.
+- The site beyond a simple ground plane, boundary wall and a few trees.
+- Exterior elevation finishes other than a simple match to the render (white walls, stone cladding by the verandah).

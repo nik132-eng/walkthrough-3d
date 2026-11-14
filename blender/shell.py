@@ -1,0 +1,309 @@
+"""Building shell from data/plan.json: walls, floors, ceilings, roof, stair, doors, windows, site.
+
+The wall/floor/ceiling mass is built as boxes on a compressed grid (solids minus voids), and
+only the faces between solid and empty cells are emitted. That gives a clean closed shell
+with correct window and door cuts and no hidden interior faces to waste lightmap space.
+"""
+import bmesh
+import numpy as np
+
+from lib import PLAN
+
+SLAB = PLAN["meta"]["slab"]
+SLAB_T = PLAN["meta"]["slab_t"]
+GZ = PLAN["meta"]["ground_z"]
+ROOMS = PLAN["rooms"]
+HOUSE = PLAN["floor_slabs"][0]
+
+
+def room_at(x, y):
+    for r in ROOMS:
+        for q in r["rects"]:
+            if q[0] <= x <= q[2] and q[1] <= y <= q[3]:
+                return r
+    return None
+
+
+def in_rect(x, y, q, pad=0.0):
+    return q[0] - pad <= x <= q[2] + pad and q[1] - pad <= y <= q[3] + pad
+
+
+def build_mass(B):
+    st = PLAN["stairs"][0]
+    well = st["well"]
+    lower = st["runs"][0]["rect"]
+    shaft = st["shaft"]
+    solids, voids = [], []
+    for q in PLAN["floor_slabs"]:
+        solids.append((*q, GZ, 0.0))
+    for w in PLAN["walls"]:
+        solids.append((*w["rect"], min(w["z0"], 0.0), w["z1"]))
+    for h in PLAN["headers"]:
+        solids.append((*h["rect"], h["z0"], h["z1"]))
+    for r in ROOMS:
+        if 0 < r["ceiling"] < SLAB:
+            for q in r["rects"]:
+                solids.append((*q, r["ceiling"], SLAB))
+    for q in PLAN["roof_slabs"]:
+        solids.append((*q, SLAB, SLAB + SLAB_T))
+    for c in PLAN["verandah"]["columns"]:
+        solids.append((*c, 0.0, SLAB))
+    for p in PLAN["verandah"]["parapets"]:
+        solids.append((*p["rect"], 0.0, p["h"]))
+    solids.append((*shaft["rect"], SLAB + SLAB_T, shaft["z1"] + SLAB_T))
+    for w in PLAN["windows"]:
+        voids.append((*w["rect"], w["sill"], w["head"]))
+    voids.append((*well, 2.7, SLAB + SLAB_T))
+    voids.append((*lower, 2.7, SLAB))
+    voids.append((*well, SLAB + SLAB_T, shaft["z1"]))
+    sr = shaft["rect"]
+    voids.append((sr[0], well[1] + 1.0, well[0], well[3] - 1.0, 4.0, 5.2))   # shaft window (west)
+
+    xs = sorted({round(v, 4) for b in solids + voids for v in (b[0], b[2])})
+    ys = sorted({round(v, 4) for b in solids + voids for v in (b[1], b[3])})
+    zs = sorted({round(v, 4) for b in solids + voids for v in (b[4], b[5])} | {0.9, 1.45, 2.1})
+    ix = {v: i for i, v in enumerate(xs)}
+    iy = {v: i for i, v in enumerate(ys)}
+    iz = {v: i for i, v in enumerate(zs)}
+    occ = np.zeros((len(xs) - 1, len(ys) - 1, len(zs) - 1), bool)
+
+    def sl(b):
+        return (slice(ix[round(b[0], 4)], ix[round(b[2], 4)]), slice(iy[round(b[1], 4)], iy[round(b[3], 4)]),
+                slice(iz[round(b[4], 4)], iz[round(b[5], 4)]))
+
+    for b in solids:
+        occ[sl(b)] = True
+    for b in voids:
+        occ[sl(b)] = False
+
+    quads = {}   # (group, mat) -> list of 4-point quads (plan coords)
+
+    def emit(group, mat, pts, n):
+        quads.setdefault((group, mat), []).append((pts, n))
+
+    kit = next(r for r in ROOMS if r["id"] == "kitchen")["rects"][0]
+    nx, ny, nz = occ.shape
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                if not occ[i, j, k]:
+                    continue
+                x0, x1, y0, y1, z0, z1 = xs[i], xs[i + 1], ys[j], ys[j + 1], zs[k], zs[k + 1]
+                cx, cy, cz = (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
+                # +z
+                if k == nz - 1 or not occ[i, j, k + 1]:
+                    pts = [(x0, y1, z1), (x1, y1, z1), (x1, y0, z1), (x0, y0, z1)]
+                    if abs(z1) < 1e-6:
+                        r = room_at(cx, cy)
+                        emit("fc", r["floor"] if r else "floor_main", pts, (0, 0, 1))
+                    elif z1 >= SLAB + SLAB_T - 1e-6:
+                        emit("occ", "roof", pts, (0, 0, 1))
+                    else:
+                        emit("walls", "stone_sill", pts, (0, 0, 1))
+                # -z
+                if k > 0 and not occ[i, j, k - 1]:
+                    pts = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)]
+                    emit("fc", "ceiling" if z0 >= 2.39 else "wall", pts, (0, 0, -1))
+                # sides: (di, dj, normal, quad)
+                for di, dj, n, pts in (
+                    (-1, 0, (-1, 0), [(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)]),
+                    (1, 0, (1, 0), [(x1, y1, z0), (x1, y0, z0), (x1, y0, z1), (x1, y1, z1)]),
+                    (0, -1, (0, -1), [(x1, y0, z0), (x0, y0, z0), (x0, y0, z1), (x1, y0, z1)]),
+                    (0, 1, (0, 1), [(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)]),
+                ):
+                    a, b = i + di, j + dj
+                    if 0 <= a < nx and 0 <= b < ny and occ[a, b, k]:
+                        continue
+                    fx = (x0 if di < 0 else x1 if di > 0 else cx)
+                    fy = (y0 if dj < 0 else y1 if dj > 0 else cy)
+                    px, py = fx + n[0] * 0.03, fy + n[1] * 0.03
+                    r = room_at(px, py)
+                    rid = r["id"] if r else None
+                    if cz < 0:
+                        mat = "ext_wall"
+                    elif cz > SLAB:
+                        mat = "wall" if in_rect(px, py, well) else "ext_wall"
+                    elif rid in ("ctoilet", "toilet"):
+                        mat = "tile_wall" if cz < 2.1 else "wall"
+                    elif rid == "kitchen" and 0.9 <= cz <= 1.45 and ((n == (0, 1) and fy < kit[1] + 0.05 and 8.1 < fx < 8.9) or (n == (-1, 0) and fx > kit[2] - 0.05)):
+                        mat = "backsplash"
+                    elif rid in ("bedroom", "mbed") and n == (1, 0) and fx < 0.3:
+                        mat = "wall_feature"
+                    elif rid == "pooja" and n == (-1, 0) and fx > 9.5:
+                        mat = "marble"
+                    elif rid == "verandah":
+                        mat = "ext_accent" if (n == (1, 0) and fx < 10.0) else "ext_wall"
+                    elif rid == "wash":
+                        mat = "ext_wall"
+                    elif rid is None:
+                        mat = "wall" if in_rect(px, py, HOUSE, -0.02) else "ext_wall"
+                    else:
+                        mat = "wall"
+                    emit("walls", mat, pts, (n[0], -n[1], 0))
+
+    from mathutils import Vector
+    for (group, mat), qs in quads.items():
+        bm = bmesh.new()
+        for q, n in qs:
+            vs = [bm.verts.new((p[0], -p[1], p[2])) for p in q]
+            f = bm.faces.new(vs)
+            f.normal_update()
+            if f.normal.dot(Vector(n)) < 0:
+                f.normal_flip()
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-4)
+        bmesh.ops.dissolve_limit(bm, angle_limit=0.01, verts=bm.verts[:], edges=bm.edges[:], delimit={'NORMAL'})
+        B.add_bm(bm, mat, group)
+    return quads
+
+
+def build_stair(B):
+    st = PLAN["stairs"][0]
+    R = st["riser"]
+    lo, la, up = st["runs"]
+    x0, y0, x1, y1 = lo["rect"]
+    t = (x1 - x0) / lo["treads"]
+    for i in range(lo["treads"]):
+        top = (i + 1) * R
+        xa, xb = x1 - (i + 1) * t, x1 - i * t
+        B.box(xa, y0, 0, xb, y1, top - 0.03, "wall", "furn")
+        B.box(xa - 0.02, y0, top - 0.03, xb, y1, top, "oak", "furn")
+    lx0, ly0, lx1, ly1 = la["rect"]
+    h1, h2 = lo["h1"] + R, lo["h1"] + 2 * R
+    B.prism([(lx1, ly0), (lx1, ly1), (lx0, ly1)], 0, h1 - 0.03, "wall")
+    B.prism([(lx1, ly0), (lx1, ly1), (lx0, ly1)], h1 - 0.03, h1, "oak")
+    B.prism([(lx0, ly0), (lx1, ly0), (lx0, ly1)], 0, h2 - 0.03, "wall")
+    B.prism([(lx0, ly0), (lx1, ly0), (lx0, ly1)], h2 - 0.03, h2, "oak")
+    ux0, uy0, ux1, uy1 = up["rect"]
+    t = (uy1 - uy0) / up["treads"]
+    for j in range(up["treads"]):
+        top = up["h0"] + (j + 1) * R
+        ya, yb = uy1 - (j + 1) * t, uy1 - j * t
+        B.box(ux0, ya - 0.06, top - 0.32, ux1, yb, top - 0.03, "wall", "furn")
+        B.box(ux0, ya - 0.02, top - 0.03, ux1, yb, top, "oak", "furn")
+    # stringer + handrail on the open (east) side of the upper flight
+    B.beam((ux1 - 0.03, uy1, up["h0"] - 0.1), (ux1 - 0.03, uy0, up["h1"] - 0.1), 0.05, 0.34, "charcoal")
+    B.beam((ux1 - 0.03, uy1, up["h0"] + 0.95), (ux1 - 0.03, uy0, up["h1"] + 0.95), 0.05, 0.05, "walnut")
+    for j in range(0, up["treads"] + 1, 2):
+        y = uy1 - j * t
+        z = up["h0"] + j * R
+        B.rod((ux1 - 0.03, y, z), (ux1 - 0.03, y, z + 0.95), 0.012, "metal_dark")
+    # handrail on the room side of the lower flight
+    B.beam((x1, y0 + 0.03, 0.95), (x0, y0 + 0.03, lo["h1"] + 0.95), 0.05, 0.05, "walnut")
+    for i in range(0, lo["treads"] + 1, 2):
+        x = x1 - i * t
+        B.rod((x, y0 + 0.03, i * R), (x, y0 + 0.03, i * R + 0.95), 0.012, "metal_dark")
+    B.box(lx1 - 0.05, ly0, 0, lx1, ly0 + 0.05, h2 + 0.95, "charcoal")   # newel post at the turn
+    # closed terrace door at the top of the shaft (upper floor is not part of the tour)
+    wx0, wy0, wx1, wy1 = st["well"]
+    top = up["h1"]
+    B.box(wx0 + 0.05, wy0, top, wx1 - 0.05, wy0 + 0.04, top + 2.1, "door_wood")
+    B.box(wx1 - 0.2, wy0 + 0.04, top + 0.95, wx1 - 0.17, wy0 + 0.09, top + 1.1, "brass")
+
+
+def horizontal(rect):
+    return (rect[2] - rect[0]) > (rect[3] - rect[1])
+
+
+def build_doors(B):
+    for d in PLAN["doors"]:
+        x0, y0, x1, y1 = d["rect"]
+        head = d["head"]
+        f = 0.05
+        if horizontal(d["rect"]):
+            B.box(x0, y0 - 0.01, 0, x0 + f, y1 + 0.01, head, "walnut")
+            B.box(x1 - f, y0 - 0.01, 0, x1, y1 + 0.01, head, "walnut")
+            B.box(x0, y0 - 0.01, head - f, x1, y1 + 0.01, head, "walnut")
+        else:
+            B.box(x0 - 0.01, y0, 0, x1 + 0.01, y0 + f, head, "walnut")
+            B.box(x0 - 0.01, y1 - f, 0, x1 + 0.01, y1, head, "walnut")
+            B.box(x0 - 0.01, y0, head - f, x1 + 0.01, y1, head, "walnut")
+        a, b = d["hinge"], d["leaf_end"]
+        if d["state"] == "closed":
+            if horizontal(d["rect"]):
+                a, b = (x0 + f, (y0 + y1) / 2), (x1 - f, (y0 + y1) / 2)
+            else:
+                a, b = ((x0 + x1) / 2, y0 + f), ((x0 + x1) / 2, y1 - f)
+        B.obox(a, b, 0.04, 0.01, head - f - 0.005, "door_wood", r=0.004)
+
+        def along(s):
+            return (a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s)
+        if d["id"] == "d_main":
+            B.obox(along(0.84), along(0.87), 0.12, 0.85, 1.55, "brass")
+            for s in (0.25, 0.45, 0.65):
+                B.obox(along(s), along(s + 0.06), 0.05, 0.5, 1.8, "charcoal")
+        else:
+            B.obox(along(0.82), along(0.92), 0.10, 0.99, 1.02, "brass")
+
+
+def build_windows(B):
+    for w in PLAN["windows"]:
+        x0, y0, x1, y1 = w["rect"]
+        s, h = w["sill"], w["head"]
+        f, dep = 0.045, 0.07
+        hz = horizontal(w["rect"])
+        if hz:
+            c = (y0 + y1) / 2
+            a0, a1 = x0, x1
+            def bar(u0, u1, z0, z1, mat="metal_dark", d=dep):
+                B.box(u0, c - d / 2, z0, u1, c + d / 2, z1, mat)
+        else:
+            c = (x0 + x1) / 2
+            a0, a1 = y0, y1
+            def bar(u0, u1, z0, z1, mat="metal_dark", d=dep):
+                B.box(c - d / 2, u0, z0, c + d / 2, u1, z1, mat)
+        bar(a0, a1, s, s + f); bar(a0, a1, h - f, h)
+        bar(a0, a0 + f, s, h); bar(a1 - f, a1, s, h)
+        if w["tag"] == "V1":
+            for k in range(1, 5):
+                z = s + k * (h - s) / 5
+                bar(a0, a1, z - 0.008, z + 0.008, d=0.1)
+        else:
+            n = max(1, round((a1 - a0) / 0.65))
+            for k in range(1, n):
+                u = a0 + k * (a1 - a0) / n
+                bar(u - 0.02, u + 0.02, s, h)
+        if hz:
+            B.quad([(x0, c, s), (x1, c, s), (x1, c, h), (x0, c, h)], "glass", "glass")
+        else:
+            B.quad([(c, y0, s), (c, y1, s), (c, y1, h), (c, y0, h)], "glass", "glass")
+
+
+def build_site(B):
+    B.box(-18, -18, GZ - 0.2, 30, 30, GZ, "ground", "site")
+    # lawn strips so the windows do not look onto bare paving
+    B.box(-18, -18, GZ, 30, -3.2, GZ + 0.02, "grass", "site")
+    B.box(-18, -3.2, GZ, -2.0, 30, GZ + 0.02, "grass", "site")
+    B.box(15.5, -3.2, GZ, 30, 30, GZ + 0.02, "grass", "site")
+    B.box(-2.0, 15.0, GZ, 15.5, 30, GZ + 0.02, "grass", "site")
+    s = PLAN["verandah"]["steps"]
+    x0, y0, x1, y1 = s["rect"]
+    n = s["treads"]
+    t = (x1 - x0) / n
+    rise = -GZ / (n + 1)
+    for k in range(n):
+        B.box(x0 + k * t, y0, GZ, x0 + (k + 1) * t, y1, -(k + 1) * rise, "step_stone", "site")
+    e = PLAN["ext_stair"]
+    x0, y0, x1, y1 = e["rect"]
+    n = 20
+    t = (x1 - x0) / n
+    rise = (e["h1"] - GZ) / n
+    for i in range(n):
+        top = GZ + (i + 1) * rise
+        B.box(x0 + i * t, y0, max(GZ, top - 0.4), x0 + (i + 1) * t, y1, top, "step_stone", "site")
+    B.box(x0, y0 - 0.1, GZ, x1, y0, e["h1"] + 0.9, "ext_wall", "site")     # outer stair wall
+    # plot boundary wall
+    for q in ((-4.5, -4.5, 17.0, -4.35), (-4.5, 14.0, 17.0, 14.15), (-4.5, -4.5, -4.35, 14.15)):
+        B.box(*q[:2], GZ, *q[2:], GZ + 1.6, "ext_wall", "site")
+    # a few simple trees beyond the boundary
+    for (tx, ty, th) in ((-6.5, 2.0, 5.5), (-7.0, 9.5, 6.5), (4.0, -7.0, 6.0), (12.0, -7.5, 5.0), (19.5, 3.0, 6.0), (19.0, 11.0, 5.0), (6.0, 17.0, 6.0)):
+        B.cyl(tx, ty, GZ, GZ + th * 0.5, 0.16, "walnut", "site", seg=8)
+        B.sph(tx, ty, GZ + th * 0.75, th * 0.3, "leaf_dark", "site", scale=(1, 1, 1.15), seg=10)
+        B.sph(tx + 0.6, ty + 0.4, GZ + th * 0.6, th * 0.22, "leaf", "site", seg=10)
+
+
+def build_shell(B):
+    build_mass(B)
+    build_stair(B)
+    build_doors(B)
+    build_windows(B)
+    build_site(B)

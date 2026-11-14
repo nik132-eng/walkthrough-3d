@@ -1,0 +1,30 @@
+"""Prepare the files a critic may see for one round: room renders + the plan crop for that room.
+usage: critic_pack.py ROUND   (reads renders/tmp/*_day.jpg, writes renders/critic/ROUND/<room>/)"""
+import json, pathlib, shutil, sys
+from PIL import Image
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+plan = json.loads((ROOT / "data/plan.json").read_text())
+S, (OX, OY) = plan["meta"]["px_per_m"], plan["meta"]["px_origin"]
+VIEWS = {"living": ["living", "living_b"], "pooja": ["pooja"], "lobby": ["lobby"], "bedroom": ["bedroom"],
+         "mbed": ["mbed"], "ctoilet": ["ctoilet"], "toilet": ["toilet"], "kitchen": ["kitchen", "dining", "stair"],
+         "verandah": ["verandah"], "wash": ["wash"]}
+rnd = sys.argv[1]
+only = sys.argv[2:]
+src = Image.open(ROOT / "plan/floor-plan.png").convert("RGB")
+for room in plan["rooms"]:
+    rid = room["id"]
+    if only and rid not in only:
+        continue
+    d = ROOT / "renders/critic" / rnd / rid
+    d.mkdir(parents=True, exist_ok=True)
+    xs = [v for q in room["rects"] for v in (q[0], q[2])]
+    ys = [v for q in room["rects"] for v in (q[1], q[3])]
+    box = (int(min(xs) * S + OX - 45), int(min(ys) * S + OY - 45), int(max(xs) * S + OX + 45), int(max(ys) * S + OY + 45))
+    c = src.crop(box)
+    c.resize((c.width * 2, c.height * 2), Image.LANCZOS).save(d / "plan_crop.png")
+    for v in VIEWS[rid]:
+        for mode in ("day", "evening"):
+            f = ROOT / "renders/tmp" / f"{v}_{mode}.jpg"
+            if f.exists():
+                shutil.copy(f, d / f"render_{v}_{mode}.jpg")
+    print(rid, sorted(p.name for p in d.iterdir()))

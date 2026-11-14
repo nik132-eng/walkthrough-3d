@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1a18">
+  <title>Home Walkthrough</title>
+  <meta name="description" content="Walk through the ground floor in 3D: drag to look, tap the floor to walk.">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="3D walkthrough of the home"></canvas>
+
+  <div id="loader">
+    <div class="box">
+      <h1>Ground Floor Walkthrough</h1>
+      <p id="loadtext">Loading the house…</p>
+      <div class="bar"><i id="bar"></i></div>
+    </div>
+  </div>
+
+  <div id="room" class="pill"><b id="roomname">Living Room</b><span id="roomsize"></span></div>
+
+  <div id="tools">
+    <button id="mode" title="Switch day / evening" aria-label="Switch day or evening">☀</button>
+    <button id="style" title="Change finishes" aria-label="Change finishes">◐</button>
+    <button id="measure" title="Measure between two points" aria-label="Measure">↔</button>
+    <button id="share" title="Share this view" aria-label="Share this view">⤴</button>
+  </div>
+
+  <canvas id="map" width="320" height="320" aria-label="Floor plan. Tap a room to jump there."></canvas>
+  <div id="rooms" role="navigation" aria-label="Jump to a room"></div>
+
+  <div id="hint">Drag to look · Tap the floor to walk · Pinch to zoom</div>
+  <div id="mlabel"></div>
+  <div id="toast"></div>
+  <div id="fade"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

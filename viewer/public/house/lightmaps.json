@@ -1,0 +1,11 @@
+{
+ "day": {
+  "range": 3.0,
+  "maps": {
+   "fc": "fc_day",
+   "walls": "walls_day",
+   "furn": "furn_day",
+   "site": "site_day"
+  }
+ }
+}

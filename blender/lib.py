@@ -28,6 +28,7 @@ class Builder:
     def add_bm(self, bm, mat, group="furn", smooth=False):
         g = self.g(group)
         base = len(g["v"])
+        bm.verts.index_update()
         bm.verts.ensure_lookup_table()
         for v in bm.verts:
             g["v"].append(tuple(v.co))
@@ -165,6 +166,7 @@ def make_objects(B, mats, tex_scale):
             me.materials.append(mats[n])
         me.polygons.foreach_set("material_index", [idx[m] for m in g["m"]])
         me.polygons.foreach_set("use_smooth", g["s"])
+        me.validate()
         me.update()
         uv = me.uv_layers.new(name="uv0")
         data = [0.0] * (len(me.loops) * 2)

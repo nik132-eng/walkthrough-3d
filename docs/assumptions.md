@@ -36,7 +36,7 @@ One line per decision made without asking.
 
 ## Design
 - No style note given: warm modern, mid-range finishes. Palette warm white, greige, charcoal, terracotta accent; oak and walnut; brushed brass.
-- Fridge is not on the plan: placed at the west end of the north counter. Triangle fridge, hob, sink is about 5.0 m.
+- Fridge is not on the plan: placed in the NE corner of the kitchen. The north counter starts 0.33 m east of where the plan draws it, because the drawn counter left only 0.58 m between its corner and the dining chairs; the gap is now 0.9 m. Triangle fridge, hob, sink is about 4 m.
 - Hob and sink stay under window W4 where the plan draws them, so there is no chimney hood.
 - Sofa pulled 0.1 m off the kitchen wall and centred on the TV wall; a two-seater sits under window W3 where the plan draws the return.
 - Common toilet keeps the Indian pan drawn on the plan; the attached toilet has a wall-hung style WC, basin and a glass shower screen.

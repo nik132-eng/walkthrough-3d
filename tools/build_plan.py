@@ -90,6 +90,7 @@ def build():
         plan["style"] = D.STYLE
         plan["furniture"] = D.furniture(mx, my, S.PX_PER_M)
         plan["lights"] = D.lights(mx, my)
+        plan["views"] = D.views(mx, my)
     except ImportError:
         plan["furniture"] = []
     plan["collision"] = collision(plan)
