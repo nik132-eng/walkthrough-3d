@@ -193,7 +193,6 @@ def curtain(p):
         u = -W / 2 + (i + 0.5) * W / n
         off = 0.012 if i % 2 else -0.012
         p.box(u - W / n * 0.6, off - 0.02, 0, u + W / n * 0.6, off + 0.02, p.H, "curtain", r=0.015)
-    p.rod((-W / 2 - 0.05, 0, p.H + 0.02), (W / 2 + 0.05, 0, p.H + 0.02), 0.012, "brass")
 
 
 def blind(p):
@@ -219,7 +218,8 @@ def mandir(p):
         p.box(k * 0.02, D - 0.002, 0.06, k * (W - 0.03), D + 0.004, 0.68, "oak")
         p.cyl(k * 0.08, D + 0.012, 0.36, 0.40, 0.012, "brass", seg=8)
     p.box(-W, -D, 0.76, W, -D + 0.04, H, "walnut")
-    p.box(-W + 0.10, -D + 0.04, 0.86, W - 0.10, -D + 0.05, H - 0.22, "emit_soft", E)       # backlit panel
+    p.box(-W + 0.10, -D + 0.04, 0.86, W - 0.10, -D + 0.05, H - 0.22, "emit_dim", E)        # backlit panel
+    p.box(-0.17, -D + 0.04, 0.80, 0.17, -D + 0.075, 1.50, "walnut")                        # solid niche behind the idol
     for i in range(7):                                                                    # jali lattice
         u = -W + 0.10 + i * (p.W - 0.20) / 6
         p.box(u - 0.008, -D + 0.05, 0.86, u + 0.008, -D + 0.065, H - 0.22, "brass")
@@ -231,16 +231,18 @@ def mandir(p):
     for s, (inset, t) in enumerate(((0.0, 0.07), (0.08, 0.06), (0.18, 0.05))):            # stepped crown
         z = H - 0.18 + sum(x[1] for x in ((0.0, 0.07), (0.08, 0.06), (0.18, 0.05))[:s])
         p.box(-W + inset, -D, z, W - inset, -D + 0.20 - inset * 0.3, z + t, "walnut" if s < 2 else "brass")
-    p.box(-0.20, -D + 0.10, 0.76, 0.20, D - 0.08, 0.84, "marble", r=0.006)                # idol plinth
-    p.cyl(0, -D + 0.20, 0.84, 1.08, 0.07, "idol", rad_top=0.05, seg=16)
-    p.sph(0, -D + 0.20, 1.14, 0.065, "idol", seg=12)
-    p.cyl(0, -D + 0.20, 1.19, 1.27, 0.045, "idol", rad_top=0.0, seg=12)
+    p.box(-0.34, -D + 0.08, 0.76, 0.34, D - 0.06, 0.80, "marble", r=0.004)                # stepped tiers
+    p.box(-0.26, -D + 0.08, 0.80, 0.26, D - 0.12, 0.84, "marble", r=0.004)
+    p.box(-0.18, -D + 0.08, 0.84, 0.18, D - 0.18, 0.88, "marble", r=0.004)
+    p.cyl(0, -D + 0.20, 0.88, 1.12, 0.07, "idol", rad_top=0.05, seg=16)
+    p.sph(0, -D + 0.20, 1.18, 0.065, "idol", seg=12)
+    p.cyl(0, -D + 0.20, 1.23, 1.31, 0.045, "idol", rad_top=0.0, seg=12)
     for k in (-1, 1):
-        p.cyl(k * 0.30, D - 0.14, 0.76, 0.79, 0.045, "brass", rad_top=0.06, seg=16)       # diya
-        p.sph(k * 0.30, D - 0.14, 0.815, 0.016, "emit_flame", E, scale=(1, 1, 1.8), seg=8)
-        p.cyl(k * 0.40, -D + 0.16, 0.76, 0.90, 0.03, "terracotta", rad_top=0.02, seg=12)  # marigold pots
-        p.sph(k * 0.40, -D + 0.16, 0.94, 0.05, "saffron", seg=8)
-    p.cyl(0, D - 0.12, 0.76, 0.775, 0.10, "brass", seg=20)                                # thali
+        p.cyl(k * 0.44, D - 0.10, 0.76, 0.79, 0.04, "brass", rad_top=0.055, seg=16)       # diya
+        p.sph(k * 0.44, D - 0.10, 0.815, 0.016, "emit_flame", E, scale=(1, 1, 1.8), seg=8)
+        p.cyl(k * 0.46, -D + 0.16, 0.76, 0.90, 0.03, "terracotta", rad_top=0.02, seg=12)  # marigold pots
+        p.sph(k * 0.46, -D + 0.16, 0.94, 0.05, "saffron", seg=8)
+    p.cyl(0, D - 0.09, 0.80, 0.812, 0.07, "brass", seg=20)                                # thali
 
 
 def samai(p):
@@ -289,7 +291,7 @@ def bed(p):
     W, D = p.W / 2, p.D / 2
     tall = p.f.get("tall", False)
     hb_w = p.f.get("headboard_w", p.W) / 2
-    hb_h = 1.32 if tall else 0.86
+    hb_h = 1.32 if tall else 0.80
     legs(p, "walnut", inset=0.08, h=0.12, rad=0.025)
     p.box(-W, -D + 0.06, 0.12, W, D, 0.30, "walnut", r=0.01)
     p.box(-W + 0.02, -D + 0.08, 0.30, W - 0.02, D - 0.02, 0.54, "bedding", r=0.06, seg=3)
@@ -386,7 +388,9 @@ def bench(p):
 
 def squat_pan(p):
     W, D = p.W / 2, p.D / 2
-    p.box(-W - 0.12, -D - 0.10, 0, W + 0.12, D + 0.10, 0.10, "floor_wet")
+    p.box(-W - 0.05, -D - 0.02, 0, W + 0.05, D + 0.10, 0.10, "floor_wet")
+    p.box(-W - 0.03, -D - 0.26, 0.38, -W + 0.03, -D - 0.20, 0.50, "steel", r=0.01)          # health faucet on the wall
+    p.rod((-W, -D - 0.2, 0.44), (-W + 0.12, -D - 0.2, 0.36), 0.008, "steel")
     p.box(-W + 0.06, -D + 0.02, 0.10, W - 0.06, D - 0.02, 0.118, "ceramic", r=0.06, seg=3)
     p.box(-W + 0.14, -D + 0.10, 0.108, W - 0.14, D - 0.10, 0.122, "charcoal", r=0.05, seg=3)
     for k in (-1, 1):
@@ -420,9 +424,9 @@ def wc(p):
     W, D = p.W / 2, p.D / 2
     p.box(-W + 0.02, -D, 0.38, W - 0.02, -D + 0.18, p.H, "ceramic", r=0.02, seg=3)      # cistern
     p.box(-0.04, -D + 0.05, p.H, 0.04, -D + 0.12, p.H + 0.01, "steel")
-    p.box(-W + 0.05, -D + 0.16, 0.0, W - 0.05, D - 0.10, 0.36, "ceramic", r=0.07, seg=3)
-    p.box(-W + 0.02, -D + 0.16, 0.36, W - 0.02, D, 0.41, "ceramic", r=0.02, seg=3)
-    p.box(-W + 0.07, -D + 0.22, 0.405, W - 0.07, D - 0.05, 0.415, "charcoal", r=0.004)
+    p.box(-W + 0.04, -D + 0.16, 0.0, W - 0.04, D - 0.08, 0.38, "ceramic", r=0.09, seg=4)
+    p.box(-W + 0.005, -D + 0.16, 0.37, W - 0.005, D, 0.42, "ceramic", r=0.024, seg=3)
+    p.box(-W + 0.06, -D + 0.24, 0.415, W - 0.06, D - 0.06, 0.425, "cab_white", r=0.004)
 
 
 def glass_screen(p):
@@ -553,12 +557,11 @@ def wash_platform(p):
     W, D, H = p.W / 2, p.D / 2, p.H
     for k in (-1, 1):
         p.box(k * W, -D, 0, k * (W - 0.12), D, H - 0.06, "ext_wall")
-    p.box(-W, -D, H - 0.06, W, D, H, "granite", r=0.004)
+    p.box(-W, -D, H - 0.06, W, D, H, "step_stone", r=0.004)
     p.box(-W + 0.10, -D + 0.05, H, -W + 0.60, D - 0.05, H + 0.008, "steel", r=0.004)
     p.box(-W + 0.14, -D + 0.08, H + 0.006, -W + 0.56, D - 0.08, H + 0.01, "metal_dark", r=0.02)
     p.rod((-W + 0.35, -D + 0.03, H), (-W + 0.35, -D + 0.03, H + 0.25), 0.012, "steel")
     p.rod((-W + 0.35, -D + 0.03, H + 0.25), (-W + 0.35, -D + 0.16, H + 0.22), 0.012, "steel")
-    p.box(W - 0.5, -D + 0.08, H, W - 0.2, D - 0.08, H + 0.10, "plastic_blue", r=0.02)
 
 
 def drying_rack(p):
@@ -579,7 +582,53 @@ def wall_light(p):
     p.box(-0.04, D + 0.03, 0.03, 0.04, D + 0.10, p.H - 0.03, "emit_warm", E, r=0.01)
 
 
-GEN = dict(rug=rug, slat_panel=slat_panel, tv_unit=tv_unit, tv=tv, sofa=sofa, armchair=armchair,
+def kerb(p):
+    p.box(-p.W / 2, -p.D / 2, 0, p.W / 2, p.D / 2, p.H, "granite")
+
+
+def drain(p):
+    p.cyl(0, 0, 0.0, 0.004, 0.06, "steel", seg=18)
+    p.cyl(0, 0, 0.004, 0.005, 0.045, "metal_dark", seg=18)
+
+
+def paper_holder(p):
+    p.rod((0, -p.D / 2, 0.06), (0, p.D / 2 + 0.08, 0.06), 0.006, "steel")
+    p.cyl(0, p.D / 2 + 0.03, 0.0, 0.11, 0.05, "cab_white", seg=14)
+
+
+def curtain_rod(p):
+    p.rod((-p.W / 2, 0, 0), (p.W / 2, 0, 0), 0.012, "brass")
+    for k in (-1, 1):
+        p.sph(k * p.W / 2, 0, 0, 0.022, "brass", seg=8)
+
+
+def fan(p):
+    """Ceiling fan: down rod, motor, three blades."""
+    B, H = p.B, p.H
+    p.cyl(0, 0, 0.10, H, 0.012, "metal_dark", seg=8)
+    p.cyl(0, 0, H - 0.03, H, 0.05, "cab_white", seg=14)
+    p.cyl(0, 0, 0.0, 0.10, 0.09, "cab_white", rad_top=0.07, seg=18)
+    for k in range(3):
+        a = math.radians(20 + 120 * k)
+        c, s_ = math.cos(a), math.sin(a)
+        B.obox((p.cx + c * 0.09, p.cy + s_ * 0.09), (p.cx + c * 0.62, p.cy + s_ * 0.62), 0.13, p.z0 + 0.045, p.z0 + 0.057, "walnut")
+
+
+def ac(p):
+    W, D = p.W / 2, p.D / 2
+    p.box(-W, -D, 0, W, -D + 0.21, p.H, "cab_white", r=0.03, seg=3)
+    p.box(-W + 0.04, -D + 0.20, 0.03, W - 0.04, -D + 0.215, 0.07, "charcoal")
+
+
+def hood(p):
+    """Ceiling-hung chimney hood over the hob (the hob sits under a window, so no wall hood fits)."""
+    W, D = p.W / 2, p.D / 2
+    p.box(-W, -D, 0, W, D, 0.07, "steel", r=0.006)
+    p.box(-W + 0.05, -D + 0.05, 0.07, W - 0.05, D - 0.05, 0.12, "steel")
+    p.box(-0.10, -0.10, 0.12, 0.10, 0.10, p.H, "steel")
+
+
+GEN = dict(curtain_rod=curtain_rod, fan=fan, ac=ac, hood=hood, kerb=kerb, drain=drain, paper_holder=paper_holder, rug=rug, slat_panel=slat_panel, tv_unit=tv_unit, tv=tv, sofa=sofa, armchair=armchair,
            coffee_table=coffee_table, side_table=side_table, floor_lamp=floor_lamp, table_lamp=table_lamp,
            console=console, wall_art=wall_art, plant=plant, curtain=curtain, blind=blind, pouf=pouf,
            mandir=mandir, samai=samai, bell=bell, wall_shelf=wall_shelf, vanity=vanity, bed=bed,

@@ -41,3 +41,8 @@ One line per decision made without asking.
 - Sofa pulled 0.1 m off the kitchen wall and centred on the TV wall; a two-seater sits under window W3 where the plan draws the return.
 - Common toilet keeps the Indian pan drawn on the plan; the attached toilet has a wall-hung style WC, basin and a glass shower screen.
 - Verandah gets a hanging swing seat and planters; wash area gets a washing machine, stone wash platform and drying rack.
+- Ceiling fans (living room and both bedrooms) and split AC units (both bedrooms) added after critic feedback; they are not on the plan.
+- A ceiling-hung chimney hood sits over the hob, because the hob is under window W4 and a wall hood cannot be fitted.
+- North kitchen counter is a single 0.58 m unit plus the fridge; a full-length run as drawn would close the walking route past the dining chairs.
+- Dining set sits 0.2 m east of the plan position so the pendants clear the stair; the south-west seat still has only about 1.9 m of headroom under the flight.
+- Wash-yard walls lowered to 1.5 m with a tiled dado; verandah columns are wood clad and the stone cladding is limited to the strip between door and window, following the exterior render.

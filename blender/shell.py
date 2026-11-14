@@ -124,7 +124,8 @@ def build_mass(B):
                     elif cz > SLAB:
                         mat = "wall" if in_rect(px, py, well) else "ext_wall"
                     elif rid in ("ctoilet", "toilet"):
-                        mat = "tile_wall" if cz < 2.1 else "wall"
+                        north = n == (0, 1) and fy < r["rects"][0][1] + 0.05
+                        mat = ("tile_feature" if north else "tile_wall") if cz < 2.1 else "wall"
                     elif rid == "kitchen" and 0.9 <= cz <= 1.45 and ((n == (0, 1) and fy < kit[1] + 0.05 and 8.1 < fx < 8.9) or (n == (-1, 0) and fx > kit[2] - 0.05)):
                         mat = "backsplash"
                     elif rid in ("bedroom", "mbed") and n == (1, 0) and fx < 0.3:
@@ -132,9 +133,16 @@ def build_mass(B):
                     elif rid == "pooja" and n == (-1, 0) and fx > 9.5:
                         mat = "marble"
                     elif rid == "verandah":
-                        mat = "ext_accent" if (n == (1, 0) and fx < 10.0) else "ext_wall"
+                        if fx > 11.7:
+                            mat = "ext_wood"                                   # the two porch columns, wood clad as on the exterior render
+                        elif n == (1, 0) and fx < 10.0 and 3.05 < fy < 3.72:
+                            mat = "ext_accent"                                 # stone strip between door and window
+                        else:
+                            mat = "ext_wall"
                     elif rid == "wash":
-                        mat = "ext_wall"
+                        mat = "ext_dado" if cz < 1.2 else "ext_warm"
+                    elif rid == "living" and n == (0, -1) and 6.1 < fy < 6.3:
+                        mat = "wall_feature"                                   # wall behind the long sofa
                     elif rid is None:
                         mat = "wall" if in_rect(px, py, HOUSE, -0.02) else "ext_wall"
                     else:
@@ -180,18 +188,22 @@ def build_stair(B):
         ya, yb = uy1 - (j + 1) * t, uy1 - j * t
         B.box(ux0, ya - 0.06, top - 0.32, ux1, yb, top - 0.03, "wall", "furn")
         B.box(ux0, ya - 0.02, top - 0.03, ux1, yb, top, "oak", "furn")
-    # stringer + handrail on the open (east) side of the upper flight
-    B.beam((ux1 - 0.03, uy1, up["h0"] - 0.1), (ux1 - 0.03, uy0, up["h1"] - 0.1), 0.05, 0.34, "charcoal")
-    B.beam((ux1 - 0.03, uy1, up["h0"] + 0.95), (ux1 - 0.03, uy0, up["h1"] + 0.95), 0.05, 0.05, "walnut")
-    for j in range(0, up["treads"] + 1, 2):
-        y = uy1 - j * t
-        z = up["h0"] + j * R
-        B.rod((ux1 - 0.03, y, z), (ux1 - 0.03, y, z + 0.95), 0.012, "metal_dark")
+    # handrail at 0.9 m with balusters every 110 mm on the open (east) side, plus a wall rail on the west
+    B.beam((ux1 - 0.03, uy1 - 0.02, up["h0"] + 0.93), (ux1 - 0.03, uy0 + 0.02, up["h1"] + 0.93), 0.05, 0.05, "walnut")
+    B.beam((ux0 + 0.05, uy1 - 0.02, up["h0"] + 0.93), (ux0 + 0.05, uy0 + 0.02, up["h1"] + 0.93), 0.04, 0.04, "walnut")
+    nb = int((uy1 - uy0) / 0.11)
+    for j in range(nb + 1):
+        s_ = j / nb
+        y = uy1 - 0.02 - s_ * (uy1 - uy0 - 0.04)
+        z = up["h0"] + s_ * (up["h1"] - up["h0"])
+        B.rod((ux1 - 0.03, y, z - 0.12), (ux1 - 0.03, y, z + 0.91), 0.007, "metal_dark", seg=6)
     # handrail on the room side of the lower flight
-    B.beam((x1, y0 + 0.03, 0.95), (x0, y0 + 0.03, lo["h1"] + 0.95), 0.05, 0.05, "walnut")
-    for i in range(0, lo["treads"] + 1, 2):
-        x = x1 - i * t
-        B.rod((x, y0 + 0.03, i * R), (x, y0 + 0.03, i * R + 0.95), 0.012, "metal_dark")
+    B.beam((x1, y0 + 0.03, 0.93), (x0 + 0.03, y0 + 0.03, lo["h1"] + 0.93), 0.05, 0.05, "walnut")
+    nb = int((x1 - x0) / 0.11)
+    for i in range(nb + 1):
+        s_ = i / nb
+        x = x1 - 0.02 - s_ * (x1 - x0 - 0.05)
+        B.rod((x, y0 + 0.03, s_ * lo["h1"]), (x, y0 + 0.03, s_ * lo["h1"] + 0.91), 0.007, "metal_dark", seg=6)
     B.box(lx1 - 0.05, ly0, 0, lx1, ly0 + 0.05, h2 + 0.95, "charcoal")   # newel post at the turn
     # closed terrace door at the top of the shaft (upper floor is not part of the tour)
     wx0, wy0, wx1, wy1 = st["well"]
@@ -210,12 +222,12 @@ def build_doors(B):
         head = d["head"]
         f = 0.05
         if horizontal(d["rect"]):
-            B.box(x0, y0 - 0.01, 0, x0 + f, y1 + 0.01, head, "walnut")
-            B.box(x1 - f, y0 - 0.01, 0, x1, y1 + 0.01, head, "walnut")
+            B.box(x0, y0 - 0.01, 0, x0 + f, y1 + 0.01, head - f, "walnut")
+            B.box(x1 - f, y0 - 0.01, 0, x1, y1 + 0.01, head - f, "walnut")
             B.box(x0, y0 - 0.01, head - f, x1, y1 + 0.01, head, "walnut")
         else:
-            B.box(x0 - 0.01, y0, 0, x1 + 0.01, y0 + f, head, "walnut")
-            B.box(x0 - 0.01, y1 - f, 0, x1 + 0.01, y1, head, "walnut")
+            B.box(x0 - 0.01, y0, 0, x1 + 0.01, y0 + f, head - f, "walnut")
+            B.box(x0 - 0.01, y1 - f, 0, x1 + 0.01, y1, head - f, "walnut")
             B.box(x0 - 0.01, y0, head - f, x1 + 0.01, y1, head, "walnut")
         a, b = d["hinge"], d["leaf_end"]
         if d["state"] == "closed":
@@ -223,7 +235,9 @@ def build_doors(B):
                 a, b = (x0 + f, (y0 + y1) / 2), (x1 - f, (y0 + y1) / 2)
             else:
                 a, b = ((x0 + x1) / 2, y0 + f), ((x0 + x1) / 2, y1 - f)
-        B.obox(a, b, 0.04, 0.01, head - f - 0.005, "door_wood", r=0.004)
+        B.obox(a, b, 0.04, 0.004, head - f - 0.005, "door_wood", r=0.004)
+        if d["id"] in ("d_ct", "d_t"):   # stone threshold at the wet rooms
+            B.box(x0, y0, 0, x1, y1, 0.02, "granite")
 
         def along(s):
             return (a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s)
@@ -241,15 +255,16 @@ def build_windows(B):
         s, h = w["sill"], w["head"]
         f, dep = 0.045, 0.07
         hz = horizontal(w["rect"])
+        fm = "walnut" if w["id"] == "w_pooja_n" else "metal_dark"
         if hz:
             c = (y0 + y1) / 2
             a0, a1 = x0, x1
-            def bar(u0, u1, z0, z1, mat="metal_dark", d=dep):
+            def bar(u0, u1, z0, z1, mat=fm, d=dep):
                 B.box(u0, c - d / 2, z0, u1, c + d / 2, z1, mat)
         else:
             c = (x0 + x1) / 2
             a0, a1 = y0, y1
-            def bar(u0, u1, z0, z1, mat="metal_dark", d=dep):
+            def bar(u0, u1, z0, z1, mat=fm, d=dep):
                 B.box(c - d / 2, u0, z0, c + d / 2, u1, z1, mat)
         bar(a0, a1, s, s + f); bar(a0, a1, h - f, h)
         bar(a0, a0 + f, s, h); bar(a1 - f, a1, s, h)
@@ -275,6 +290,8 @@ def build_site(B):
     B.box(-18, -3.2, GZ, -2.0, 30, GZ + 0.02, "grass", "site")
     B.box(15.5, -3.2, GZ, 30, 30, GZ + 0.02, "grass", "site")
     B.box(-2.0, 15.0, GZ, 15.5, 30, GZ + 0.02, "grass", "site")
+    B.box(13.7, 4.4, GZ, 15.5, 15.0, GZ + 0.02, "grass", "site")
+    B.box(13.7, -3.2, GZ, 15.5, 1.4, GZ + 0.02, "grass", "site")
     s = PLAN["verandah"]["steps"]
     x0, y0, x1, y1 = s["rect"]
     n = s["treads"]

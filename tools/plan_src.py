@@ -42,9 +42,9 @@ WALLS = [
     ("pooja_w_b", 814, 359, 825, 380),
     ("pooja_s", 814, 369, 1078, 380),
     # wash area (CB1): drawn as single lines on W and S -> 115 mm yard walls, 1.8 m high, open to sky
-    ("wash_w", 652, 1198, 663, 1321, GROUND_Z, 1.8),
-    ("wash_s", 652, 1310, 1099, 1321, GROUND_Z, 1.8),
-    ("wash_e", 1078, 1198, 1099, 1321, GROUND_Z, 1.8),
+    ("wash_w", 652, 1198, 663, 1321, GROUND_Z, 1.5),
+    ("wash_s", 652, 1310, 1099, 1321, GROUND_Z, 1.5),
+    ("wash_e", 1078, 1198, 1099, 1321, GROUND_Z, 1.5),
 ]
 
 # headers over door gaps / open archways and drop beams at open-plan boundaries
@@ -84,7 +84,7 @@ DOORS = [
     ("d_wash", "D2", 980, 1177, 1078, 1198, 2.1, "open", (1074, 1200), (1066, 1296)),
     ("d_bed", "D2", 544, 538, 642, 548, 2.1, "open", (639, 536), (631, 440)),
     ("d_mbed", "D2", 566, 780, 663, 801, 2.1, "open", (660, 803), (651, 899)),
-    ("d_ct", "D3", 439, 592, 449, 668, 2.1, "open", (437, 665), (363, 659)),
+    ("d_ct", "D3", 439, 592, 449, 668, 2.1, "open", (441, 666), (368, 647)),
     ("d_t", "D3", 363, 819, 439, 829, 2.1, "open", (437, 817), (436, 743)),
 ]
 

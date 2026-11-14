@@ -9,8 +9,8 @@ const $ = (id) => document.getElementById(id);
 const BASE = '/house/';
 const GROUPS = ['fc', 'walls', 'furn', 'site', 'emit', 'glass'];
 const MODES = {
-  day: { sky: 0xcfe2f3, exposure: 1.9, emit: 1.0, env: 0.55, icon: '☀' },
-  evening: { sky: 0x182036, exposure: 1.9, emit: 1.7, env: 0.3, icon: '☾' },
+  day: { sky: 0xcfe2f3, top: 0x5f9be8, horizon: 0xdfeaf7, ground: 0x7d8a6a, exposure: 1.6, emit: 1.0, env: 0.55, icon: '☀' },
+  evening: { sky: 0x182036, top: 0x0d1430, horizon: 0x3a3f66, ground: 0x15171c, exposure: 1.6, emit: 1.7, env: 0.3, icon: '☾' },
 };
 
 // ---------------------------------------------------------------- renderer
@@ -25,6 +25,16 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.05, 150);
 camera.rotation.order = 'YXZ';
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+// sky dome: horizon haze to zenith colour, darker below the horizon
+const sky = new THREE.Mesh(new THREE.SphereGeometry(140, 24, 12), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, ground: { value: new THREE.Color() } },
+  vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; varying vec3 d; void main(){ float h = normalize(d).y; vec3 c = h > 0.0 ? mix(horizon, top, pow(h, 0.55)) : mix(horizon, ground, min(1.0, -h * 8.0)); gl_FragColor = vec4(c, 1.0); }',
+}));
+sky.renderOrder = -1; sky.frustumCulled = false;
+scene.add(sky);
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -132,6 +142,8 @@ function groupOf(obj) {
 function applyMode() {
   const M = MODES[S.mode], info = lmInfo[S.mode];
   scene.background = new THREE.Color(M.sky);
+  // the dome writes display colours directly, so hand it sRGB values untouched
+  for (const k of ['top', 'horizon', 'ground']) sky.material.uniforms[k].value.setHex(M[k], THREE.LinearSRGBColorSpace);
   renderer.toneMappingExposure = M.exposure;
   for (const m of mats.values()) {
     const g = m.userData.group;
@@ -449,6 +461,7 @@ function frame(now) {
     step(dt);
     if (dirty) {
       camera.position.set(S.x, plan.meta.eye + S.h, S.y);
+      sky.position.copy(camera.position);
       camera.rotation.set(S.pitch, S.yaw, 0);
       if (camera.fov !== S.fov) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
       renderer.render(scene, camera);

@@ -111,8 +111,24 @@ def setup(mode="day"):
     bg = world.node_tree.nodes["Background"]
     day = mode == "day"
     if day:
-        bg.inputs[0].default_value = (0.78, 0.88, 1.0, 1)
-        bg.inputs[1].default_value = 3.4
+        nt = world.node_tree
+        if "SKY" not in nt.nodes:     # horizon haze to zenith blue, greenish below the horizon
+            tc = nt.nodes.new("ShaderNodeTexCoord")
+            sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+            ramp = nt.nodes.new("ShaderNodeValToRGB")
+            ramp.name = "SKY"
+            mp = nt.nodes.new("ShaderNodeMapRange")
+            mp.inputs[1].default_value, mp.inputs[2].default_value = -1.0, 1.0
+            e = ramp.color_ramp.elements
+            e[0].position, e[0].color = 0.40, (0.36, 0.42, 0.30, 1)
+            e[1].position, e[1].color = 0.50, (0.86, 0.91, 0.98, 1)
+            e2 = ramp.color_ramp.elements.new(0.80)
+            e2.color = (0.42, 0.62, 0.95, 1)
+            nt.links.new(tc.outputs["Generated"], sep.inputs[0])
+            nt.links.new(sep.outputs["Z"], mp.inputs[0])
+            nt.links.new(mp.outputs[0], ramp.inputs[0])
+            nt.links.new(ramp.outputs[0], bg.inputs[0])
+        bg.inputs[1].default_value = 3.2
         best = json.loads(SUN_FILE.read_text())["best"] if SUN_FILE.exists() else {"az": 105, "el": 35}
         s = sun_vec(best["az"], best["el"])
         sun = add_light("sun", 'SUN', (0, 0, 20), 6.5, color=(1.0, 0.95, 0.86), angle=math.radians(1.5))
@@ -133,7 +149,7 @@ def setup(mode="day"):
         else:
             add_light(f"L{i}", 'POINT', (x, y, z), p * K_POINT, shadow_soft_size=0.07)
     # glowing parts are dimmer by day
-    for name, e in (("emit_warm", 6.0), ("emit_soft", 2.0), ("emit_flame", 10.0)):
+    for name, e in (("emit_warm", 6.0), ("emit_soft", 2.0), ("emit_flame", 10.0), ("emit_dim", 0.9)):
         m = bpy.data.materials.get(name)
         if m:
             m.node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = e * (0.6 if day else 1.0)
