@@ -124,7 +124,7 @@ def build_mass(B):
                     elif cz > SLAB:
                         mat = "wall" if in_rect(px, py, well) else "ext_wall"
                     elif rid in ("ctoilet", "toilet"):
-                        north = n == (0, 1) and fy < r["rects"][0][1] + 0.05
+                        north = rid == "toilet" and n == (0, 1) and fy < r["rects"][0][1] + 0.05   # common toilet: one tile all round
                         mat = ("tile_feature" if north else "tile_wall") if cz < 2.1 else "wall"
                     elif rid == "kitchen" and 0.9 <= cz <= 1.45 and ((n == (0, 1) and fy < kit[1] + 0.05 and 8.1 < fx < 8.9) or (n == (-1, 0) and fx > kit[2] - 0.05)):
                         mat = "backsplash"
@@ -186,8 +186,14 @@ def build_stair(B):
     for j in range(up["treads"]):
         top = up["h0"] + (j + 1) * R
         ya, yb = uy1 - (j + 1) * t, uy1 - j * t
-        B.box(ux0, ya - 0.06, top - 0.32, ux1, yb, top - 0.03, "wall", "furn")
+        B.box(ux0, ya, top - R - 0.02, ux1, yb, top - 0.03, "wall", "furn")
         B.box(ux0, ya - 0.02, top - 0.03, ux1, yb, top, "oak", "furn")
+    # continuous 0.2 m waist slab under the upper flight so it does not read as floating blocks
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, -y, z)) for x in (ux0 + 0.01, ux1 - 0.01) for (y, z) in   # inset: coplanar sides render black
+          ((uy1, up["h0"]), (uy1, up["h0"] - 0.2), (uy0, up["h1"]), (uy0, up["h1"] - 0.2))]
+    bmesh.ops.convex_hull(bm, input=vs)
+    B.add_bm(bm, "wall", "furn")
     # handrail at 0.9 m with balusters every 110 mm on the open (east) side, plus a wall rail on the west
     B.beam((ux1 - 0.03, uy1 - 0.02, up["h0"] + 0.93), (ux1 - 0.03, uy0 + 0.02, up["h1"] + 0.93), 0.05, 0.05, "walnut")
     B.beam((ux0 + 0.05, uy1 - 0.02, up["h0"] + 0.93), (ux0 + 0.05, uy0 + 0.02, up["h1"] + 0.93), 0.04, 0.04, "walnut")
@@ -303,6 +309,9 @@ def build_site(B):
     rise = -GZ / (n + 1)
     for k in range(n):
         B.box(x0 + k * t, y0, GZ, x0 + (k + 1) * t, y1, -(k + 1) * rise, "step_stone", "site")
+    for k in range(-1, n - 1):   # dark nosing on the verandah edge and each tread edge so the drops read
+        xe, ze = x0 + (k + 1) * t, -(k + 1) * rise
+        B.box(xe - 0.05, y0, ze - 0.03, xe, y1, ze + 0.003, "charcoal", "site")
     e = PLAN["ext_stair"]
     x0, y0, x1, y1 = e["rect"]
     n = 20

@@ -126,3 +126,49 @@ Fresh reviewers again, one per room, same inputs as round 1 (renders in `renders
 ### Wash area: no
 - Raised: door D2 not visible, brown slab unclear; rack and counter squeeze the lane to about 0.6 m; stray folded board; W2 size and position; blown-out wall and green blobs outside.
 - Walkability: lane narrows to about 0.6 m where rack and counter overlap; keep 0.8 m clear along the run; dead pocket behind the board.
+
+## Round 3
+
+Fresh critic per room for the seven round-2 failures, each given exact file names (`renders/critic/r3/<room>/render_<view>_day.jpg`, `plan_crop.png`, `plan/exterior-reference.webp`). Every claim was checked against `data/plan.json` and `tools/design_src.py` before acting.
+
+| Room | Verdict |
+|---|---|
+| Lobby | yes |
+| Bedroom | yes (just) |
+| Common toilet | no (close) |
+| Attached toilet | no |
+| Kitchen / dining | no |
+| Verandah | no (close) |
+| Wash area | no |
+
+### Lobby: yes
+- Raised: D3 has no leaf; vanity wider than the plan's small basin; no threshold; runner strip at the living junction; art too big.
+- Checked: D3 is the common-toilet door (`d_ct`), drawn open with its leaf inside the toilet, so it is not seen from the lobby. Vessel basin rebuilt as an open bowl (shared vanity model, see attached toilet).
+
+### Bedroom: yes
+- Raised: W1 narrower than drawn, W2 glass dark, wardrobe wide, east pier missing, floor plank direction. All cosmetic; left as is.
+
+### Common toilet: no
+- Raised: pan reads as a shower tray; pan turned 90 degrees from the plan; north wall tile differs; no drain; door leaf fills the frame.
+- Checked: plan crop shows the pan's long axis north-south with footrests east and west: true. North wall used a deliberate feature tile: true, reads as an error. Drain `ct_drain` exists (out of frame): rejected.
+- Fixes: squat pan remodelled as a long narrow orissa pan with an outlet and footrests either side of its long axis; one wall tile all round; camera moved 0.3 m into the room.
+
+### Attached toilet: no
+- Raised: door on the wrong (east) wall; WC and basin not on the plan's wall; basin reads as a closed box; shower position; no threshold drop.
+- Checked: `d_t` is in the south wall at the east end (x 1.84-2.67 m, y 6.63 m) with the leaf folded against the east wall, exactly as the plan draws it; WC and vanity are on the south wall; shower is on the north wall at x 1.3-1.6 m. Door, fixture and shower claims rejected.
+- Fix: vessel basin rebuilt as an open bowl (base, four thin walls, steel waste).
+
+### Kitchen / dining: no
+- Raised: upper stair flight reads as floating blocks with black notches; stair underside over the table; pendant cords through the flight; table position; pier width.
+- Checked: upper flight was separate stepped boxes with no soffit: true. Critic counted six chairs; there are four (two removed in round 2). Pendants sit at x 6.67-6.91 m, east of the flight (x 5.33-6.40 m): rejected. Headroom at the remaining west chairs is over 2.2 m.
+- Fix: continuous 0.2 m sloped waist slab under the upper flight; step blocks trimmed to sit on it.
+
+### Verandah: no
+- Raised: steps read as flat tiles; a timber half-wall not on the plan; side table in the swing's path; pillar size; lamp size.
+- Checked: steps are 4 treads of 0.12 m down to the lawn at -0.6 m but had no edge contrast: true. The half-wall is the plan's 0.9 m parapet on the east side (`verandah.parapets` in plan.json): rejected. Side table is 0.15 m past the swing's north end, not in front of it: rejected. Columns are 0.46 x 0.23 m as traced: rejected. Lamp is 0.25 m tall in source: rejected.
+- Fix: dark 50 mm nosing on the verandah edge and every tread edge.
+
+### Wash area: no
+- Raised: lane too narrow; rack blocks D2; D2 leaf blocks the lane; platform differs between views; no drain.
+- Checked: platform is 0.35 m deep, leaving 0.86 m clear; rack left 0.94 m; the D2 leaf stands at the lane's east end and closes only the last 0.1 m; path check reaches the wash area at 0.68 m. Narrow-lane and leaf claims rejected. Rack sat right beside D2 and its board read as clutter: true.
+- Fixes: drying rack removed; floor drain added in front of the platform.

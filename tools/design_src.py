@@ -60,8 +60,9 @@ F("pj_lamp_b", "pooja", "samai", 1040, 355, 1054, 368, 1.0)
 F("pj_bell", "pooja", "bell", 1008, 292, 1022, 306, 0.5, z0=1.95, solid=False)
 
 # ------------------------------------------------------------------ lobby + basin alcove
-F("lb_vanity", "lobby", "vanity", 453, 560, 531, 603, 0.85, face="s")
-F("lb_mirror", "lobby", "wall_art", 462, 559, 522, 562, 0.8, face="s", z0=1.1, solid=False, kind="mirror_lit")
+# vanity kept 0.66 x 0.40 m and clear of the common-toilet jamb: wider/deeper cut the viewer grid route through D3 (round 3)
+F("lb_vanity", "lobby", "vanity", 470, 560, 531, 596, 0.85, face="s")
+F("lb_mirror", "lobby", "wall_art", 473, 559, 528, 562, 0.8, face="s", z0=1.1, solid=False, kind="mirror_lit")
 F("lb_runner", "lobby", "rug", 566, 600, 622, 760, 0.012, pattern="runner")
 F("lb_art", "lobby", "wall_art", 544, 590, 547, 660, 0.6, face="e", z0=1.2, solid=False, kind="abstract")
 
@@ -147,7 +148,8 @@ F("vr_lantern", "verandah", "wall_light", 1099, 500, 1104, 512, 0.25, face="e", 
 # ------------------------------------------------------------------ wash area
 F("ws_machine", "wash", "washing_machine", 672, 1204, 732, 1264, 0.85, face="e")
 F("ws_sink", "wash", "wash_platform", 750, 1277, 890, 1309, 0.8, face="n")
-F("ws_rack", "wash", "drying_rack", 905, 1285, 985, 1307, 1.1, face="n")
+# drying rack removed in round 3: it stood beside door D2 and its board read as stray clutter
+F("ws_drain", "wash", "drain", 900, 1240, 912, 1252, 0.004, solid=False)
 F("ws_bucket", "wash", "bucket", 700, 1275, 728, 1303, 0.32)
 
 
@@ -194,7 +196,7 @@ L("pooja", "strip", 1040, 299, 1.9, 11, "accent", size=(0.04, 0.9))       # back
 L("pooja", "lamp", 1047, 236, 1.06, 4, "task")
 L("pooja", "lamp", 1047, 362, 1.06, 4, "task")
 grid("lobby", (596,), (600, 720), 2.68, 16)
-L("lobby", "strip", 492, 566, 2.0, 12, "task", size=(0.6, 0.04))          # mirror light
+L("lobby", "strip", 500, 566, 2.0, 12, "task", size=(0.55, 0.04))          # mirror light
 grid("bedroom", (330, 500), (300, 470), 2.68, 18)
 L("bedroom", "lamp", 237, 283, 0.86, 9, "task")
 L("bedroom", "lamp", 237, 490, 0.86, 9, "task")

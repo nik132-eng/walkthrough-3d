@@ -62,11 +62,11 @@ def unwrap():
     print("exported", OUT / "house_raw.glb", (OUT / "house_raw.glb").stat().st_size // 1024, "KB")
 
 
-def bake(mode, names, samples):
+def bake(mode, names, samples, gpu=True):
     bpy.ops.wm.open_mainfile(filepath=str(OUT / "scene.blend"))
     scene = bpy.context.scene
     lighting.setup(mode)
-    lighting.cycles(samples)
+    lighting.cycles(samples, gpu=gpu)
     scene.cycles.adaptive_threshold = 0.01
     scene.cycles.sample_clamp_indirect = 6.0
     b = scene.render.bake
@@ -161,13 +161,15 @@ if __name__ == "__main__":
     elif cmd == "bake":
         mode = sys.argv[2]
         samples = 96
-        names = []
+        names, gpu = [], True
         for a in sys.argv[3:]:
-            if a.startswith("--samples="):
+            if a == "--cpu":   # Metal shader cache can crash in restricted shells
+                gpu = False
+            elif a.startswith("--samples="):
                 samples = int(a.split("=")[1])
             else:
                 names.append(a)
-        bake(mode, names or list(GROUPS), samples)
+        bake(mode, names or list(GROUPS), samples, gpu)
         encode()
     elif cmd == "encode":
         encode()

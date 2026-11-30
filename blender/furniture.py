@@ -279,8 +279,12 @@ def vanity(p):
     p.box(-W, -D, 0.42, W, D - 0.02, H - 0.05, "walnut", r=0.005)
     p.box(-0.003, D - 0.022, 0.44, 0.003, D - 0.016, H - 0.07, "charcoal")
     p.box(-W - 0.005, -D, H - 0.05, W + 0.005, D, H, "marble", r=0.005)
-    p.box(-0.22, -D + 0.07, H, 0.22, D - 0.06, H + 0.12, "ceramic", r=0.05, seg=3)
-    p.box(-0.18, -D + 0.10, H + 0.10, 0.18, D - 0.09, H + 0.122, "charcoal", r=0.02)
+    # open vessel bowl: base plus four thin walls so the basin reads concave
+    u0, u1, v0, v1 = -0.22, 0.22, -D + 0.07, D - 0.06
+    p.box(u0, v0, H, u1, v1, H + 0.02, "ceramic", r=0.008)
+    for a, b, c, d in ((u0, v0, u1, v0 + 0.015), (u0, v1 - 0.015, u1, v1), (u0, v0, u0 + 0.015, v1), (u1 - 0.015, v0, u1, v1)):
+        p.box(a, b, H, c, d, H + 0.12, "ceramic", r=0.006)
+    p.cyl(0, (v0 + v1) / 2, H + 0.02, H + 0.024, 0.02, "steel", seg=12)
     p.cyl(0, -D + 0.04, H, H + 0.22, 0.012, "brass", seg=10)
     p.rod((0, -D + 0.04, H + 0.21), (0, -D + 0.16, H + 0.21), 0.01, "brass")
     p.cyl(W - 0.08, 0, H, H + 0.13, 0.03, "ceramic", seg=12)                # soap bottle
@@ -391,10 +395,12 @@ def squat_pan(p):
     p.box(-W - 0.05, -D - 0.02, 0, W + 0.05, D + 0.10, 0.10, "floor_wet")
     p.box(-W - 0.03, -D - 0.26, 0.38, -W + 0.03, -D - 0.20, 0.50, "steel", r=0.01)          # health faucet on the wall
     p.rod((-W, -D - 0.2, 0.44), (-W + 0.12, -D - 0.2, 0.36), 0.008, "steel")
-    p.box(-W + 0.06, -D + 0.02, 0.10, W - 0.06, D - 0.02, 0.118, "ceramic", r=0.06, seg=3)
-    p.box(-W + 0.14, -D + 0.10, 0.108, W - 0.14, D - 0.10, 0.122, "charcoal", r=0.05, seg=3)
+    # orissa pan: long axis along the local width (north-south in the common toilet), footrests either side of it
+    p.box(-W + 0.03, -0.15, 0.10, W - 0.03, 0.15, 0.12, "ceramic", r=0.07, seg=4)
+    p.box(-W + 0.10, -0.08, 0.11, W - 0.14, 0.08, 0.124, "charcoal", r=0.06, seg=4)
+    p.cyl(W - 0.11, 0, 0.11, 0.126, 0.035, "metal_dark", seg=14)
     for k in (-1, 1):
-        p.box(k * (W - 0.04), -0.12, 0.10, k * (W + 0.08), 0.14, 0.122, "ceramic", r=0.008)
+        p.box(-0.10, k * 0.16, 0.10, 0.12, k * 0.28, 0.125, "ceramic", r=0.01)
 
 
 def shower_set(p):
