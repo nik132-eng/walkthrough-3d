@@ -172,3 +172,65 @@ Fresh critic per room for the seven round-2 failures, each given exact file name
 - Raised: lane too narrow; rack blocks D2; D2 leaf blocks the lane; platform differs between views; no drain.
 - Checked: platform is 0.35 m deep, leaving 0.86 m clear; rack left 0.94 m; the D2 leaf stands at the lane's east end and closes only the last 0.1 m; path check reaches the wash area at 0.68 m. Narrow-lane and leaf claims rejected. Rack sat right beside D2 and its board read as clutter: true.
 - Fixes: drying rack removed; floor drain added in front of the platform.
+
+## Round 4
+
+Fresh critics for the five round-3 failures. Prompts now state facts already verified against `data/plan.json` (door positions, measured clearances) so critics do not re-raise round-3 misreadings; every new claim was checked again.
+
+| Room | Verdict |
+|---|---|
+| Verandah | yes |
+| Kitchen / dining | yes (just) |
+| Common toilet | no |
+| Attached toilet | no |
+| Wash area | no |
+
+### Verandah: yes
+- Raised: east parapet timber while the others are plaster; parapet end has no coping; steps could contrast more; swing near W3; SW column. Finish-level; left as is.
+
+### Kitchen / dining: yes
+- Raised: pendant height; backsplash extent; soffit piece near the stair opening; pier end; W2 size. Finish-level; left as is. Its "under 0.6 m between table and stair rail" is contradicted by `tools/audit_nav.mjs` (kitchen has no isolated floor).
+
+### Common toilet: no
+- Raised: pan still a flat slab; trap hole at the wrong end; two-tier platform; camera tilted down; towel rail arm.
+- Checked against the plan crop: trap is drawn at the south end: true. Plan shows a single platform edge at 0.93 m while the model had the pan's own plinth plus a kerb: true.
+- Fixes: pan rebuilt with a raised rim, recessed bowl, trap at the south end and ribbed footrests; pan plinth removed and the kerb made a single 0.10 m platform from the west wall to the 0.93 m line; camera target raised to cut the tilt.
+
+### Attached toilet: no
+- Raised: towel rail behind the open leaf; no shower rose; no ledge behind the WC; WC position; ventilator glass.
+- Checked: rail ended 0.035 m from the leaf: true. Plan draws a 0.91 x 0.11 m ledge behind the WC: true. Shower rose exists at 2.1 m, above the frame: rejected. WC centre 0.45 m and basin centre 1.27 m from the west wall match the plan: rejected.
+- Fixes: rail shortened to 0.45 m and moved 0.07 m north; tiled ledge added and WC moved 0.11 m north.
+
+### Wash area: no
+- Raised: the parked D2 leaf stands above the 1.5 m yard wall and reads as a free-standing door; no clothes drying; no machine services; platform top reads as timber; backdrop style.
+- Fixes: east yard wall raised to 2.4 m behind the leaf; drying rack cantilevered from the house wall at 2.1 m (clothes end at 1.75 m, above eye height); platform top changed to dark stone. Services and backdrop left as is.
+
+## Round 5
+
+| Room | Verdict |
+|---|---|
+| Wash area | yes |
+| Attached toilet | yes (narrowly) |
+| Common toilet | no |
+
+### Wash area: yes
+- Raised: clothes read as boards; D2 opening reads as a slit; gooseneck tap; machine plinth and hoses; stone height. Polish; left as is.
+
+### Attached toilet: yes
+- Raised: health faucet not visible; plan draws a wall-hung basin rather than a vanity; cistern in front of the ledge; exhaust fan; threshold drop. Polish; left as is.
+
+### Common toilet: no
+- Raised: pan still reads as a flat tray (bowl only 0.02 m deep); towel reads stiff; towel rail beside the shower; no light or fan seen; no mug.
+- Checked: the solid 0.10 m platform box filled the space under the pan, so the bowl could not sink: true. Rail was 0.1 m from the shower mixer: true. Ceiling light exists above the frame: rejected.
+- Fixes: platform rebuilt as four strips framing the pan; pan deck with a bowl sunk 0.07 m, raised lip, trap at the south end, ribbed footrests; towel rail moved to the south wall clear of the door leaf.
+
+## Round 6
+
+| Room | Verdict |
+|---|---|
+| Common toilet | yes |
+
+- Raised: towel drape; pan contact shadow; flat lighting; no mug; platform riser same tile as floor. Polish; left as is.
+- Walkability question (can a visitor reach the pan zone over the 0.10 m platform): the platform is not a collider in the viewer, and `tools/audit_nav.mjs` passes.
+
+All ten rooms now have a yes: living, master bedroom, pooja (round 2); lobby, bedroom (round 3); verandah, kitchen/dining (round 4); wash, attached toilet (round 5); common toilet (round 6).

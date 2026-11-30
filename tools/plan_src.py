@@ -44,7 +44,7 @@ WALLS = [
     # wash area (CB1): drawn as single lines on W and S -> 115 mm yard walls, 1.8 m high, open to sky
     ("wash_w", 652, 1198, 663, 1321, GROUND_Z, 1.5),
     ("wash_s", 652, 1310, 1099, 1321, GROUND_Z, 1.5),
-    ("wash_e", 1078, 1198, 1099, 1321, GROUND_Z, 1.5),
+    ("wash_e", 1078, 1198, 1099, 1321, GROUND_Z, 2.4),
 ]
 
 # headers over door gaps / open archways and drop beams at open-plan boundaries

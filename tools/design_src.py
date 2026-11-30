@@ -108,16 +108,19 @@ F("mb_art", "mbed", "wall_art", 215, 985, 218, 1067, 0.55, face="e", z0=1.35, so
 F("ct_pan", "ctoilet", "squat_pan", 235, 583, 283, 639, 0.2, face="e", solid=True)
 F("ct_tap", "ctoilet", "shower_set", 360, 549, 384, 556, 1.2, face="s", z0=0.5, solid=False)
 F("ct_bucket", "ctoilet", "bucket", 402, 553, 426, 577, 0.28)
-F("ct_kerb", "ctoilet", "kerb", 298, 549, 303, 667, 0.03, solid=False)
+# single 0.10 m pan platform to the plan's 0.93 m line, built as strips framing the pan so its bowl can sink
+for i, r in enumerate(((214, 549, 235, 667), (283, 549, 303, 667), (235, 549, 283, 583), (235, 639, 283, 667))):
+    F(f"ct_kerb{i}", "ctoilet", "kerb", *r, 0.10, solid=False)
 F("ct_drain", "ctoilet", "drain", 364, 600, 376, 612, 0.004, solid=False)
-F("ct_rail", "ctoilet", "towel_rail", 312, 549, 352, 553, 0.05, face="s", z0=1.3, solid=False)
-F("t_wc", "toilet", "wc", 237, 755, 273, 818, 0.8, face="n")
+F("ct_rail", "ctoilet", "towel_rail", 306, 664, 346, 668, 0.05, face="n", z0=1.3, solid=False)   # south wall, away from the shower
+F("t_wc", "toilet", "wc", 237, 745, 273, 808, 0.8, face="n")
+F("t_ledge", "toilet", "kerb", 214, 808, 298, 819, 0.9)            # tiled ledge behind the WC, as drawn
 F("t_basin", "toilet", "vanity", 300, 776, 362, 818, 0.85, face="n")
 F("t_mirror", "toilet", "wall_art", 304, 816, 358, 819, 0.7, face="n", z0=1.1, solid=False, kind="mirror_lit")
 F("t_shower", "toilet", "shower_set", 314, 679, 338, 686, 1.5, face="s", z0=0.6, solid=False)
 F("t_drain", "toilet", "drain", 320, 712, 332, 724, 0.004, solid=False)
 F("t_paper", "toilet", "paper_holder", 215, 742, 219, 756, 0.12, face="e", z0=0.62, solid=False)
-F("t_rail", "toilet", "towel_rail", 436, 690, 439, 740, 0.05, face="w", z0=1.2, solid=False)
+F("t_rail", "toilet", "towel_rail", 436, 684, 439, 725, 0.05, face="w", z0=1.2, solid=False)
 
 # ------------------------------------------------------------------ kitchen / dining
 F("kt_fridge", "kitchen", "fridge", 1011, 802, 1077, 872, 1.85, face="s")
@@ -149,6 +152,7 @@ F("vr_lantern", "verandah", "wall_light", 1099, 500, 1104, 512, 0.25, face="e", 
 F("ws_machine", "wash", "washing_machine", 672, 1204, 732, 1264, 0.85, face="e")
 F("ws_sink", "wash", "wash_platform", 750, 1277, 890, 1309, 0.8, face="n")
 # drying rack removed in round 3: it stood beside door D2 and its board read as stray clutter
+F("ws_line", "wash", "clothes_rack", 760, 1199, 1000, 1245, 0.02, z0=2.1, solid=False)
 F("ws_drain", "wash", "drain", 900, 1240, 912, 1252, 0.004, solid=False)
 F("ws_bucket", "wash", "bucket", 700, 1275, 728, 1303, 0.32)
 

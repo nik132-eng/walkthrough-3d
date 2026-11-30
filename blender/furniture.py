@@ -392,15 +392,21 @@ def bench(p):
 
 def squat_pan(p):
     W, D = p.W / 2, p.D / 2
-    p.box(-W - 0.05, -D - 0.02, 0, W + 0.05, D + 0.10, 0.10, "floor_wet")
     p.box(-W - 0.03, -D - 0.26, 0.38, -W + 0.03, -D - 0.20, 0.50, "steel", r=0.01)          # health faucet on the wall
     p.rod((-W, -D - 0.2, 0.44), (-W + 0.12, -D - 0.2, 0.36), 0.008, "steel")
-    # orissa pan: long axis along the local width (north-south in the common toilet), footrests either side of it
-    p.box(-W + 0.03, -0.15, 0.10, W - 0.03, 0.15, 0.12, "ceramic", r=0.07, seg=4)
-    p.box(-W + 0.10, -0.08, 0.11, W - 0.14, 0.08, 0.124, "charcoal", r=0.06, seg=4)
-    p.cyl(W - 0.11, 0, 0.11, 0.126, 0.035, "metal_dark", seg=14)
+    # orissa pan set flush in the 0.10 m platform (the platform strips frame its footprint): ceramic deck with a
+    # bowl sunk 0.07 m, raised lip, trap at the south (-local x) end, ribbed footrests either side of the long axis
+    u0, u1, b = -W + 0.06, W - 0.06, 0.10
+    for x0, y0, x1, y1 in ((-W, -D, W, -b), (-W, b, W, D), (-W, -b, u0, b), (u1, -b, W, b)):
+        p.box(x0, y0, 0.0, x1, y1, 0.10, "ceramic")
+    p.box(u0, -b, 0.0, u1, b, 0.03, "ceramic")
+    p.cyl(-(W - 0.13), 0, 0.03, 0.033, 0.05, "charcoal", seg=18)
+    for x0, y0, x1, y1 in ((u0, -b - 0.025, u1, -b), (u0, b, u1, b + 0.025), (u0 - 0.025, -b - 0.025, u0, b + 0.025), (u1, -b - 0.025, u1 + 0.025, b + 0.025)):
+        p.box(x0, y0, 0.10, x1, y1, 0.115, "ceramic", r=0.008)
     for k in (-1, 1):
-        p.box(-0.10, k * 0.16, 0.10, 0.12, k * 0.28, 0.125, "ceramic", r=0.01)
+        for r in range(3):
+            v = k * (0.16 + r * 0.035)
+            p.box(-0.10, v - 0.01, 0.10, 0.12, v + 0.01, 0.12, "ceramic", r=0.005)
 
 
 def shower_set(p):
@@ -563,7 +569,7 @@ def wash_platform(p):
     W, D, H = p.W / 2, p.D / 2, p.H
     for k in (-1, 1):
         p.box(k * W, -D, 0, k * (W - 0.12), D, H - 0.06, "ext_wall")
-    p.box(-W, -D, H - 0.06, W, D, H, "step_stone", r=0.004)
+    p.box(-W, -D, H - 0.06, W, D, H, "charcoal", r=0.004)
     p.box(-W + 0.10, -D + 0.05, H, -W + 0.60, D - 0.05, H + 0.008, "steel", r=0.004)
     p.box(-W + 0.14, -D + 0.08, H + 0.006, -W + 0.56, D - 0.08, H + 0.01, "metal_dark", r=0.02)
     p.rod((-W + 0.35, -D + 0.03, H), (-W + 0.35, -D + 0.03, H + 0.25), 0.012, "steel")
@@ -590,6 +596,19 @@ def wall_light(p):
 
 def kerb(p):
     p.box(-p.W / 2, -p.D / 2, 0, p.W / 2, p.D / 2, p.H, "floor_wet")
+
+
+def clothes_rack(p):
+    """Drying rack cantilevered from the house wall (local -D side) at its mounting height."""
+    W, D = p.W / 2, p.D / 2
+    for u in (-W, 0, W):
+        p.rod((u, -D, 0), (u, D, 0), 0.012, "steel")
+        p.rod((u, -D, -0.25), (u, -D + 0.25, 0), 0.008, "steel")
+    for i in range(4):
+        v = -D + 0.12 + i * (p.D - 0.17) / 3
+        p.rod((-W, v, 0), (W, v, 0), 0.005, "steel")
+    p.box(-W + 0.2, -D + 0.11, -0.35, -W + 0.7, -D + 0.13, 0, "fabric_accent", r=0.006)
+    p.box(0.25, D - 0.07, -0.3, 0.85, D - 0.05, 0, "linen", r=0.006)
 
 
 def drain(p):
@@ -639,7 +658,7 @@ GEN = dict(curtain_rod=curtain_rod, fan=fan, ac=ac, hood=hood, kerb=kerb, drain=
            console=console, wall_art=wall_art, plant=plant, curtain=curtain, blind=blind, pouf=pouf,
            mandir=mandir, samai=samai, bell=bell, wall_shelf=wall_shelf, vanity=vanity, bed=bed,
            bedside=bedside, wardrobe=wardrobe, desk=desk, chair=chair, dresser=dresser, bench=bench,
-           squat_pan=squat_pan, shower_set=shower_set, bucket=bucket, towel_rail=towel_rail, wc=wc,
+           squat_pan=squat_pan, shower_set=shower_set, clothes_rack=clothes_rack, bucket=bucket, towel_rail=towel_rail, wc=wc,
            glass_screen=glass_screen, fridge=fridge, base_cabinet=base_cabinet, wall_cabinet=wall_cabinet,
            dining_table=dining_table, pendant=pendant, swing=swing, washing_machine=washing_machine,
            wash_platform=wash_platform, drying_rack=drying_rack, wall_light=wall_light)
