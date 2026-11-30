@@ -1,0 +1,31 @@
+# Remaining work
+
+Master to-do list. Tick items off as they land. Order matters: bake and deploy come last.
+
+## 1. Critic rounds
+- [ ] Review round 2 renders in `renders/critic/r2/` (10 rooms: lobby, living, pooja, kitchen, bedroom, mbed, toilet, ctoilet, wash, verandah)
+- [ ] Log round 2 verdicts and fixes in `docs/critic-log.md`
+- [ ] Repeat rounds until every room gets a yes (round 1: 2 pass, 8 fail)
+- [ ] One final whole-home critic pass
+
+## 2. Known limits (fix or accept, see `docs/critic-log.md`)
+- [ ] North kitchen counter is shorter than drawn (a full run blocks the counter-to-dining route, 0.5 m)
+- [ ] South-west dining seat has about 1.9 m headroom under the stair
+- [ ] Record the final decision for each in `docs/human-check.md`
+
+## 3. Final light bakes (after geometry is frozen)
+- [ ] `bake.py unwrap`, then `bake.py bake day` (current day lightmaps predate the round-1 fixes)
+- [ ] `bake.py bake evening` (not baked yet; the day/evening toggle has nothing to switch to)
+- [ ] `node tools/pack_assets.mjs`, check payload stays under the 30 MB budget (about 8 MB now)
+- [ ] Commit the regenerated `.ktx2` files (Git LFS)
+
+## 4. Deliverables
+- [ ] `renders/contact-sheet.png`: one final render per room
+
+## 5. Deploy
+- [ ] Deploy `viewer/` with the Vercel CLI
+- [ ] Live test at 390 px width (`node tools/test_viewer.mjs <live url>`)
+- [ ] Add the live URL to the README
+
+## Housekeeping
+- [ ] Commit or ignore `renders/critic/r2/`

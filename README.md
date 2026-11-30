@@ -22,6 +22,8 @@ three.js viewer displays it with baked lighting.
 - **Docs.** `docs/assumptions.md`, `docs/human-check.md`, `docs/critic-log.md`.
 
 ### Remaining
+Full checklist: `docs/remaining-work.md`.
+
 - **Critic round 2 and later rounds**, until every room gets a yes, then one final whole-home pass.
 - **Final light bakes** for day and evening. The lightmaps in the repo are an early daytime bake from before the round-1 fixes; evening is not baked yet, so the day/evening toggle has nothing to switch to.
 - **`renders/contact-sheet.png`**, one final render per room.
