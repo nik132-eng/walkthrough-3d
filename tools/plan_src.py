@@ -143,3 +143,63 @@ COLUMNS = [
     (663, 780, 685, 822), (193, 1156, 215, 1198), (642, 1177, 686, 1198),
     (1078, 1156, 1100, 1198), (1282, 360, 1324, 381), (1282, 680, 1324, 700),
 ]
+
+
+# =====================================================================================================
+# BASEMENT: hand trace of plan/basement-plan.png (a separate drawing, its own pixel scale and origin).
+# Written size 33'3" x 37'4.5" = outer walls x 336..1052 (716 px), y 437..1242 (805 px) -> 21.5 px/ft both ways.
+# Metres use the basement NW outer corner as origin; with decision D3 (docs/phase2-plan.md) that corner coincides
+# with the ground-floor NW outer corner, so basement and ground-floor metres share one coordinate system.
+# Line positions below were measured with pixel scans of the drawing (dark, cyan and magenta runs), not eyeballed.
+# =====================================================================================================
+B_PX_PER_M = (21.5 / 0.3048)
+B_ORIGIN = (336.5, 437.0)
+B_FLOOR_Z = -2.85       # D2: owner default, not on the drawing (2.7 m clear under the 0.15 m ground-floor slab)
+B_ROAD_Z = -2.70        # D4 (revised in chunk 2): road/apron level; the render shows the opening's sill at road level
+B_WALL = 16             # px, 0.227 m (outer 336..352 west, 1036..1052 east, 1225..1242 south, 437..453 north)
+B_RISER = 6.75 * 0.0254  # "6 3/4" written beside the stair
+
+# walls (id, x0, y0, x1, y1) in basement pixels
+B_WALLS = [
+    ("b_w", 336, 364, 352, 1242),      # west wall, runs up past the north wall along the stair block
+    ("b_s", 336, 1225, 1052, 1242),
+    ("b_e", 1036, 437, 1052, 1242),
+    ("b_n", 418, 437, 799, 453),       # north wall from the stair opening east to the vehicle opening (x 418..799)
+    ("bs_n", 336, 364, 799, 372),      # stair block: north wall (8 px, 0.11 m)
+    ("bs_e", 790, 364, 799, 437),      # stair block: east wall
+]
+# opening in the north wall for vehicles: drawn 768..1035, but the stair block's east face (799) intrudes
+B_OPENING = (799, 437, 1036, 453)
+B_OPENING_HEAD = 2.4    # assumed
+# short ramp drawn just outside the opening (trapezoid, 0.7 m deep) and the driveway edges (dashed) up to the road line
+B_RAMP = (799, 387, 1036, 437)
+B_APRON = (799, 248, 1036, 387)
+# road lines drawn north of the building: kerb/boundary y 248 (broken at the driveway), dashed centreline y 137, far edge y 33
+B_ROAD = {"boundary_y": 248, "centre_y": 137, "far_y": 33}
+
+# rainwater tank: cyan double outline, inner 285 x 344 px = 13'3" x 16'0" (the drawing also labels it BEDROOM 13'3"x16'0")
+# Owner confirmed it is the rainwater tank. Treated as a covered tank sunk BELOW the basement floor: the drawn car sits on
+# the entrance axis, so vehicles drive over its cover (a tank with walls up to the ceiling would block the entrance).
+B_TANK_OUTER = (718, 453, 1036, 830)
+B_TANK_INNER = (734, 469, 1019, 813)
+B_TANK_DEPTH = 2.0      # assumed (about 39 m3)
+# six hatched columns on the tank walls (17 px, 0.24 m)
+B_COLUMNS = [(x, y, x + 17, y + 17) for y in (453, 625, 813) for x in (718, 1019)]
+
+# stair from the basement (arrow = up, 16 risers of 6 3/4"). Foot at the south end of the 3-tread run; turns at the corner
+# landing; the 11-tread flight runs east to a platform in front of the ground-floor north door (D2).
+B_STAIR = {
+    "runs": [
+        {"id": "south", "rect": (352, 437, 418, 494), "from": "s", "treads": 3, "n0": 0},
+        {"id": "landing", "rect": (352, 372, 417, 437), "from": "s", "treads": 1, "n0": 3},
+        {"id": "flight", "rect": (417, 372, 625, 437), "from": "w", "treads": 11, "n0": 4},
+    ],
+    "platform": (625, 372, 790, 437),
+    "risers": 16,
+}
+B_CAR = (808, 891, 956, 1173)    # parked car drawn in the south bay
+# rooms: (id, name, rects, note)
+B_ROOMS = [
+    ("basement", "Basement / Parking", [(352, 453, 1036, 1225)]),
+    ("bstair", "Basement Stair", [(352, 372, 790, 437)]),
+]

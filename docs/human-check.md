@@ -58,3 +58,10 @@ document. A licensed architect and a structural engineer must verify everything 
 - **D1 Basement block:** the owner confirmed it is the **rainwater storage tank**, not a bedroom (the drawing labels it both).
 - **D2-D5:** the defaults in `docs/phase2-plan.md` stand: basement floor -2.85 m; basement north-west corner under the ground-floor north-west corner; road at -1.8 m with a vehicle ramp; upper floor shown but not walkable. These levels are assumptions, not on the drawings. Confirm with the architect.
 - **Kitchen fridge:** the plan draws an L counter and no fridge. The fridge stands in the north run with its doors facing the room; the corner and east run are one continuous counter.
+
+## Basement (traced from `plan/basement-plan.png`)
+- **Levels are assumed, not drawn:** basement floor -2.85 m; road and driveway apron -2.70 m; tank depth 2.0 m; opening head 2.4 m.
+- **The tank.** The drawing labels the block between the six columns both "RAINWATER STORAGE TANK" and "BEDROOM 13'3"x16'0"", and the owner confirmed it is the tank. It is modelled as a covered tank sunk below the floor, so cars can drive over it to the bay; the drawing does not say whether it is below or above the floor. The architect should confirm.
+- **The stair** (16 risers of 6 3/4") surfaces on a platform in front of the ground-floor north door D2 at -0.107 m, 0.107 m below the door sill. Confirm the sill and the stair-over-stair arrangement with the external stair above it.
+- **Vehicle entrance** 3.36 m wide with a six-column row (0.24 m) on its east edge: clear width between the opening's west jamb and that column is 3.1 m. The drawing's ramp lines are only 0.7 m long, so the basement floor can be at most about 0.15 m below the road; confirm the road level.
+- The north wall's inner face is not drawn on the basement plan and is inferred from the other walls (0.227 m).

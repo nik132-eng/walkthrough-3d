@@ -34,7 +34,7 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 
 ## Phase 2 (plan: `docs/phase2-plan.md`)
 - [x] Chunk 1: move the fridge so its doors face the room (kitchen)
-- [ ] Chunk 2: trace the basement into `data/plan.json`, overlay checked
+- [x] Chunk 2: trace the basement into `data/plan.json`, overlay checked (96.3%, `tools/check_basement.py` passes)
 - [ ] Chunk 3: build the basement in Blender, basement critic says yes
 - [ ] Chunk 4: exterior detail and upper-floor massing to match the reference, exterior critic says yes
 - [ ] Chunk 5: site, vehicle ramp, landscape and procedural trees
