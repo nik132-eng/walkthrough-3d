@@ -5,29 +5,29 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 ## 1. Critic rounds
 - [x] Review round 2 renders in `renders/critic/r2/` (done: 3 yes, 7 no)
 - [x] Log round 2 verdicts in `docs/critic-log.md`
-- [ ] Check each round 2 claim against `data/plan.json`, then fix the 7 failing rooms (bedroom, lobby, common toilet, attached toilet, kitchen, verandah, wash) and log the fixes
-- [ ] Fix round 2 walkability items: kitchen chair-to-stair-rail gap, bedroom south bed side, wash lane under 0.8 m, common toilet bucket and pipe, Pooja door gap by the TV unit, verandah swing
-- [ ] Repeat rounds until every room gets a yes (round 1: 2 pass, 8 fail)
-- [ ] One final whole-home critic pass
+- [x] Check each round 2 claim against `data/plan.json`, then fix the 7 failing rooms (bedroom, lobby, common toilet, attached toilet, kitchen, verandah, wash) and log the fixes
+- [x] Fix round 2 walkability items: kitchen chair-to-stair-rail gap, bedroom south bed side, wash lane under 0.8 m, common toilet bucket and pipe, Pooja door gap by the TV unit, verandah swing
+- [x] Repeat rounds until every room gets a yes (round 1: 2 pass, 8 fail; all ten yes after round 6)
+- [x] One final whole-home critic pass
 
 ## 2. Known limits (fix or accept, see `docs/critic-log.md`)
-- [ ] North kitchen counter is shorter than drawn (a full run blocks the counter-to-dining route, 0.5 m)
-- [ ] South-west dining seat has about 1.9 m headroom under the stair
-- [ ] Record the final decision for each in `docs/human-check.md`
+- [x] North kitchen counter is shorter than drawn (a full run blocks the counter-to-dining route, 0.5 m): accepted
+- [x] South-west dining seat has about 1.9 m headroom under the stair: chair removed
+- [x] Record the final decision for each in `docs/human-check.md`
 
 ## 3. Final light bakes (after geometry is frozen)
-- [ ] `bake.py unwrap`, then `bake.py bake day` (current day lightmaps predate the round-1 fixes)
-- [ ] `bake.py bake evening` (not baked yet; the day/evening toggle has nothing to switch to)
-- [ ] `node tools/pack_assets.mjs`, check payload stays under the 30 MB budget (about 8 MB now)
-- [ ] Commit the regenerated `.ktx2` files (Git LFS)
+- [x] `bake.py unwrap`, then `bake.py bake day` (current day lightmaps predate the round-1 fixes)
+- [x] `bake.py bake evening` (not baked yet; the day/evening toggle has nothing to switch to)
+- [x] `node tools/pack_assets.mjs`, check payload stays under the 30 MB budget (10.24 MB)
+- [x] Commit the regenerated `.ktx2` files (Git LFS)
 
 ## 4. Deliverables
-- [ ] `renders/contact-sheet.png`: one final render per room
+- [x] `renders/contact-sheet.png`: one final render per room
 
 ## 5. Deploy
-- [ ] Deploy `viewer/` with the Vercel CLI
-- [ ] Live test at 390 px width (`node tools/test_viewer.mjs <live url>`)
-- [ ] Add the live URL to the README
+- [x] Deploy `viewer/` with the Vercel CLI
+- [x] Live test at 390 px width (`node tools/test_viewer.mjs <live url>`)
+- [x] Add the live URL to the README (https://walkthrough-3d.vercel.app)
 
 ## Housekeeping
-- [ ] Commit or ignore `renders/critic/r2/`
+- [x] Commit or ignore `renders/critic/r2/` (committed, with r3-r6 and the whole-home pack)

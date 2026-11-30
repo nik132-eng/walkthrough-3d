@@ -1,0 +1,90 @@
+{
+ "url": "https://walkthrough-3d.vercel.app/",
+ "viewport": "390x844 @2x",
+ "readyMs": 2896,
+ "transferredMB": 10.62,
+ "results": [
+  {
+   "name": "wall stops the walker",
+   "pass": true,
+   "detail": {
+    "wallFace": 5.11,
+    "endedAt": 5.844
+   }
+  },
+  {
+   "name": "closed outer door stops the walker",
+   "pass": true,
+   "detail": {
+    "doorFace": 0.228,
+    "endedAt": 0.528
+   }
+  },
+  {
+   "name": "open bedroom door is a real gap",
+   "pass": true,
+   "detail": {
+    "endedAt": [
+     4.23,
+     2.54
+    ]
+   }
+  },
+  {
+   "name": "sofa stops the walker",
+   "pass": true,
+   "detail": {
+    "sofaFront": 5.208,
+    "endedAt": 4.908
+   }
+  },
+  {
+   "name": "slides along a wall",
+   "pass": true,
+   "detail": {
+    "endedAt": [
+     5.84,
+     2.15
+    ]
+   }
+  },
+  {
+   "name": "stair works as a ramp",
+   "pass": true,
+   "detail": {
+    "onStair": true,
+    "eyeRise": 0.46
+   }
+  },
+  {
+   "name": "can walk back off the stair",
+   "pass": true,
+   "detail": {}
+  },
+  {
+   "name": "every room reachable on foot",
+   "pass": true,
+   "detail": {
+    "unreachable": []
+   }
+  },
+  {
+   "name": "renders above 30 fps in this browser (desktop GPU, phone viewport at 2x)",
+   "pass": true,
+   "detail": {
+    "fps": 518,
+    "calls": 49,
+    "tris": 72417,
+    "tex": 17,
+    "geo": 79
+   }
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": {
+    "errors": []
+   }
+  }
+ ]
+}
