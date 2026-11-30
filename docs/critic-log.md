@@ -70,3 +70,59 @@ are kept in `renders/critic/<round>/<room>/`.
 - Problems raised: (1) everything but the floor is blank white; (2) boundary wall looks as tall as the house; (3) counter too deep and long; (4) drying rack in the door swing; (5) a box clips the frame, blue block unreadable.
 - Good: layout matches the plan, terracotta floor, sink on the outer wall.
 - Fixes made: 1.2 m tiled dado and warm beige paint above; yard walls lowered from 1.8 m to 1.5 m; wash platform kept at 0.42 m deep and 1.52 m long with a light stone top; rack moved 0.9 m clear of the door leaf; blue block removed; camera moved to the door end.
+
+## Round 2
+
+Fresh reviewers again, one per room, same inputs as round 1 (renders in `renders/critic/r2/<room>/`, plan crop, exterior render). Each also reported any corner a visitor could not reach. Findings below are the critics' claims and are not yet checked against `data/plan.json`; critics saw one to three views per room, and some of their plan readings may be wrong. Nothing has been fixed yet.
+
+| Room | Verdict |
+|---|---|
+| Living room | yes |
+| Master bedroom | yes |
+| Pooja | yes |
+| Bedroom | no |
+| Lobby | no |
+| Common toilet | no |
+| Attached toilet | no |
+| Kitchen / dining | no |
+| Verandah | no |
+| Wash area | no |
+
+### Living room: yes
+- Raised: Pooja interior behind its door reads as a white void; sofa reads as two pieces, not one L; plant and pedestal within 0.4 m of the left door jamb; coffee table to sofa gap under 0.45 m; TV unit tight against the Pooja door, leaving under 0.6 m to pass if not pulled back about 0.25 m.
+- Walkability: south-east inner sofa corner is tight.
+
+### Master bedroom: yes
+- Raised: exterior seen through the windows is a blob and a grey band; armchair about 0.2 m from the wardrobe doors; 1.8 m dresser near D2; random floor plank widths; AC stacked on the curtain rod.
+- Walkability: armchair by the wardrobe is the one tight spot (move 0.9 m clear); keep 0.7 m between bed foot, bench and south wall.
+
+### Pooja: yes
+- Raised: window blown out and blank; mandir may be wide; mat cropped at the frame edge; flat surfaces. Door end of the room not seen.
+
+### Bedroom: no
+- Raised: desk, chair and monitor crowd the south side of the bed near D2; chair in the bed-foot walkway; monitor reads as clipped geometry; east window and curtain size may not match W2; backdrop outside the bed window is a blob.
+- Walkability: south side of the bed is the pinch point. D2 and the north-east wardrobe corner were not visible; needs a second camera.
+
+### Lobby: no
+- Raised: only one close view; the basin alcove is not shown; right-hand door panel looks oversized; no threshold strip between tile and timber; lobby reads as a back passage.
+- Walkability: keep at least 0.8 m clear at the right-hand door leaf; D3 swing clear of the basin.
+
+### Common toilet: no
+- Raised: shower rose and riser too big and close; pan reads as a flat slab; black bar across the floor in front of the pan; bucket in the walking line; mismatched wall tile and a flat door slab.
+- Walkability: about 0.6 m strip between bucket and south wall; shower pipe and bucket could catch a 0.3 m collider.
+
+### Attached toilet: no
+- Raised: critic reports an opening to the bedroom with no door leaf; fixtures do not match its reading of the plan; window on a different wall; one render only; oversized wall tile.
+- Walkability: if the opening is real a visitor could walk through the vanity wall. To verify against `plan.json` before acting.
+
+### Kitchen / dining: no
+- Raised: chairs only about 0.3 to 0.4 m from the stair rail (critic could not judge exactly); hood covers about 30% of the window; green cone outside the window; stair view looks unfinished; D2 position doubted.
+- Walkability: dining chair to stair rail strip too narrow; table end to counter about 1.0 m; a 0.6 m dead pocket by the fridge.
+
+### Verandah: no (close)
+- Raised: ground and sky placeholder-grade; swing seat oversized, no visible anchor; steps crude; columns possibly oversized; trees and planters toy-like.
+- Walkability: about 1.0 m free floor between door and open side; step opening not seen; far corner behind the swing under 0.6 m.
+
+### Wash area: no
+- Raised: door D2 not visible, brown slab unclear; rack and counter squeeze the lane to about 0.6 m; stray folded board; W2 size and position; blown-out wall and green blobs outside.
+- Walkability: lane narrows to about 0.6 m where rack and counter overlap; keep 0.8 m clear along the run; dead pocket behind the board.
