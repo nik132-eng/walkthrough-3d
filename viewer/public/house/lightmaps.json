@@ -7,5 +7,14 @@
    "furn": "furn_day",
    "site": "site_day"
   }
+ },
+ "evening": {
+  "range": 3.0,
+  "maps": {
+   "fc": "fc_evening",
+   "walls": "walls_evening",
+   "furn": "furn_evening",
+   "site": "site_evening"
+  }
  }
 }

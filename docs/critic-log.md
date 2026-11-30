@@ -234,3 +234,11 @@ Fresh critics for the five round-3 failures. Prompts now state facts already ver
 - Walkability question (can a visitor reach the pan zone over the 0.10 m platform): the platform is not a collider in the viewer, and `tools/audit_nav.mjs` passes.
 
 All ten rooms now have a yes: living, master bedroom, pooja (round 2); lobby, bedroom (round 3); verandah, kitchen/dining (round 4); wash, attached toilet (round 5); common toilet (round 6).
+
+## Whole-home pass
+
+One fresh critic saw the full floor plan, the exterior reference and one fresh render per room (`renders/critic/whole/`, the same images as `renders/contact-sheet.png`), reviewing the route verandah -> living -> pooja -> lobby -> bedroom -> master bedroom -> attached toilet -> common toilet -> kitchen/dining -> wash.
+
+**Verdict: yes.** One palette and joinery language throughout, logical floor zoning, neighbouring rooms visible through doorways, fixtures and positions matching the plan.
+
+- Raised: pooja window has a brown timber frame while the other windows are thin black aluminium (true; finish-level, left as is); front lacks stone cladding beside D1 (rejected: `verandah_b` shows the stone pier); steps look too low (rejected: 4 risers down a 0.6 m plinth, as asked); common-toilet doorway may have no leaf (rejected: `d_ct` is open with its leaf against the south wall, visible in the common-toilet render).

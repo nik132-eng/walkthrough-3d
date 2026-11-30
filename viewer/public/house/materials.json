@@ -28,6 +28,24 @@
   "s": 1.6,
   "r": 0.9
  },
+ "ext_wood": {
+  "c": "#B9703F",
+  "t": "grain_g",
+  "s": 0.5,
+  "r": 0.6
+ },
+ "ext_warm": {
+  "c": "#E3D8C6",
+  "t": "plaster_g",
+  "s": 2.0,
+  "r": 0.95
+ },
+ "ext_dado": {
+  "c": "#9C968B",
+  "t": "tile_wet",
+  "s": 0.6,
+  "r": 0.7
+ },
  "floor_main": {
   "c": "#FFFFFF",
   "t": "tile_beige",
@@ -42,13 +60,13 @@
   "r": 0.45
  },
  "floor_wet": {
-  "c": "#FFFFFF",
+  "c": "#C4BDB1",
   "t": "tile_wet",
   "s": 0.6,
   "r": 0.6
  },
  "floor_pooja": {
-  "c": "#FFFFFF",
+  "c": "#D8CFC0",
   "t": "marble",
   "s": 1.2,
   "r": 0.2
@@ -66,10 +84,16 @@
   "r": 0.2
  },
  "backsplash": {
-  "c": "#E9DFD0",
+  "c": "#C98B68",
   "t": "tile_wall",
   "s": 0.3,
   "r": 0.2
+ },
+ "tile_feature": {
+  "c": "#A89C8C",
+  "t": "tile_wall",
+  "s": 0.6,
+  "r": 0.25
  },
  "stone_sill": {
   "c": "#FFFFFF",
@@ -94,10 +118,10 @@
   "r": 1.0
  },
  "step_stone": {
-  "c": "#CFC5B6",
-  "t": "plaster_g",
-  "s": 1.0,
-  "r": 0.6
+  "c": "#B7A58E",
+  "t": "paver",
+  "s": 0.5,
+  "r": 0.7
  },
  "oak": {
   "c": "#C49A63",
@@ -166,7 +190,7 @@
   "r": 0.95
  },
  "rug": {
-  "c": "#C9BEAE",
+  "c": "#A99C8B",
   "t": "weave_g",
   "s": 0.12,
   "r": 1.0
@@ -191,7 +215,7 @@
   "r": 1.0
  },
  "cab_lower": {
-  "c": "#8E8577",
+  "c": "#6F6A60",
   "r": 0.5
  },
  "cab_white": {
@@ -276,6 +300,10 @@
  "emit_soft": {
   "c": "#FFEFD6",
   "e": 2.0
+ },
+ "emit_dim": {
+  "c": "#FFD9A0",
+  "e": 0.9
  },
  "emit_flame": {
   "c": "#FFB347",

@@ -33,7 +33,7 @@ document. A licensed architect and a structural engineer must verify everything 
 7. **Main door swing.** The 1.21 m leaf opens onto the TV wall. The TV unit was shortened so the leaf clears it; confirm the swing or use a door stop.
 8. **Common toilet door D3** is about 0.82 m wide and opens inward over the washing area. Check the clear opening and the swing against the Indian pan.
 9. **Lobby** has no window; it borrows light from the living room.
-10. **Wash area walls (CB1)** are drawn as single lines. They are modelled 115 mm thick, 1.8 m high and open to the sky. Confirm height, roofing and drainage.
+10. **Wash area walls (CB1)** are drawn as single lines. They are modelled 115 mm thick and open to the sky, 1.5 m high except the east end wall, raised to 2.4 m so the parked D2 leaf sits against a wall. Confirm height, roofing and drainage.
 11. **External north stair.** Modelled as a simple straight flight to the terrace. Its landing, railing and structure are not detailed on the plan.
 12. **Wet areas.** Floor drops, slopes, waterproofing and plumbing shafts are not shown and are not modelled.
 13. **Electrical and lighting.** Light positions in the tour are a design proposal, not an electrical layout.
@@ -45,6 +45,11 @@ document. A licensed architect and a structural engineer must verify everything 
 - Exterior elevation finishes other than a simple match to the render (white walls, stone cladding by the verandah).
 
 ## Decisions on known limits (after critic round 2)
-- **South-west dining seat (about 1.9 m headroom under the stair).** Resolved by removing that chair. The table now seats five. Point 3 above still applies to the remaining west seats and the table edge.
+- **South-west dining seat (about 1.9 m headroom under the stair).** Resolved by removing that chair; the north-east chair was also removed to keep the walk from the living room clear. The table now seats four. Point 3 above still applies to the remaining west seats and the table edge.
 - **North kitchen counter.** Accepted as a single 0.58 m unit. A full-length run closes the 0.5 m walking route between the counter corner and the dining chairs, which the navigation test catches. An architect should decide whether to shift the dining set or shorten the run.
 - **Clear width.** Every room is reachable at 0.7 m clear width (the viewer collider is 0.6 m). Common toilet needs 0.7 m, not 0.75 m: its door is 0.825 m wide and the open leaf takes some of that.
+- **Kitchen hood.** Kept partly over window W4 because the hob is under that window on the plan (point 6 above).
+- **Lobby basin.** Cut to a 0.66 x 0.40 m wall-hung vanity set 0.18 m clear of the common-toilet door jamb. The larger vanity left no 0.6 m route through D3 in the viewer's own collision grid (`tools/audit_nav.mjs`).
+
+## Final walkability check
+`node tools/audit_nav.mjs` uses the viewer's own `Nav` code: every room has no cut-off floor, every open door is reachable from both sides, and the stair foot and verandah step top are reachable. `tools/check_paths.py` passes at 0.68 m clear width.
