@@ -3,8 +3,10 @@
 Master to-do list. Tick items off as they land. Order matters: bake and deploy come last.
 
 ## 1. Critic rounds
-- [ ] Review round 2 renders in `renders/critic/r2/` (10 rooms: lobby, living, pooja, kitchen, bedroom, mbed, toilet, ctoilet, wash, verandah)
-- [ ] Log round 2 verdicts and fixes in `docs/critic-log.md`
+- [x] Review round 2 renders in `renders/critic/r2/` (done: 3 yes, 7 no)
+- [x] Log round 2 verdicts in `docs/critic-log.md`
+- [ ] Check each round 2 claim against `data/plan.json`, then fix the 7 failing rooms (bedroom, lobby, common toilet, attached toilet, kitchen, verandah, wash) and log the fixes
+- [ ] Fix round 2 walkability items: kitchen chair-to-stair-rail gap, bedroom south bed side, wash lane under 0.8 m, common toilet bucket and pipe, Pooja door gap by the TV unit, verandah swing
 - [ ] Repeat rounds until every room gets a yes (round 1: 2 pass, 8 fail)
 - [ ] One final whole-home critic pass
 
