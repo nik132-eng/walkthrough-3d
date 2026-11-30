@@ -136,6 +136,24 @@ def main():
         art[m] = col(pal[i % len(pal)])
     art *= 0.95 + 0.08 * noise(beta=1.0, seed=18)[..., None]
     save("art", art)
+    # rough rubble stone: tileable Voronoi cells, each its own grey-blue/brown tone, dark mortar where two cells meet
+    seeds = np.random.default_rng(31).random((46, 2)) * N
+    wrap = np.concatenate([seeds + (dx * N, dy * N) for dx in (-1, 0, 1) for dy in (-1, 0, 1)])
+    d1 = np.full((N, N), 1e9, np.float32)
+    d2 = np.full((N, N), 1e9, np.float32)
+    who = np.zeros((N, N), np.int32)
+    gy, gx = np.mgrid[0:N, 0:N].astype(np.float32)
+    for k, (px, py) in enumerate(wrap):
+        d = np.hypot(gx - px, gy - py)
+        closer = d < d1
+        d2 = np.where(closer, d1, np.minimum(d2, d))
+        who = np.where(closer, k % len(seeds), who)
+        d1 = np.where(closer, d, d1)
+    tones = np.array([col(c) for c in ("#5C5A62", "#6E6B73", "#4E4C55", "#77717A", "#625C58", "#58606A")])
+    cell = tones[np.random.default_rng(32).integers(0, len(tones), len(seeds))][who]
+    shade = 0.8 + 0.4 * noise(beta=1.6, seed=33)[..., None] + 0.12 * (1 - np.clip(d1 / 40, 0, 1))[..., None]
+    mortar = np.clip((d2 - d1) / 5.0, 0, 1)[..., None]
+    save("rubble", (cell * shade) * (0.25 + 0.75 * mortar))
 
 
 if __name__ == "__main__":

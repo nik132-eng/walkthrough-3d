@@ -42,3 +42,12 @@ if not only or "basement" in only:
             if f.exists():
                 shutil.copy(f, d / f"render_{v}_{mode}.jpg")
     print("basement", sorted(p.name for p in d.iterdir()))
+
+if not only or "exterior" in only:
+    d = ROOT / "renders/critic" / rnd / "exterior"
+    d.mkdir(parents=True, exist_ok=True)
+    for v in ("ext_ne", "ext_e", "ext_n", "ext_aerial"):
+        f = ROOT / "renders/tmp" / f"{v}_day.jpg"
+        if f.exists():
+            shutil.copy(f, d / f"render_{v}_day.jpg")
+    print("exterior", sorted(p.name for p in d.iterdir()))

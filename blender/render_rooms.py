@@ -49,12 +49,26 @@ def bpx(x, y):
 # basement cameras, authored in basement-drawing pixels; z is absolute (floor -2.85, road -2.70)
 for _n, (cx, cy, cz, lx, ly, lz, lens) in {
     "basement": (960, 330, -1.10, 600, 940, -2.1, 16),      # from the driveway, looking through the opening into the hall
-    "ext_pit": (1330, 150, 0.9, 900, 437, -1.4, 18),        # scratch: the entrance from outside (chunk 4 adds the real exterior views)
     "basement_b": (385, 520, -1.25, 860, 960, -2.1, 16),    # from the foot of the stair, towards the car bay
     "basement_c": (1010, 1195, -1.25, 480, 520, -1.7, 15),  # from the south-east corner, towards the stair
     "bstair": (385, 404, -0.56, 640, 404, 0.1, 17),         # on the landing, up the flight to the platform
 }.items():
     CAMS[_n] = (*bpx(cx, cy), cz, *bpx(lx, ly), lz, lens)
+
+
+def mp(x, y):
+    """metres -> ground-floor pixel."""
+    return (OX + x * S, OY + y * S)
+
+
+# exterior cameras, authored in metres (x east, y south); z absolute (ground -0.6, floor 0)
+for _n, (cx, cy, cz, lx, ly, lz, lens) in {
+    "ext_ne": (25.0, -9.0, 1.9, 9.0, 3.0, 3.4, 24),       # the reference render's viewpoint: north-east, eye about 1.3 m above the forecourt
+    "ext_e": (26.0, 7.5, 1.7, 8.5, 3.0, 2.8, 22),         # front, from the forecourt
+    "ext_n": (-1.0, -13.0, 4.2, 4.0, 0.0, 2.2, 28),        # north side: external stair, entrance
+    "ext_aerial": (25.0, 21.0, 15.0, 5.5, 4.5, 0.5, 22),  # 45 degrees down from the south-east
+}.items():
+    CAMS[_n] = (*mp(cx, cy), cz, *mp(lx, ly), lz, lens)
 
 
 def m(px, py):

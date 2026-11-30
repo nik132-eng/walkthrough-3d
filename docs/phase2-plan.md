@@ -182,7 +182,7 @@ Interior renders that look out of windows (`living`, `bedroom`, `kitchen`) still
 **Files.** `blender/shell.py` (`build_site`), `blender/furniture.py` (new tree and plant models), `blender/materials.py`.
 
 **Steps.**
-0. Fix the black ground bands north and south of the plot: the committed phase 1 scene already renders pure black there (seen in any high or exterior view, e.g. `ext_n`); the ground there is a huge grass/ground box and the cause is unknown (UV range or material), so rebuild it from several smaller boxes first.
+0. DONE in chunk 4: the black ground band north of the plot was a redundant lawn strip coplanar inside the north grass band (coincident faces render black); removed. `tools/check_coplanar.py` now gates this bug class: run it after every scene change, and build pieces that abut, never overlap.
 1. Ground shaping per D4: east forecourt at -0.6 in grey pavers; north road at `road_z` with a kerb; vehicle ramp from the
    road down to the basement opening with side walls; low white compound wall with a gate on the road side, as in the
    reference.

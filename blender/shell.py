@@ -61,7 +61,14 @@ def build_mass(B):
     solids.append((*OUTER, FZ - 0.15, FZ))                  # basement floor slab
     solids.append((*OUTER, TOP, 0.0))                       # roof of the basement, also under the 0.3 / 0.67 m ledge beyond the house
     for w in BS["walls"]:
-        solids.append((*w["rect"], w["z0"], 3.0 if w["id"] in ("bs_n", "bs_e") else w["z1"]))
+        r = w["rect"]
+        if w["id"] == "bs_n":
+            r = [FLIGHT[2], r[1], r[2], r[3]]               # over the flight the north wall is the sloped stair wall (build_site)
+        elif w["id"] == "bs_e":
+            r = [r[2] - 0.23, r[1], r[2], r[3]]             # same 0.23 m as the retaining wall it continues
+        elif w["id"] == "b_w":
+            r = [r[0], BW["b_n"][1], r[2], r[3]]            # its part north of the hall is built in build_site with the stair wall
+        solids.append((*r, w["z0"], 3.0 if w["id"] in ("bs_n", "bs_e") else w["z1"]))
     solids.append((PLAT[0], BW["bs_n"][1], BW["bs_e"][2], 0.0, 3.0, 3.0 + SLAB_T))    # roof over the platform
     solids.append((*OPEN, BS["opening"]["sill_z"] + BS["opening"]["head"], TOP))      # lintel over the vehicle opening
     voids_hall = (*HALL, FZ, TOP)
@@ -172,6 +179,8 @@ def build_mass(B):
                             mat = "ext_wall"
                     elif cz > SLAB:
                         mat = "wall" if in_rect(px, py, well) else "ext_wall"
+                    elif 0 < cz < SLAB and any(c[0] - 0.06 <= px <= c[2] + 0.06 and c[1] - 0.06 <= py <= c[3] + 0.06 for c in PLAN["verandah"]["columns"]):
+                        mat = "ext_wood"                                       # all four faces of the porch columns are timber clad, as on the exterior render
                     elif rid in ("ctoilet", "toilet"):
                         north = rid == "toilet" and n == (0, 1) and fy < r["rects"][0][1] + 0.05   # common toilet: one tile all round
                         mat = ("tile_feature" if north else "tile_wall") if cz < 2.1 else "wall"
@@ -182,6 +191,8 @@ def build_mass(B):
                         mat = "wall_feature"
                     elif rid == "pooja" and n == (-1, 0) and fx > 9.5:
                         mat = "marble"
+                    elif rid is None and n == (1, 0) and fx > 9.8 and 0.85 < fy < 1.62 and cz > 0:
+                        mat = "ext_accent"                                     # rough stone pier beside the verandah, as on the exterior render
                     elif rid == "verandah":
                         if fx > 11.7:
                             mat = "ext_wood"                                   # the two porch columns, wood clad as on the exterior render
@@ -243,6 +254,7 @@ def build_stair(B):
     vs = [bm.verts.new((x, -y, z)) for x in (ux0 + 0.01, ux1 - 0.01) for (y, z) in   # inset: coplanar sides render black
           ((uy1, up["h0"]), (uy1, up["h0"] - 0.2), (uy0, up["h1"]), (uy0, up["h1"] - 0.2))]
     bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     B.add_bm(bm, "wall", "furn")
     # handrail at 0.9 m with balusters every 110 mm on the open (east) side, plus a wall rail on the west
     B.beam((ux1 - 0.03, uy1 - 0.02, up["h0"] + 0.93), (ux1 - 0.03, uy0 + 0.02, up["h1"] + 0.93), 0.05, 0.05, "walnut")
@@ -311,7 +323,7 @@ def build_windows(B):
         s, h = w["sill"], w["head"]
         f, dep = 0.045, 0.07
         hz = horizontal(w["rect"])
-        fm = "walnut" if w["id"] == "w_pooja_n" else "metal_dark"
+        fm = "metal_dark" if w["tag"] == "V1" else "walnut"        # timber frames as on the exterior render; ventilator louvres stay dark
         if hz:
             c = (y0 + y1) / 2
             a0, a1 = x0, x1
@@ -354,7 +366,7 @@ def build_site(B):
     B.box(30, -3.2, GZ, 100, 30, GZ + 0.02, "grass", "site")
     B.box(-90, -3.2, GZ, -18, 30, GZ + 0.02, "grass", "site")
     # lawn strips so the windows do not look onto bare paving
-    B.box(-18, -18, GZ, 30, -3.2, GZ + 0.02, "grass", "site")
+    # (a lawn strip x -18..30, y -18..-3.2 used to sit here, coplanar inside the north grass band above: it rendered black)
     B.box(-18, -3.2, GZ, -2.0, 30, GZ + 0.02, "grass", "site")
     B.box(15.5, -3.2, GZ, 30, 30, GZ + 0.02, "grass", "site")
     B.box(-2.0, 15.0, GZ, 15.5, 30, GZ + 0.02, "grass", "site")
@@ -366,25 +378,44 @@ def build_site(B):
     t = (x1 - x0) / n
     rise = -GZ / (n + 1)
     for k in range(n):
-        B.box(x0 + k * t, y0, GZ, x0 + (k + 1) * t, y1, -(k + 1) * rise, "step_stone", "site")
+        B.box(x0 + k * t, y0, GZ, x0 + (k + 1) * t, y1, -(k + 1) * rise - 0.04, "marble", "site")
+        B.box(x0 + k * t, y0, -(k + 1) * rise - 0.04, x0 + (k + 1) * t, y1, -(k + 1) * rise, "step_black", "site")
     for k in range(-1, n - 1):   # dark nosing on the verandah edge and each tread edge so the drops read
         xe, ze = x0 + (k + 1) * t, -(k + 1) * rise
-        B.box(xe - 0.05, y0, ze - 0.03, xe, y1, ze + 0.003, "charcoal", "site")
+        B.box(xe - 0.05, y0, ze - 0.03, xe - 0.001, y1, ze + 0.003, "charcoal", "site")
     e = PLAN["ext_stair"]
     x0, y0, x1, y1 = e["rect"]
     n = 20
     t = (x1 - x0) / n
     rise = (e["h1"] - GZ) / n
+    wy0, wy1 = BW["bs_n"][1], BW["bs_n"][3]                 # the stair's north wall, same plane as the stairwell wall below
     for i in range(n):
         top = GZ + (i + 1) * rise
         xa, xb = x0 + i * t, x0 + (i + 1) * t
         roof_top = lambda x: soffit(x) + ROOF_T if x <= FLIGHT[2] else 0.0   # the basement stair roof sits under this stair
         if top <= roof_top(xb):
             continue                                                        # tread would be buried inside that roof
-        B.box(xa, y0, max(GZ, top - 0.4, roof_top(xa)), xb, y1, top, "step_stone", "site")
-    B.box(x0, y0 - 0.1, GZ, x1, y0, e["h1"] + 0.9, "ext_wall", "site")     # outer stair wall
+        B.box(xa, wy1, max(GZ, top - 0.4, roof_top(xa)), xb, y1, top, "step_stone", "site")
+    # solid sloped wall along the stair (the wedge in the reference render): top follows the stair line + 0.9 m guard height
+    line = lambda x: GZ + (x - x0) * (e["h1"] - GZ) / (x1 - x0)
+    B.box(BW["b_w"][0], wy0, FZ, x0, wy1, line(x0) + 0.9, "ext_wall", "walls")
+    B.box(BW["b_w"][0], wy1, FZ, BW["b_w"][2], BW["b_n"][1], line(x0) + 0.9 - 0.2, "bsmt_wall", "walls")   # west end wall of the stairwell
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, -y, z)) for y in (wy0, wy1) for (x, z) in ((x0, FZ), (x1, FZ), (x1, line(x1) + 0.9), (x0, line(x0) + 0.9))]
+    bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    B.add_bm(bm, "ext_wall", "walls")
+    bm = bmesh.new()                                        # grey coping along the sloped top of the stair wall
+    vs = [bm.verts.new((x, -y, z)) for y in (wy0 - 0.03, wy1 + 0.03) for (x, z) in ((x0, line(x0) + 0.898), (x1, line(x1) + 0.898), (x1, line(x1) + 0.95), (x0, line(x0) + 0.95))]
+    bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    B.add_bm(bm, "ext_dado", "walls")
+    for xc in (1.55, 2.55, 3.45):                           # three tall slit windows stepping up the wall
+        zc = line(xc) - 0.55
+        B.box(xc - 0.19, wy0 - 0.03, zc - 1.05, xc + 0.19, wy0, zc + 1.05, "step_black", "walls")      # dark frame
+        B.box(xc - 0.15, wy0 - 0.035, zc - 1.01, xc + 0.15, wy0 - 0.03, zc + 1.01, "glass_blue", "walls")
     # plot boundary wall
-    for q in ((-4.5, -4.5, 17.0, -4.35), (-4.5, 14.0, 17.0, 14.15), (-4.5, -4.5, -4.35, 14.15)):
+    for q in ((-4.5, -4.5, 17.0, -4.35), (-4.5, 14.0, 17.0, 14.15), (-4.5, -4.35, -4.35, 14.0)):
         B.box(*q[:2], GZ, *q[2:], GZ + 1.6, "ext_wall", "site")
     # a few simple trees beyond the boundary
     for (tx, ty, th) in ((-6.5, 2.0, 5.5), (-7.0, 9.5, 6.5), (4.0, -7.0, 6.0), (12.0, -7.5, 5.0), (19.5, 3.0, 6.0), (19.0, 11.0, 5.0), (6.0, 17.0, 6.0)):
@@ -415,13 +446,14 @@ def build_basement(B):
         solid_step(r[0] + j * t, r[1], r[0] + (j + 1) * t, r[3], FZ + (5 + j) * R_ST)
     solid_step(*PLAT, BS["stair"]["platform_z"])
     # roof over landing and flight, following the stair pitch (2.1 m clear), then a flat roof over the platform (in build_mass)
-    y0, y1 = BW["bs_n"][1], 0.0
-    x0, x1 = BW["b_w"][0], FLIGHT[0]
+    y0, y1 = BW["bs_n"][1] + 0.01, 0.0                          # 1 cm inside the wall's north face: coincident faces render black
+    x0, x1 = BW["b_w"][0] + 0.01, FLIGHT[0]
     B.box(x0, y0, SOFFIT0, x1, y1, SOFFIT0 + ROOF_T, "bsmt_wall", "walls")
     bm = bmesh.new()
     vs = [bm.verts.new((x, -y, z)) for y in (y0, y1)
           for (x, z) in ((x1, SOFFIT0), (FLIGHT[2], soffit(FLIGHT[2])), (FLIGHT[2], soffit(FLIGHT[2]) + ROOF_T), (x1, SOFFIT0 + ROOF_T))]
     bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     B.add_bm(bm, "bsmt_wall", "walls")
     # handrails: wall rail along the flight, balustrade on the open side of the three hall treads
     B.beam((FLIGHT[0], -0.05, FZ + 5 * R_ST + 0.93), (FLIGHT[2], -0.05, FZ + 15 * R_ST + 0.93), 0.045, 0.045, "walnut")
@@ -434,19 +466,111 @@ def build_basement(B):
         y = rs[3] - 0.02 - f * (rs[3] - rs[1] - 0.04)
         z = FZ + f * 3 * R_ST
         B.rod((xr, y, z + 0.02), (xr, y, z + 0.92), 0.007, "metal_dark", seg=6)
-    B.box(xr - 0.03, rs[3] - 0.05, FZ, xr + 0.03, rs[3] + 0.01, FZ + 0.99, "charcoal")     # newel post at the foot
+    B.box(xr - 0.03, rs[3] - 0.05, FZ, xr + 0.02, rs[3] + 0.01, FZ + 0.99, "charcoal")     # newel post at the foot
     # entrance: one ramp from the road line (road level) down to the hall floor, retaining walls 0.23 m thick along both sides, shutter drum
     rp = BS["ramp"]["rect"]
     bm = bmesh.new()
     vs = [bm.verts.new((x, -y, z)) for x in (rp[0], rp[2])
           for (y, z) in ((rp[1], BS["road_z"]), (rp[3], FZ), (rp[3], FZ - 0.15), (rp[1], FZ - 0.15))]
     bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     B.add_bm(bm, "ground", "site")
-    B.box(PIT[0], PIT[1] - 0.23, FZ - 0.15, PIT[2], PIT[1], GZ, "ext_wall", "site")                    # temporary north end (chunk 5 builds the driveway)
-    B.box(PIT[0], PIT[1], FZ - 0.15, rp[0], 0.0, GZ, "ext_wall", "site")                               # west retaining wall, thick all along the ramp
-    B.box(OUTER[2] - 0.23, PIT[1], FZ - 0.15, OUTER[2], 0.0, GZ, "ext_wall", "site")                  # east retaining wall
+    # pieces abut and stay inside the ground hole: overlapping coplanar faces render black
+    B.box(PIT[0], PIT[1], FZ - 0.15, PIT[2], PIT[1] + 0.23, GZ, "ext_wall", "site")                    # temporary north end (chunk 5 builds the driveway)
+    B.box(PIT[0], PIT[1] + 0.23, FZ - 0.15, rp[0], BW["bs_n"][1], GZ, "ext_wall", "site")             # west retaining wall up to the stair block
+    B.box(OUTER[2] - 0.23, PIT[1] + 0.23, FZ - 0.15, OUTER[2], 0.0, GZ, "ext_wall", "site")           # east retaining wall
     head = BS["opening"]["sill_z"] + BS["opening"]["head"]
     B.box(OPEN[0] + 0.05, 0.02, head - 0.2, OPEN[2] - 0.30, 0.2, head - 0.01, "metal_dark", "furn")   # rolled-up shutter
+
+
+def build_upper(B):
+    """Visual-only upper floor (decision D5), matching plan/exterior-reference.webp: roof parapets, the terrace over the
+    verandah with its glass balustrade, the set-back upper room with chajja, stone panel and door, the stair landing
+    railing, a chajja over the north window and the water tank on the stair-head room. None of it is walkable or collidable."""
+    TS = SLAB + SLAB_T
+    hr, vr = PLAN["roof_slabs"]
+    PH, PT = 0.55, 0.15                                       # roof parapet height and thickness
+
+    def parapet(x0, y0, x1, y1):
+        B.box(x0, y0, TS, x1, y1, TS + PH, "ext_wall", "walls")
+        B.box(x0, y0, TS + PH, x1, y1, TS + PH + 0.04, "ext_dado", "walls")      # grey coping, same footprint (no overlaps: they render black)
+
+    def railing(x0, y0, x1, y1):
+        """White kerb with three black bars: the south wing of the reference render has this instead of a solid parapet."""
+        B.box(x0, y0, TS, x1, y1, TS + 0.25, "ext_wall", "walls")
+        B.box(x0, y0, TS + 0.25, x1, y1, TS + 0.29, "ext_dado", "walls")
+        horiz = (x1 - x0) > (y1 - y0)
+        L = (x1 - x0) if horiz else (y1 - y0)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        for z in (TS + 0.55, TS + 0.8, TS + 1.05):
+            if horiz:
+                B.box(x0, cy - 0.015, z, x1, cy + 0.015, z + 0.03, "metal_dark", "walls")
+            else:
+                B.box(cx - 0.015, y0, z, cx + 0.015, y1, z + 0.03, "metal_dark", "walls")
+        for i in range(int(L / 1.2) + 2):
+            u = min(L, i * L / (int(L / 1.2) + 1))
+            if horiz:
+                B.box(x0 + u - 0.02, cy - 0.02, TS + 0.29, x0 + u + 0.02, cy + 0.02, TS + 1.08, "metal_dark", "walls")
+            else:
+                B.box(cx - 0.02, y0 + u - 0.02, TS + 0.29, cx + 0.02, y0 + u + 0.02, TS + 1.08, "metal_dark", "walls")
+
+    gap = (4.0, 6.65)                                         # the external stair arrives here: no parapet
+    parapet(hr[0], hr[1], gap[0], hr[1] + PT)
+    parapet(gap[1], hr[1], hr[2], hr[1] + PT)                  # north edge, either side of the stair landing (owns both corners)
+    railing(hr[0], hr[3] - PT, hr[2], hr[3])                   # south edge (owns both corners)
+    parapet(hr[0], hr[1] + PT, hr[0] + PT, 2.0)                # west edge: solid up to the stair, railing along the south wing
+    railing(hr[0], 2.0, hr[0] + PT, hr[3] - PT)
+    parapet(hr[2] - PT, hr[1] + PT, hr[2], vr[1])              # east edge north of the verandah terrace
+    railing(hr[2] - PT, vr[3], hr[2], hr[3] - PT)              # east edge south of the verandah terrace
+    # terrace over the verandah: solid parapet on the sides, parapet plus glass balustrade on the front (pieces abut)
+    parapet(hr[2], vr[1], vr[2], vr[1] + PT)
+    parapet(hr[2], vr[3] - PT, vr[2], vr[3])
+    fy0, fy1 = vr[1] + PT, vr[3] - PT
+    B.box(vr[2] - PT, fy0, TS, vr[2], fy1, TS + 0.45, "ext_wall", "walls")
+    B.box(vr[2] - PT, fy0, TS + 0.45, vr[2], fy1, TS + 0.5, "ext_dado", "walls")
+    B.box(vr[2] - 0.1, fy0, TS + 0.5, vr[2] - 0.06, fy1, TS + 1.2, "glass", "glass")
+    for y in (fy0, (fy0 + fy1) / 2 - 0.02, fy1 - 0.04):
+        B.box(vr[2] - 0.11, y, TS + 0.5, vr[2] - 0.05, y + 0.04, TS + 1.2, "steel", "walls")             # glass clamps
+    B.box(vr[2] - 0.11, fy0, TS + 1.2, vr[2] - 0.05, fy1, TS + 1.23, "steel", "walls")
+    B.box(vr[2] - PT, vr[1], TS - 0.25, vr[2], vr[3], TS - 0.15, "ext_dado", "walls")                   # grey band under the white fascia
+    # upper room set back from the terrace edge (east face flush with the house east edge)
+    ux0, uy0, ux1, uy1, uz1 = 5.2, 0.3, hr[2] - 0.02, 4.7, TS + 2.4          # east face 2 cm behind the parapet below: no shared plane
+    B.box(ux0, uy0, TS, ux1, uy1, uz1, "ext_wall", "walls")
+    B.box(ux1, 1.9, TS, ux1 + 0.03, 3.0, uz1, "ext_dado", "walls")                                      # grey stone-tile panel
+    B.box(ux1, 3.85, TS, ux1 + 0.03, 4.6, TS + 2.0, "door_wood", "walls")                                # door
+    B.box(ux1 + 0.03, 4.45, TS + 0.85, ux1 + 0.05, 4.48, TS + 1.75, "brass", "walls")                     # long handle
+    B.box(5.5, uy0 - 0.03, TS, 6.3, uy0, TS + 2.0, "door_wood", "walls")                                 # door onto the stair landing
+    B.box(6.2, uy0 - 0.05, TS + 0.85, 6.23, uy0 - 0.03, TS + 1.75, "brass", "walls")
+    B.box(7.2, uy0 - 0.04, TS + 0.9, 7.9, uy0, TS + 1.9, "walnut", "walls")                              # window beside it
+    B.box(7.26, uy0 - 0.045, TS + 0.96, 7.84, uy0 - 0.04, TS + 1.84, "glass_blue", "walls")
+    B.box(ux0 - 0.1, uy0 - 0.15, uz1, ux1 + 0.75, uy1 + 0.15, uz1 + 0.15, "ext_wall", "walls")         # roof slab with chajja overhang
+    B.box(ux1 + 0.6, uy0 - 0.15, uz1 - 0.06, ux1 + 0.75, uy1 + 0.15, uz1, "ext_dado", "walls")        # grey band under its edge
+    for c in PLAN["verandah"]["columns"]:                    # timber slats: dark grooves every 0.15 m on all four faces
+        for k in range(1, 20):
+            z = k * 0.15
+            B.box(c[2], c[1] + 0.01, z, c[2] + 0.006, c[3] - 0.01, z + 0.012, "walnut", "walls")
+            B.box(c[0] - 0.006, c[1] + 0.01, z, c[0], c[3] - 0.01, z + 0.012, "walnut", "walls")
+            B.box(c[0] + 0.01, c[1] - 0.006, z, c[2] - 0.01, c[1], z + 0.012, "walnut", "walls")
+            B.box(c[0] + 0.01, c[3], z, c[2] - 0.01, c[3] + 0.006, z + 0.012, "walnut", "walls")
+    # stair landing railing (the external stair arrives on the platform roof)
+    px0, px1, py = PLAT[0] + 0.05, BW["bs_e"][2] - 0.05, BW["bs_n"][1] + 0.03
+    for z in (TS + 0.35, TS + 0.7, TS + 1.05):
+        B.box(px0 + 0.002, py + 0.005, z, px1 - 0.002, py + 0.035, z + 0.03, "metal_dark", "walls")
+        B.box(px1 - 0.035, py + 0.04, z, px1 - 0.005, -0.1, z + 0.03, "metal_dark", "walls")
+    for x in (px0, px0 + 0.8, px0 + 1.6, px1 - 0.04):
+        B.box(x, py, TS, x + 0.04, py + 0.04, TS + 1.08, "metal_dark", "walls")
+    B.box(9.83, 1.18, 1.75, 9.93, 1.32, 2.0, "charcoal", "walls")                                      # wall light on the stone pier
+    B.box(9.93, 1.2, 1.78, 9.95, 1.3, 1.97, "brass", "walls")
+    # chajja over the north window W2 (pooja)
+    wn = next(w for w in PLAN["windows"] if w["id"] == "w_pooja_n")
+    B.box(wn["rect"][0] - 0.1, -0.45, wn["head"] + 0.08, wn["rect"][2] + 0.1, 0.0, wn["head"] + 0.2, "ext_wall", "walls")
+    # water tank on the stair-head room
+    sh = PLAN["stairs"][0]["shaft"]
+    tx, ty, tz = (sh["rect"][0] + sh["rect"][2]) / 2, sh["rect"][1] + 1.6, sh["z1"] + SLAB_T
+    B.cyl(tx, ty, tz, tz + 1.0, 0.62, "cab_white", "walls", seg=28)
+    B.cyl(tx, ty, tz + 1.0, tz + 1.12, 0.46, "cab_white", "walls", seg=28)
+    for dz in (0.30, 0.65):
+        B.cyl(tx, ty, tz + dz, tz + dz + 0.04, 0.645, "cab_white", "walls", seg=28)
 
 
 def build_shell(B):
@@ -456,3 +580,4 @@ def build_shell(B):
     build_doors(B)
     build_windows(B)
     build_site(B)
+    build_upper(B)

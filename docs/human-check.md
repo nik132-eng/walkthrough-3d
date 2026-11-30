@@ -68,3 +68,8 @@ document. A licensed architect and a structural engineer must verify everything 
 - **Drop beams** (0.24 x 0.40 m) on the column lines are a visual assumption; the basement plan shows none. 2.30 m clear under them.
 - **Entrance ramp** is modelled as one 5.6% ramp over the full 2.68 m between the road line and the wall (the drawing shows a 0.7 m trapezoid, which would be 21%).
 - **Tank cover** is flush with the floor so cars can drive over it; a vehicle-rated cover and manhole are assumed.
+
+## Exterior and upper floor (chunk 4)
+- **The upper floor has no plan.** The upper room, tank room, terrace parapets, glass balustrade, railings and the landing door and window are a visual-only mass placed by judgement from the exterior render. Nothing is walkable. The architect should provide the real upper-floor plan and elevations.
+- **The external stair** is modelled as a solid sloped wall with three slit windows; its treads, landing and the balcony door are visual. Headroom where the stair passes over the basement stair is about 2.1 m by design of the basement roof, which follows the stair pitch.
+- **Window frames** are timber brown on every window except the ventilators, matching the exterior render (they were black).

@@ -447,6 +447,7 @@ def _hull(p, pts, mat):
         x, y = p.pt(u, v)
         vs.append(bm.verts.new((x, -y, p.z0 + z)))
     bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     p.B.add_bm(bm, mat, "furn")
 
 
@@ -464,8 +465,8 @@ def car(p):
     for s in (-1, 1):
         p.box(s * (W - 0.01) - 0.005, -0.55, 0.30, s * (W - 0.01) + 0.005, -0.50, 0.74, "charcoal")       # door shut line
         p.box(s * (W + 0.02) - 0.05, D - 1.55, 0.88, s * (W + 0.02) + 0.05, D - 1.40, 0.97, "car_paint")  # mirrors
-    p.box(-W, D - 0.12, 0.24, W, D, 0.46, "charcoal", r=0.03)                        # bumpers
-    p.box(-W, -D, 0.24, W, -D + 0.12, 0.46, "charcoal", r=0.03)
+    p.box(-W, D - 0.12, 0.24, W, D + 0.012, 0.46, "charcoal", r=0.03)                  # bumpers stand 1 cm proud of the body
+    p.box(-W, -D - 0.012, 0.24, W, -D + 0.12, 0.46, "charcoal", r=0.03)
     for u in (-W + 0.1, W - 0.45):
         p.box(u, D - 0.03, 0.56, u + 0.35, D + 0.005, 0.66, "emit_soft")               # head lamps
         p.box(u, -D - 0.005, 0.60, u + 0.35, -D + 0.03, 0.70, "terracotta")            # tail lamps
@@ -486,7 +487,7 @@ def tank_cover(p):
     W, D = p.W / 2, p.D / 2
     p.box(-W, -D, 0, W, D, p.H, "tank_cover")
     p.box(-0.006, -D, p.H, 0.006, D, p.H + 0.002, "charcoal")        # expansion joints
-    p.box(-W, -0.006, p.H, W, 0.006, p.H + 0.002, "charcoal")
+    p.box(-W, -0.006, p.H, W, 0.006, p.H + 0.0025, "charcoal")     # 0.5 mm higher: no coplanar overlap where the joints cross
     p.box(-W, -D, p.H, W, -D + 0.06, p.H + 0.004, "paint_yellow")    # painted kerb edge on the tank side
     p.box(-W, D - 0.06, p.H, W, D, p.H + 0.004, "paint_yellow")
 

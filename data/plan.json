@@ -3466,6 +3466,33 @@
    "y": 10.806
   },
   {
+   "room": "terrace",
+   "kind": "down",
+   "z": 5.4,
+   "power": 8,
+   "layer": "ambient",
+   "x": 10.3,
+   "y": 2.4
+  },
+  {
+   "room": "terrace",
+   "kind": "down",
+   "z": 5.4,
+   "power": 8,
+   "layer": "ambient",
+   "x": 10.3,
+   "y": 3.3
+  },
+  {
+   "room": "terrace",
+   "kind": "down",
+   "z": 5.4,
+   "power": 8,
+   "layer": "ambient",
+   "x": 10.3,
+   "y": 4.2
+  },
+  {
    "room": "basement",
    "kind": "strip",
    "z": -0.16999999999999998,
