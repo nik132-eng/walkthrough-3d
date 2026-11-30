@@ -242,3 +242,16 @@ One fresh critic saw the full floor plan, the exterior reference and one fresh r
 **Verdict: yes.** One palette and joinery language throughout, logical floor zoning, neighbouring rooms visible through doorways, fixtures and positions matching the plan.
 
 - Raised: pooja window has a brown timber frame while the other windows are thin black aluminium (true; finish-level, left as is); front lacks stone cladding beside D1 (rejected: `verandah_b` shows the stone pier); steps look too low (rejected: 4 risers down a 0.6 m plinth, as asked); common-toilet doorway may have no leaf (rejected: `d_ct` is open with its leaf against the south wall, visible in the common-toilet render).
+
+## Phase 2, chunk 1: kitchen fridge
+
+Owner complaint: the fridge was not properly placed. Verified: the fridge stood in the north-east corner with its doors facing south, and its front (y 872 px) met the north end of the east counter, so the doors faced the counter end and could not open.
+
+### Round 7 (fridge moved, no side panel): no
+- Raised: bare wall above the fridge; fridge 0.16 m deeper than the counter with its side showing; stainless against beige; hinge-side gap under 0.05 m; no landing counter between fridge and hob.
+- Checked: bare wall above the fridge and the depth mismatch: true. Hinge-side gap under 0.05 m: rejected, the pier face is at x 7.77 m and the fridge starts at 8.27 m, a 0.50 m gap. Landing counter: rejected, there is 1.15 m of worktop between the fridge zone and the hob and 0.65 m between hob and sink.
+- Fixes: fridge depth 0.76 to 0.65 m; loft cabinet over it, top level with the wall cabinets (2.2 m); oak side panel on its exposed west face; corner joined to the east run as one counter.
+- A first attempt slid the fridge against the pier to remove the 0.5 m gap. `check_paths.py` then reported the wash area unreachable at 0.68 m and `audit_nav.mjs` failed (kitchen free floor fell from 4.1 to 0.8 m2): that 0.5 m strip is part of the walk-in route from the living room, between the dining chairs and the fridge. Reverted; the fridge stays at px x >= 955, noted in `design_src.py`.
+
+### Round 8 (loft, side panel, 0.65 m depth): yes
+- Raised (minor, left as is): loft door has no handle; fridge flush with the side panel; panel is a blank plane in the dining view; light strip stops short.

@@ -126,7 +126,8 @@ def build_mass(B):
                     elif rid in ("ctoilet", "toilet"):
                         north = rid == "toilet" and n == (0, 1) and fy < r["rects"][0][1] + 0.05   # common toilet: one tile all round
                         mat = ("tile_feature" if north else "tile_wall") if cz < 2.1 else "wall"
-                    elif rid == "kitchen" and 0.9 <= cz <= 1.45 and ((n == (0, 1) and fy < kit[1] + 0.05 and 8.1 < fx < 8.9) or (n == (-1, 0) and fx > kit[2] - 0.05)):
+                    # kitchen backsplash: north wall over the corner counter only, then the whole east wall
+                    elif rid == "kitchen" and 0.9 <= cz <= 1.45 and ((n == (0, 1) and fy < kit[1] + 0.05 and 8.98 < fx < 9.6) or (n == (-1, 0) and fx > kit[2] - 0.05)):
                         mat = "backsplash"
                     elif rid in ("bedroom", "mbed") and n == (1, 0) and fx < 0.3:
                         mat = "wall_feature"

@@ -53,3 +53,8 @@ document. A licensed architect and a structural engineer must verify everything 
 
 ## Final walkability check
 `node tools/audit_nav.mjs` uses the viewer's own `Nav` code: every room has no cut-off floor, every open door is reachable from both sides, and the stair foot and verandah step top are reachable. `tools/check_paths.py` passes at 0.68 m clear width.
+
+## Phase 2 decisions (owner, 2026-11-30)
+- **D1 Basement block:** the owner confirmed it is the **rainwater storage tank**, not a bedroom (the drawing labels it both).
+- **D2-D5:** the defaults in `docs/phase2-plan.md` stand: basement floor -2.85 m; basement north-west corner under the ground-floor north-west corner; road at -1.8 m with a vehicle ramp; upper floor shown but not walkable. These levels are assumptions, not on the drawings. Confirm with the architect.
+- **Kitchen fridge:** the plan draws an L counter and no fridge. The fridge stands in the north run with its doors facing the room; the corner and east run are one continuous counter.

@@ -424,6 +424,11 @@ def bucket(p):
     p.cyl(r * 0.5, r * 0.5, p.H - 0.02, p.H + 0.10, 0.05, "ceramic", rad_top=0.06, seg=14)
 
 
+def panel(p):
+    """Plain oak panel (fridge side)."""
+    p.box(-p.W / 2, -p.D / 2, 0, p.W / 2, p.D / 2, p.H, "oak", r=0.002)
+
+
 def towel_rail(p):
     W, D = p.W / 2, p.D / 2
     p.rod((-W, D + 0.06, 0), (W, D + 0.06, 0), 0.01, "steel")
@@ -658,7 +663,7 @@ GEN = dict(curtain_rod=curtain_rod, fan=fan, ac=ac, hood=hood, kerb=kerb, drain=
            console=console, wall_art=wall_art, plant=plant, curtain=curtain, blind=blind, pouf=pouf,
            mandir=mandir, samai=samai, bell=bell, wall_shelf=wall_shelf, vanity=vanity, bed=bed,
            bedside=bedside, wardrobe=wardrobe, desk=desk, chair=chair, dresser=dresser, bench=bench,
-           squat_pan=squat_pan, shower_set=shower_set, clothes_rack=clothes_rack, bucket=bucket, towel_rail=towel_rail, wc=wc,
+           squat_pan=squat_pan, panel=panel, shower_set=shower_set, clothes_rack=clothes_rack, bucket=bucket, towel_rail=towel_rail, wc=wc,
            glass_screen=glass_screen, fridge=fridge, base_cabinet=base_cabinet, wall_cabinet=wall_cabinet,
            dining_table=dining_table, pendant=pendant, swing=swing, washing_machine=washing_machine,
            wash_platform=wash_platform, drying_rack=drying_rack, wall_light=wall_light)

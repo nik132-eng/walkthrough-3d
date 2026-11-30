@@ -123,10 +123,15 @@ F("t_paper", "toilet", "paper_holder", 215, 742, 219, 756, 0.12, face="e", z0=0.
 F("t_rail", "toilet", "towel_rail", 436, 684, 439, 725, 0.05, face="w", z0=1.2, solid=False)
 
 # ------------------------------------------------------------------ kitchen / dining
-F("kt_fridge", "kitchen", "fridge", 1011, 802, 1077, 872, 1.85, face="s")
-F("kt_base_n", "kitchen", "base_cabinet", 958, 802, 1011, 859, 0.9, face="s")
-F("kt_base_e", "kitchen", "base_cabinet", 1021, 872, 1077, 1086, 0.9, face="w", hob=(908, 954), sink=(1014, 1066))
-F("kt_wall_n", "kitchen", "wall_cabinet", 958, 802, 1011, 836, 0.75, face="s", z0=1.45, solid=False)
+# North run: fridge (doors face the room) then the corner, which joins the east run as one continuous counter. The plan
+# draws an L counter and no fridge, so the fridge is a design choice (chunk 1 of docs/phase2-plan.md). Keep the fridge
+# at px x >= 955: the 0.5 m between the pier face (px 909) and the fridge is part of the walk-in route from the living
+# room (a fridge against the pier closed it in the viewer's grid). A timber side panel and a loft make it read as built in.
+F("kt_fridge", "kitchen", "fridge", 955, 802, 1021, 862, 1.85, face="s")
+F("kt_loft", "kitchen", "wall_cabinet", 955, 802, 1021, 860, 0.3, face="s", z0=1.9, solid=False)   # top level with the wall cabinets (2.2 m)
+F("kt_fridge_side", "kitchen", "panel", 951, 802, 955, 862, 2.2, solid=False)
+F("kt_base_e", "kitchen", "base_cabinet", 1021, 802, 1077, 1086, 0.9, face="w", hob=(908, 954), sink=(1014, 1066))
+F("kt_wall_n", "kitchen", "wall_cabinet", 1043, 802, 1077, 866, 0.75, face="w", z0=1.45, solid=False)   # over the corner, clear of W4 (y 868-1048)
 F("kt_hood", "kitchen", "hood", 1022, 904, 1074, 958, 0.9, z0=1.8, solid=False)
 F("kt_wall_e", "kitchen", "wall_cabinet", 1043, 1050, 1077, 1086, 0.75, face="w", z0=1.45, solid=False)
 F("dn_table", "kitchen", "dining_table", 760, 862, 836, 990, 0.75)
@@ -214,7 +219,7 @@ grid("ctoilet", (260, 370), (608,), 2.68, 16)
 grid("toilet", (270, 380), (725,), 2.68, 15)
 L("toilet", "strip", 331, 812, 1.85, 10, "task", size=(0.5, 0.04))
 grid("kitchen", (880, 990), (900, 1010, 1120), 2.68, 20)
-L("kitchen", "strip", 984, 838, 1.43, 12, "task", size=(0.5, 0.04))      # under-cabinet light
+L("kitchen", "strip", 1060, 834, 1.43, 12, "task", size=(0.04, 0.6))      # under-cabinet light over the corner
 L("kitchen", "strip", 1060, 1068, 1.43, 8, "task", size=(0.04, 0.35))
 L("kitchen", "lamp", 819, 896, 1.6, 14, "accent")                         # dining pendants
 L("kitchen", "lamp", 819, 956, 1.6, 14, "accent")

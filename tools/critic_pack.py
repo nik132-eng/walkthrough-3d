@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 plan = json.loads((ROOT / "data/plan.json").read_text())
 S, (OX, OY) = plan["meta"]["px_per_m"], plan["meta"]["px_origin"]
 VIEWS = {"living": ["living", "living_b"], "pooja": ["pooja"], "lobby": ["lobby", "lobby_b"], "bedroom": ["bedroom", "bedroom_b"],
-         "mbed": ["mbed", "mbed_b"], "ctoilet": ["ctoilet"], "toilet": ["toilet", "toilet_b"], "kitchen": ["kitchen", "dining", "stair"],
+         "mbed": ["mbed", "mbed_b"], "ctoilet": ["ctoilet"], "toilet": ["toilet", "toilet_b"], "kitchen": ["kitchen", "kitchen_b", "dining", "stair"],
          "verandah": ["verandah", "verandah_b"], "wash": ["wash", "wash_b"]}
 rnd = sys.argv[1]
 only = sys.argv[2:]

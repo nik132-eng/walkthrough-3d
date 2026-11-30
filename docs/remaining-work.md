@@ -33,7 +33,7 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 - [x] Commit or ignore `renders/critic/r2/` (committed, with r3-r6 and the whole-home pack)
 
 ## Phase 2 (plan: `docs/phase2-plan.md`)
-- [ ] Chunk 1: move the fridge so its doors face the room (kitchen)
+- [x] Chunk 1: move the fridge so its doors face the room (kitchen)
 - [ ] Chunk 2: trace the basement into `data/plan.json`, overlay checked
 - [ ] Chunk 3: build the basement in Blender, basement critic says yes
 - [ ] Chunk 4: exterior detail and upper-floor massing to match the reference, exterior critic says yes
@@ -42,4 +42,4 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 - [ ] Chunk 7: viewer "Outside" orbit view, test passes
 - [ ] Chunk 8: whole-home critic, freeze, bake day and evening, pack under 30 MB
 - [ ] Chunk 9: 390 px tests, contact sheet, docs, deploy, live test
-- [ ] Owner decisions D1-D5 in `docs/phase2-plan.md` confirmed or defaults recorded in `docs/human-check.md`
+- [x] Owner decisions D1-D5 in `docs/phase2-plan.md` confirmed or defaults recorded in `docs/human-check.md` (D1 confirmed, D2-D5 defaults)

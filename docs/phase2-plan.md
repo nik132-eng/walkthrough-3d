@@ -48,7 +48,7 @@ Heights: ground-floor finished floor = 0. Outside ground = -0.6 (`meta.ground_z`
 
 | # | Question | Default | Why |
 |---|---|---|---|
-| D1 | The basement block between the six columns is labelled both "RAINWATER STORAGE TANK" and "BEDROOM 13'3"x16'0"". Which is it? | **Rainwater storage tank**: closed RCC walls to the ceiling, not walkable, a 0.6 x 0.6 m inspection cover. | No door is drawn into the block, so it cannot be a usable bedroom as drawn. |
+| D1 | **Confirmed by the owner (2026-11-30): rainwater tank.** The block between the six columns is labelled both "RAINWATER STORAGE TANK" and "BEDROOM 13'3"x16'0"". | **Rainwater storage tank**: closed RCC walls to the ceiling, not walkable, a 0.6 x 0.6 m inspection cover. | No door is drawn into the block, so it cannot be a usable bedroom as drawn. |
 | D2 | Basement floor level | **-2.85 m** (2.7 m clear under a 0.15 m ground-floor slab) | Not written on the drawing. |
 | D3 | How the basement lines up under the ground floor | **North-west outer corners coincide.** The basement is then 0.30 m wider (east) and 0.65 m longer (south) than the ground floor. | The basement stair block then sits exactly under the existing external north stair (`plan_src.EXT_STAIR`, x 0.7-4.1 m), which is how stacked stairs are normally built. Confirm with the overlay in chunk 2. |
 | D4 | North road level and vehicle ramp | **Road at -1.8 m; ramp from the road edge down to -2.85 m through the north opening (x 6.1-9.9 m).** | The drawing shows the road edge only 2.7 m north of the basement, too short for a 2.25 m drop; the exterior render shows the road lower than the forecourt, so the site is treated as sloping down to the north. |
