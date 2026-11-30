@@ -34,5 +34,7 @@ op, car, tk = B["opening"]["rect"], B["car_bay"], B["tank"]["outer"]
 check("opening is 3.36 m wide, car bay on its axis (+-0.6 m)", abs((op[2] - op[0]) - 3.36) < 0.05 and abs((car[0] + car[2]) / 2 - (op[0] + op[2]) / 2) < 0.6)
 check("car bay clear of the tank and inside the room", car[1] > tk[3] and car[3] < B["rooms"][0]["rects"][0][3])
 check("ground floor unchanged: 10 rooms and 3 floor slabs as before", len(P["rooms"]) == 10 and len(P["floor_slabs"]) == 3)
+rp = B["ramp"]["rect"]
+check("ramp slope under 8% over the full driveway run", (B["road_z"] - B["floor_z"]) / (rp[3] - rp[1]) < 0.08, round((B["road_z"] - B["floor_z"]) / (rp[3] - rp[1]) * 100, 1))
 print("ALL PASS" if ok else "FAILED")
 raise SystemExit(0 if ok else 1)

@@ -65,3 +65,6 @@ document. A licensed architect and a structural engineer must verify everything 
 - **The stair** (16 risers of 6 3/4") surfaces on a platform in front of the ground-floor north door D2 at -0.107 m, 0.107 m below the door sill. Confirm the sill and the stair-over-stair arrangement with the external stair above it.
 - **Vehicle entrance** 3.36 m wide with a six-column row (0.24 m) on its east edge: clear width between the opening's west jamb and that column is 3.1 m. The drawing's ramp lines are only 0.7 m long, so the basement floor can be at most about 0.15 m below the road; confirm the road level.
 - The north wall's inner face is not drawn on the basement plan and is inferred from the other walls (0.227 m).
+- **Drop beams** (0.24 x 0.40 m) on the column lines are a visual assumption; the basement plan shows none. 2.30 m clear under them.
+- **Entrance ramp** is modelled as one 5.6% ramp over the full 2.68 m between the road line and the wall (the drawing shows a 0.7 m trapezoid, which would be 21%).
+- **Tank cover** is flush with the floor so cars can drive over it; a vehicle-rated cover and manhole are assumed.

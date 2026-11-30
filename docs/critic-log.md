@@ -255,3 +255,18 @@ Owner complaint: the fridge was not properly placed. Verified: the fridge stood 
 
 ### Round 8 (loft, side panel, 0.65 m depth): yes
 - Raised (minor, left as is): loft door has no handle; fridge flush with the side panel; panel is a blank plane in the dining view; light strip stops short.
+
+## Phase 2, chunk 3: basement
+
+Built from `plan.json["basement"]`: floor slab, 0.227 m walls, ground-floor slab soffit, six columns with drop beams, entrance opening with lintel and shutter drum, stair with sloped roof, ramp and retaining walls, tank cover, bay lines, car, distribution board, 14 batten tubes and stair downlights. Four cameras: `basement` (from the driveway), `basement_b` (from the stair foot), `basement_c` (from the south-east corner), `bstair`.
+
+Ground floor unchanged: the kitchen render before and after differs only by scattered edge noise (no structural patches in the difference map), and `check_paths` (0.68 m) and `audit_nav.mjs` still pass.
+
+### Round 9: yes (with defects)
+- Raised: ramp slope unverified; stair top may not meet the ground floor; diagonal seam and a dark slot in the stair render; west jamb of the opening is a thin fin and the facade has no flanking parapets; manhole proud of the floor.
+- Checked: ramp: the critic misread a 0.7 m drop (the drop is 0.15 m) but the slope was real, 0.15 m over the drawn 0.71 m = 21%. Fixed: the ramp now runs the whole 2.68 m from the road line (5.6%, asserted in `tools/check_basement.py`). Stair top: platform is 0.107 m below the door sill by design (16 x 6 3/4 in from a floor at -2.85 m), recorded in `human-check.md`: left. Seam and slot: a shading edge on the wall and the shadowed step where the stair roof meets the taller platform ceiling, not geometry gaps: left. Thin jamb: true, the traced stair-block wall is 0.13 m; the 0.23 m retaining wall now runs the whole ramp side. Parapets belong to chunk 5. Manhole: true (5 cm proud); the tank cover and manhole are now flush (6 mm and 12 mm).
+- Also taken from the critic: drop beams 0.45 to 0.40 m deep, so 2.30 m clear.
+- Drivability measured, not estimated: opening 3.36 m wide; 3.12 m from its west jamb to the east column; 4.03 m between the column rows; car bay inside that corridor; 2.25 m headroom under the beams before the change, 2.30 m after.
+
+### Found on the way
+- The black rectangles north and south of the plot (outside the boundary wall) already exist in the phase 1 scene and show from high or exterior views. Not caused by the basement; added to chunk 5.

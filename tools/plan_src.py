@@ -153,9 +153,9 @@ COLUMNS = [
 # Line positions below were measured with pixel scans of the drawing (dark, cyan and magenta runs), not eyeballed.
 # =====================================================================================================
 B_PX_PER_M = (21.5 / 0.3048)
-B_ORIGIN = (336.5, 437.0)
+B_ORIGIN = (336.0, 437.0)    # the west wall's outer line is at px x 336, so basement metres start at 0.000 there
 B_FLOOR_Z = -2.85       # D2: owner default, not on the drawing (2.7 m clear under the 0.15 m ground-floor slab)
-B_ROAD_Z = -2.70        # D4 (revised in chunk 2): road/apron level; the render shows the opening's sill at road level
+B_ROAD_Z = -2.70        # D4 (revised in chunk 2): road level at the ramp top; the render shows the opening's sill at road level
 B_WALL = 16             # px, 0.227 m (outer 336..352 west, 1036..1052 east, 1225..1242 south, 437..453 north)
 B_RISER = 6.75 * 0.0254  # "6 3/4" written beside the stair
 
@@ -171,9 +171,9 @@ B_WALLS = [
 # opening in the north wall for vehicles: drawn 768..1035, but the stair block's east face (799) intrudes
 B_OPENING = (799, 437, 1036, 453)
 B_OPENING_HEAD = 2.4    # assumed
-# short ramp drawn just outside the opening (trapezoid, 0.7 m deep) and the driveway edges (dashed) up to the road line
-B_RAMP = (799, 387, 1036, 437)
-B_APRON = (799, 248, 1036, 387)
+# the drawing shows dashed driveway lines from the road line to the wall and a 0.7 m trapezoid at the wall. A 0.15 m drop over
+# 0.7 m would be a 21% slope, so the model slopes the whole 2.68 m run from the road line (5.6%).
+B_RAMP = (799, 248, 1036, 437)
 # road lines drawn north of the building: kerb/boundary y 248 (broken at the driveway), dashed centreline y 137, far edge y 33
 B_ROAD = {"boundary_y": 248, "centre_y": 137, "far_y": 33}
 

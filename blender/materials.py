@@ -33,6 +33,16 @@ MATS = {
     "tile_feature": dict(c="#A89C8C", t="tile_wall", s=0.6, r=0.25),
     "stone_sill": dict(c="#FFFFFF", t="granite", s=0.5, r=0.3),
     "roof": dict(c="#BEB9B0", r=0.9),
+    # basement
+    "bsmt_wall": dict(c="#D9D5CC", t="plaster_g", s=2.0, r=0.9),
+    "bsmt_floor": dict(c="#A8A6A0", t="plaster_g", s=1.2, r=0.5),
+    "tank_cover": dict(c="#BDBAB2", t="plaster_g", s=0.8, r=0.45),
+    "paint_white": dict(c="#EDEDE8", r=0.7),
+    "paint_yellow": dict(c="#D9B73A", r=0.7),
+    "board_grey": dict(c="#C5C7C4", r=0.4, m=0.3),
+    "car_paint": dict(c="#C4C9CF", r=0.25, m=0.6),
+    "tyre": dict(c="#1B1B1D", r=0.9),
+    "car_glass": dict(c="#3C4750", r=0.06, m=0.2),
     # site
     "ground": dict(c="#FFFFFF", t="paver", s=1.2, r=0.9),
     "grass": dict(c="#FFFFFF", t="grass", s=1.5, r=1.0),

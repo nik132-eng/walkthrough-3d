@@ -3,6 +3,8 @@ inside the footprint stored in data/plan.json (w, d, h, face). Local frame per p
 u = width (left/right), v = depth (-D/2 back ... +D/2 front), z = up from the piece base."""
 import math
 
+import bmesh
+
 from lib import PLAN, Piece
 
 E = "emit"   # group for unlit glowing parts
@@ -437,6 +439,74 @@ def towel_rail(p):
     p.box(-W + 0.08, D + 0.045, -0.45, W - 0.15, D + 0.075, 0.012, "linen", r=0.012)
 
 
+def _hull(p, pts, mat):
+    """Convex solid from local (u, v, z) points of a piece."""
+    bm = bmesh.new()
+    vs = []
+    for u, v, z in pts:
+        x, y = p.pt(u, v)
+        vs.append(bm.verts.new((x, -y, p.z0 + z)))
+    bmesh.ops.convex_hull(bm, input=vs)
+    p.B.add_bm(bm, mat, "furn")
+
+
+def car(p):
+    """Generic hatchback standing on the basement floor, nose at +v. Plain forms, no brand details."""
+    W, D = p.W / 2 - 0.12, p.D / 2 - 0.02
+    p.box(-W, -D, 0.20, W, D, 0.72, "car_paint", r=0.09, seg=3)                       # lower body
+    _hull(p, [(-W + 0.03, D - 1.0, 0.70), (W - 0.03, D - 1.0, 0.70), (-W + 0.05, D - 0.02, 0.62),   # bonnet falling to the nose
+              (W - 0.05, D - 0.02, 0.62), (-W + 0.1, -0.25, 0.86), (W - 0.1, -0.25, 0.86)], "car_paint")
+    glass = [(-W + 0.08, D - 1.25, 0.80), (W - 0.08, D - 1.25, 0.80), (-W + 0.08, -D + 0.30, 0.80), (W - 0.08, -D + 0.30, 0.80),
+             (-W + 0.22, D - 1.95, 1.36), (W - 0.22, D - 1.95, 1.36), (-W + 0.22, -D + 0.85, 1.36), (W - 0.22, -D + 0.85, 1.36)]
+    _hull(p, glass, "car_glass")                                                          # glazing: raked screen and tailgate
+    _hull(p, [(-W + 0.2, D - 1.93, 1.355), (W - 0.2, D - 1.93, 1.355), (-W + 0.2, -D + 0.87, 1.355), (W - 0.2, -D + 0.87, 1.355),
+              (-W + 0.2, D - 1.93, 1.40), (W - 0.2, D - 1.93, 1.40), (-W + 0.2, -D + 0.87, 1.40), (W - 0.2, -D + 0.87, 1.40)], "car_paint")   # roof
+    for s in (-1, 1):
+        p.box(s * (W - 0.01) - 0.005, -0.55, 0.30, s * (W - 0.01) + 0.005, -0.50, 0.74, "charcoal")       # door shut line
+        p.box(s * (W + 0.02) - 0.05, D - 1.55, 0.88, s * (W + 0.02) + 0.05, D - 1.40, 0.97, "car_paint")  # mirrors
+    p.box(-W, D - 0.12, 0.24, W, D, 0.46, "charcoal", r=0.03)                        # bumpers
+    p.box(-W, -D, 0.24, W, -D + 0.12, 0.46, "charcoal", r=0.03)
+    for u in (-W + 0.1, W - 0.45):
+        p.box(u, D - 0.03, 0.56, u + 0.35, D + 0.005, 0.66, "emit_soft")               # head lamps
+        p.box(u, -D - 0.005, 0.60, u + 0.35, -D + 0.03, 0.70, "terracotta")            # tail lamps
+    for s in (-1, 1):
+        for v in (D - 0.85, -D + 0.85):
+            for u0, u1, rad, mat in ((s * (W - 0.12), s * (W + 0.01), 0.32, "tyre"), (s * (W + 0.01), s * (W + 0.015), 0.19, "steel")):
+                a, b = p.pt(u0, v), p.pt(u1, v)
+                p.B.rod((a[0], a[1], p.z0 + 0.32), (b[0], b[1], p.z0 + 0.32), rad, mat, seg=20)
+
+
+def bay_lines(p):
+    W, D = p.W / 2, p.D / 2
+    for x0, y0, x1, y1 in ((-W, -D, -W + 0.1, D), (W - 0.1, -D, W, D), (-W, -D, W, -D + 0.1)):
+        p.box(x0, y0, 0, x1, y1, p.H, "paint_white")
+
+
+def tank_cover(p):
+    W, D = p.W / 2, p.D / 2
+    p.box(-W, -D, 0, W, D, p.H, "tank_cover")
+    p.box(-0.006, -D, p.H, 0.006, D, p.H + 0.002, "charcoal")        # expansion joints
+    p.box(-W, -0.006, p.H, W, 0.006, p.H + 0.002, "charcoal")
+    p.box(-W, -D, p.H, W, -D + 0.06, p.H + 0.004, "paint_yellow")    # painted kerb edge on the tank side
+    p.box(-W, D - 0.06, p.H, W, D, p.H + 0.004, "paint_yellow")
+
+
+def manhole(p):
+    W, D = p.W / 2, p.D / 2
+    p.box(-W - 0.04, -D - 0.04, 0, W + 0.04, D + 0.04, p.H * 0.5, "charcoal")        # frame
+    p.box(-W, -D, p.H * 0.5, W, D, p.H, "steel", r=0.004)                             # cover
+    for s in (-1, 1):
+        p.box(s * 0.12 - 0.05, -0.012, p.H, s * 0.12 + 0.05, 0.012, p.H + 0.012, "metal_dark")   # lift handles
+
+
+def dist_board(p):
+    W, D, H = p.W / 2, p.D / 2, p.H
+    p.box(-W, -D, 0, W, D, H, "board_grey", r=0.006)
+    p.box(-W + 0.04, D, 0.05, W - 0.04, D + 0.012, H - 0.05, "paint_white", r=0.004)   # door
+    p.box(W - 0.08, D + 0.012, H / 2 - 0.04, W - 0.06, D + 0.03, H / 2 + 0.04, "metal_dark")   # handle
+    p.box(-W + 0.1, D + 0.012, H - 0.16, -W + 0.2, D + 0.016, H - 0.1, "terracotta")    # indicator
+
+
 def wc(p):
     W, D = p.W / 2, p.D / 2
     p.box(-W + 0.02, -D, 0.38, W - 0.02, -D + 0.18, p.H, "ceramic", r=0.02, seg=3)      # cistern
@@ -663,14 +733,14 @@ GEN = dict(curtain_rod=curtain_rod, fan=fan, ac=ac, hood=hood, kerb=kerb, drain=
            console=console, wall_art=wall_art, plant=plant, curtain=curtain, blind=blind, pouf=pouf,
            mandir=mandir, samai=samai, bell=bell, wall_shelf=wall_shelf, vanity=vanity, bed=bed,
            bedside=bedside, wardrobe=wardrobe, desk=desk, chair=chair, dresser=dresser, bench=bench,
-           squat_pan=squat_pan, panel=panel, shower_set=shower_set, clothes_rack=clothes_rack, bucket=bucket, towel_rail=towel_rail, wc=wc,
+           squat_pan=squat_pan, panel=panel, car=car, bay_lines=bay_lines, tank_cover=tank_cover, manhole=manhole, dist_board=dist_board, shower_set=shower_set, clothes_rack=clothes_rack, bucket=bucket, towel_rail=towel_rail, wc=wc,
            glass_screen=glass_screen, fridge=fridge, base_cabinet=base_cabinet, wall_cabinet=wall_cabinet,
            dining_table=dining_table, pendant=pendant, swing=swing, washing_machine=washing_machine,
            wash_platform=wash_platform, drying_rack=drying_rack, wall_light=wall_light)
 
 
 def build_furniture(B):
-    for f in PLAN["furniture"]:
+    for f in PLAN["furniture"] + PLAN["basement"].get("furniture", []):
         GEN[f["type"]](Piece(B, f))
 
 

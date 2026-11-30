@@ -51,7 +51,7 @@ Heights: ground-floor finished floor = 0. Outside ground = -0.6 (`meta.ground_z`
 | D1 | **Confirmed by the owner (2026-11-30): rainwater tank.** The block between the six columns is labelled both "RAINWATER STORAGE TANK" and "BEDROOM 13'3"x16'0"" (the BEDROOM size equals the tank's inner size). | **Covered tank sunk below the basement floor** (revised in chunk 2): cover slab flush with the floor, 0.6 m manhole, depth 2.0 m assumed; the six columns stand on its walls. | The drawn car sits on the entrance axis, so vehicles drive over the tank block; a tank with walls to the ceiling would block the entrance. |
 | D2 | Basement floor level | **-2.85 m** (2.7 m clear under a 0.15 m ground-floor slab) | Not written on the drawing. |
 | D3 | How the basement lines up under the ground floor | **North-west outer corners coincide.** The basement is then 0.30 m wider (east) and 0.65 m longer (south) than the ground floor. | The basement stair block then sits exactly under the existing external north stair (`plan_src.EXT_STAIR`, x 0.7-4.1 m), which is how stacked stairs are normally built. Confirm with the overlay in chunk 2. |
-| D4 | North road level and vehicle entrance | **Walk-out basement** (revised in chunk 2): apron and road at **-2.70 m**, a 0.7 m ramp down to the floor at -2.85 m, opening 3.36 m wide in the north wall (x 6.56-9.92 m). | The exterior render shows the opening's sill at road level, and the drawing shows a 0.7 m ramp trapezoid, not a long ramp. The forecourt (-0.6 m) sits 2.1 m above the road behind the curved retaining wall. |
+| D4 | North road level and vehicle entrance | **Walk-out basement** (revised in chunk 2): apron and road at **-2.70 m**, one 2.68 m ramp (5.6%) down to the floor at -2.85 m, opening 3.36 m wide in the north wall (x 6.56-9.92 m). | The exterior render shows the opening's sill at road level, and the drawing shows a 0.7 m ramp trapezoid, not a long ramp. The forecourt (-0.6 m) sits 2.1 m above the road behind the curved retaining wall. |
 | D5 | Upper floor | **Visual only** (not walkable): the stair-head room with the water tank, the front room, terrace parapets with black railings and the glass balustrade, as in the exterior render. | The upper floor has no plan. |
 
 Chunks 1, 4 (upper-floor massing), 5 (trees) and 7 (orbit view) do not depend on D1-D4.
@@ -110,13 +110,12 @@ Traced in `tools/plan_src.py` (`B_*` constants), converted by `tools/build_plan.
 `docs/overlay-basement.png` (96.3% of the traced outline within 3 px of the drawn lines) and `tools/check_basement.py`
 (12 asserts, all pass). What the trace established, measured from pixel scans:
 
-- Scale 21.5 px/ft (70.54 px/m), origin px (336.5, 437). Outer 10.14 x 11.41 m; walls 0.227 m; clear height 2.7 m.
+- Scale 21.5 px/ft (70.54 px/m), origin px (336, 437). Outer 10.14 x 11.41 m; walls 0.227 m; clear height 2.7 m.
 - **Tank** outer x 5.41-9.92 m, y 0.23-5.57 m; inner 4.04 x 4.88 m = the written 13'3" x 16'0". Six columns 0.24 m on its walls.
 - **Stair**: arrow = up. 3 treads north from the basement floor, a corner landing, then 11 treads east: 16 risers of 6 3/4" (0.171 m).
   Its platform (x 4.09-6.43 m, y -0.92-0 m) is at z -0.107 m, directly in front of the ground-floor **north door D2**
   (x 5.35-6.40 m). The flight's east end and strip width match `ext_stair` (x 4.09 m, y -0.91-0 m) within 0.01 m, so D3 holds.
-- **Opening** in the north wall x 6.56-9.92 m (3.36 m; drawn 768..1035 px but the stair block's east face intrudes), a 0.7 m ramp outside it, then the driveway
-  (dashed lines) 1.97 m long to the road line. The road is drawn 3.05 m wide with a dashed centreline.
+- **Opening** in the north wall x 6.56-9.92 m (3.36 m; drawn 768..1035 px but the stair block's east face intrudes), the drawn dashed driveway lines run 1.97 m long to the road line. The road is drawn 3.05 m wide with a dashed centreline.
 - **Car bay**: the drawn car is 2.1 x 4.0 m at the south end, on the entrance axis.
 - **Not traced / unclear**: the north wall's inner face has no drawn line (inferred from the other walls' thickness), the
   drawing's slanted ramp side lines, and the cyan hidden lines around the stair platform.
@@ -140,7 +139,7 @@ Traced in `tools/plan_src.py` (`B_*` constants), converted by `tools/build_plan.
    ground-floor walls (simple 0.23 x 0.45 m drop beams on the column lines).
 2. Tank (D1): sunk below the floor: build the tank walls and water void below `floor_z` (depth `basement.tank.depth`), a cover slab flush with the floor with a 0.6 m manhole, and the six columns rising from its walls.
 3. Stair: build `basement.stair` (3 treads, corner landing, 11-tread flight east, platform at -0.107 m), enclosed by `bs_n`/`bs_e`, with a handrail on the open side.
-4. North opening (`basement.opening`, head 2.4 m) with a roller shutter (open), the 0.7 m ramp (`basement.ramp`) and ramp side walls; chunk 5 builds the driveway beyond it.
+4. North opening (`basement.opening`, head 2.4 m) with a roller shutter (open), the 2.68 m ramp (`basement.ramp`, 5.6%) and 0.23 m retaining walls along both sides; chunk 5 reshapes the plot around them (parapets as in the reference render, the road).
 5. Materials: power-floated concrete floor with parking bay lines, plastered and painted walls, exposed slab soffit.
 6. Lights: batten tube lights on the slab soffit (add to `design_src.py` as `L("basement", ...)`), one wall light at the
    stair foot.
@@ -183,6 +182,7 @@ Interior renders that look out of windows (`living`, `bedroom`, `kitchen`) still
 **Files.** `blender/shell.py` (`build_site`), `blender/furniture.py` (new tree and plant models), `blender/materials.py`.
 
 **Steps.**
+0. Fix the black ground bands north and south of the plot: the committed phase 1 scene already renders pure black there (seen in any high or exterior view, e.g. `ext_n`); the ground there is a huge grass/ground box and the cause is unknown (UV range or material), so rebuild it from several smaller boxes first.
 1. Ground shaping per D4: east forecourt at -0.6 in grey pavers; north road at `road_z` with a kerb; vehicle ramp from the
    road down to the basement opening with side walls; low white compound wall with a gate on the road side, as in the
    reference.

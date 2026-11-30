@@ -8,6 +8,7 @@ S, (OX, OY) = plan["meta"]["px_per_m"], plan["meta"]["px_origin"]
 VIEWS = {"living": ["living", "living_b"], "pooja": ["pooja"], "lobby": ["lobby", "lobby_b"], "bedroom": ["bedroom", "bedroom_b"],
          "mbed": ["mbed", "mbed_b"], "ctoilet": ["ctoilet"], "toilet": ["toilet", "toilet_b"], "kitchen": ["kitchen", "kitchen_b", "dining", "stair"],
          "verandah": ["verandah", "verandah_b"], "wash": ["wash", "wash_b"]}
+BVIEWS = {"basement": ["basement", "basement_b", "basement_c", "bstair"]}     # basement renders, plan crop from basement-plan.png
 rnd = sys.argv[1]
 only = sys.argv[2:]
 src = Image.open(ROOT / "plan/floor-plan.png").convert("RGB")
@@ -28,3 +29,16 @@ for room in plan["rooms"]:
             if f.exists():
                 shutil.copy(f, d / f"render_{v}_{mode}.jpg")
     print(rid, sorted(p.name for p in d.iterdir()))
+
+if not only or "basement" in only:
+    bsrc = Image.open(ROOT / "plan/basement-plan.png").convert("RGB")
+    d = ROOT / "renders/critic" / rnd / "basement"
+    d.mkdir(parents=True, exist_ok=True)
+    c = bsrc.crop((320, 235, 1075, 1255))
+    c.resize((int(c.width * 1.5), int(c.height * 1.5)), Image.LANCZOS).save(d / "plan_crop.png")
+    for v in BVIEWS["basement"]:
+        for mode in ("day", "evening"):
+            f = ROOT / "renders/tmp" / f"{v}_{mode}.jpg"
+            if f.exists():
+                shutil.copy(f, d / f"render_{v}_{mode}.jpg")
+    print("basement", sorted(p.name for p in d.iterdir()))

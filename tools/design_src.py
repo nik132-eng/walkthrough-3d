@@ -257,3 +257,73 @@ VIEWS = {
 
 def views(mx, my):
     return {k: {"pos": [mx(v[0]), my(v[1])], "look": [mx(v[2]), my(v[3])]} for k, v in VIEWS.items()}
+
+
+# =====================================================================================================
+# BASEMENT (chunk 3 of docs/phase2-plan.md). Authored in pixels of plan/basement-plan.png (plan_src.B_*).
+# Furniture goes to plan["basement"]["furniture"], NOT plan["furniture"], so the ground-floor collision
+# and path checks never see it. Lights join the common list, converted to the ground-floor pixel frame
+# (metres are shared between the two drawings, decision D3).
+# =====================================================================================================
+import plan_src as _S  # noqa: E402
+
+_B = []
+
+
+def Fb(id, type, x0, y0, x1, y1, h, face="s", z0=0.0, solid=True, **kw):
+    """Basement piece; z0 is height above the basement floor."""
+    _B.append(dict(id=id, room="basement", type=type, px=(x0, y0, x1, y1), h=h, face=face, z0=z0, solid=solid, **kw))
+
+
+def furniture_b(bmx, bmy, floor_z):
+    out = []
+    for it in _B:
+        x0, y0, x1, y1 = it["px"]
+        e = {k: v for k, v in it.items() if k != "px"}
+        e["x"], e["y"] = round((bmx(x0) + bmx(x1)) / 2, 3), round((bmy(y0) + bmy(y1)) / 2, 3)
+        e["w"], e["d"] = round(bmx(x1) - bmx(x0), 3), round(bmy(y1) - bmy(y0), 3)
+        e["z0"] = round(floor_z + it["z0"], 3)
+        out.append(e)
+    return out
+
+
+def _b2g(x, y):
+    """basement-drawing pixel -> ground-floor pixel (same metres)."""
+    k = _S.PX_PER_M / _S.B_PX_PER_M
+    return (_S.ORIGIN[0] + (x - _S.B_ORIGIN[0]) * k, _S.ORIGIN[1] + (y - _S.B_ORIGIN[1]) * k)
+
+
+def Lb(kind, x, y, z, power, layer, **kw):
+    gx, gy = _b2g(x, y)
+    L("basement", kind, round(gx, 1), round(gy, 1), z, power, layer, **kw)
+
+
+def _stair_floor_z(xpx):
+    """Finished stair level at a point of the 11-tread east flight (basement px x)."""
+    j = min(10, max(0, int((xpx - 417) // ((625 - 417) / 11))))
+    return _S.B_FLOOR_Z + (5 + j) * _S.B_RISER
+
+
+_FZ = _S.B_FLOOR_Z
+_TOP = -0.15 - 0.02                  # fittings hang 2 cm below the slab soffit
+Fb("b_car", "car", 808, 891, 956, 1173, 1.45, face="s")
+Fb("b_bay", "bay_lines", 790, 880, 975, 1190, 0.004, solid=False)
+Fb("b_tank_cover", "tank_cover", 734, 469, 1019, 813, 0.006, solid=False)    # flush: cars drive over it
+Fb("b_manhole", "manhole", 851, 612, 894, 655, 0.012, solid=False)
+Fb("b_db", "dist_board", 353, 690, 360, 745, 0.75, face="e", z0=1.25, solid=False)
+
+# batten tubes over the hall, a pair of downlights on the stair and the platform
+for _x in (440, 620):
+    for _y in (520, 760, 1000, 1190):
+        Lb("strip", _x, _y, _TOP, 16, "task", size=(1.2, 0.08))
+for _x in (790, 975):
+    for _y in (960, 1130):
+        Lb("strip", _x, _y, _TOP, 16, "task", size=(1.2, 0.08))
+for _y in (560, 740):
+    Lb("strip", 880, _y, _TOP, 16, "task", size=(1.2, 0.08))
+Lb("down", 385, 404, _TOP, 10, "ambient")                       # corner landing
+Lb("down", 385, 470, _TOP, 10, "ambient")                       # foot of the stair, inside the hall
+for _x in (500, 580):
+    Lb("down", _x, 404, _stair_floor_z(_x) + 2.0 - 0.03, 10, "ambient")   # under the sloped soffit
+Lb("down", 705, 404, 2.97, 12, "ambient")                       # platform in front of D2
+Lb("down", 900, 360, -0.35, 12, "ambient")                      # ramp, just inside the opening lintel

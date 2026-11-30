@@ -15,6 +15,27 @@ GZ = PLAN["meta"]["ground_z"]
 ROOMS = PLAN["rooms"]
 HOUSE = PLAN["floor_slabs"][0]
 
+# basement (chunk 3): everything below the ground floor. See docs/phase2-plan.md.
+BS = PLAN["basement"]
+FZ, TOP = BS["floor_z"], BS["slab_underside_z"]            # floor level and underside of the ground-floor slab
+BW = {w["id"]: w["rect"] for w in BS["walls"]}
+HALL = next(r for r in BS["rooms"] if r["id"] == "basement")["rects"][0]
+STRIP = next(r for r in BS["rooms"] if r["id"] == "bstair")["rects"][0]       # stair block north of the hall
+OUTER = (BW["b_w"][0], BW["b_e"][1], BW["b_e"][2], BW["b_s"][3])
+OPEN = BS["opening"]["rect"]
+PIT = (OPEN[0] - 0.23, BS["ramp"]["rect"][1] - 0.23, OUTER[2], 0.0)           # ramp + its retaining walls
+PLAT = BS["stair"]["platform"]
+R_ST = BS["stair"]["riser"]
+FLIGHT = next(r for r in BS["stair"]["runs"] if r["id"] == "flight")["rect"]
+SOFFIT0 = FZ + 5 * R_ST + 2.1                              # stair soffit over the landing and the first tread (2.1 m clear)
+SOFFIT_SLOPE = R_ST / ((FLIGHT[2] - FLIGHT[0]) / 11)       # follows the stair pitch
+ROOF_T = 0.15
+BEAM_D = 0.40                                              # drop beams: 2.30 m clear under them
+
+
+def soffit(x):
+    return SOFFIT0 + max(0.0, x - FLIGHT[0]) * SOFFIT_SLOPE
+
 
 def room_at(x, y):
     for r in ROOMS:
@@ -34,8 +55,21 @@ def build_mass(B):
     lower = st["runs"][0]["rect"]
     shaft = st["shaft"]
     solids, voids = [], []
-    for q in PLAN["floor_slabs"]:
-        solids.append((*q, GZ, 0.0))
+    for n, q in enumerate(PLAN["floor_slabs"]):
+        solids.append((*q, TOP if n == 0 else GZ, 0.0))     # the house slab is 0.15 m; the basement is under it
+    late = []                                               # solids added after the voids carve the hall
+    solids.append((*OUTER, FZ - 0.15, FZ))                  # basement floor slab
+    solids.append((*OUTER, TOP, 0.0))                       # roof of the basement, also under the 0.3 / 0.67 m ledge beyond the house
+    for w in BS["walls"]:
+        solids.append((*w["rect"], w["z0"], 3.0 if w["id"] in ("bs_n", "bs_e") else w["z1"]))
+    solids.append((PLAT[0], BW["bs_n"][1], BW["bs_e"][2], 0.0, 3.0, 3.0 + SLAB_T))    # roof over the platform
+    solids.append((*OPEN, BS["opening"]["sill_z"] + BS["opening"]["head"], TOP))      # lintel over the vehicle opening
+    voids_hall = (*HALL, FZ, TOP)
+    for c in BS["columns"]:
+        late.append((*c, FZ, TOP))
+    bc = BS["columns"]
+    late.append((bc[0][0], bc[0][1], bc[0][2], bc[4][3], TOP - BEAM_D, TOP))          # drop beams on the column lines
+    late.append((bc[0][0], bc[4][1], bc[5][2], bc[4][3], TOP - BEAM_D, TOP))
     for w in PLAN["walls"]:
         solids.append((*w["rect"], min(w["z0"], 0.0), w["z1"]))
     for h in PLAN["headers"]:
@@ -53,15 +87,16 @@ def build_mass(B):
     solids.append((*shaft["rect"], SLAB + SLAB_T, shaft["z1"] + SLAB_T))
     for w in PLAN["windows"]:
         voids.append((*w["rect"], w["sill"], w["head"]))
+    voids.append(voids_hall)
     voids.append((*well, 2.7, SLAB + SLAB_T))
     voids.append((*lower, 2.7, SLAB))
     voids.append((*well, SLAB + SLAB_T, shaft["z1"]))
     sr = shaft["rect"]
     voids.append((sr[0], well[1] + 1.0, well[0], well[3] - 1.0, 4.0, 5.2))   # shaft window (west)
 
-    xs = sorted({round(v, 4) for b in solids + voids for v in (b[0], b[2])})
-    ys = sorted({round(v, 4) for b in solids + voids for v in (b[1], b[3])})
-    zs = sorted({round(v, 4) for b in solids + voids for v in (b[4], b[5])} | {0.9, 1.45, 2.1})
+    xs = sorted({round(v, 4) for b in solids + voids + late for v in (b[0], b[2])})
+    ys = sorted({round(v, 4) for b in solids + voids + late for v in (b[1], b[3])})
+    zs = sorted({round(v, 4) for b in solids + voids + late for v in (b[4], b[5])} | {0.9, 1.45, 2.1, GZ})
     ix = {v: i for i, v in enumerate(xs)}
     iy = {v: i for i, v in enumerate(ys)}
     iz = {v: i for i, v in enumerate(zs)}
@@ -75,6 +110,8 @@ def build_mass(B):
         occ[sl(b)] = True
     for b in voids:
         occ[sl(b)] = False
+    for b in late:
+        occ[sl(b)] = True
 
     quads = {}   # (group, mat) -> list of 4-point quads (plan coords)
 
@@ -95,15 +132,22 @@ def build_mass(B):
                     pts = [(x0, y1, z1), (x1, y1, z1), (x1, y0, z1), (x0, y0, z1)]
                     if abs(z1) < 1e-6:
                         r = room_at(cx, cy)
-                        emit("fc", r["floor"] if r else "floor_main", pts, (0, 0, 1))
+                        emit("fc", r["floor"] if r else "floor_main" if in_rect(cx, cy, HOUSE) else "floor_out", pts, (0, 0, 1))
+                    elif abs(z1 - FZ) < 1e-6:
+                        emit("fc", "bsmt_floor", pts, (0, 0, 1))
                     elif z1 >= SLAB + SLAB_T - 1e-6:
                         emit("occ", "roof", pts, (0, 0, 1))
                     else:
                         emit("walls", "stone_sill", pts, (0, 0, 1))
                 # -z
                 if k > 0 and not occ[i, j, k - 1]:
+                    if z0 < FZ - 1e-3:
+                        continue                                           # underside of the basement floor: underground
                     pts = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)]
-                    emit("fc", "ceiling" if z0 >= 2.39 else "wall", pts, (0, 0, -1))
+                    if z0 < 0:
+                        emit("fc", "ceiling" if abs(z0 - TOP) < 1e-6 else "bsmt_wall", pts, (0, 0, -1))
+                    else:
+                        emit("fc", "ceiling" if z0 >= 2.39 else "wall", pts, (0, 0, -1))
                 # sides: (di, dj, normal, quad)
                 for di, dj, n, pts in (
                     (-1, 0, (-1, 0), [(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)]),
@@ -120,7 +164,12 @@ def build_mass(B):
                     r = room_at(px, py)
                     rid = r["id"] if r else None
                     if cz < 0:
-                        mat = "ext_wall"
+                        if in_rect(px, py, HALL) or in_rect(px, py, STRIP):
+                            mat = "bsmt_wall"
+                        elif z1 <= GZ + 1e-6 and not in_rect(px, py, PIT):
+                            continue                                       # buried basement wall: never seen, keep it out of the lightmap
+                        else:
+                            mat = "ext_wall"
                     elif cz > SLAB:
                         mat = "wall" if in_rect(px, py, well) else "ext_wall"
                     elif rid in ("ctoilet", "toilet"):
@@ -291,7 +340,15 @@ def build_windows(B):
 
 
 def build_site(B):
-    B.box(-90, -90, GZ - 0.2, 100, 100, GZ, "ground", "site")      # reaches the horizon so no flat green sky floor shows
+    # ground reaches the horizon so no flat green sky floor shows; holes for the basement, its stair block and the entrance pit
+    holes = [(OUTER[0], OUTER[1], OUTER[2], OUTER[3]), (OUTER[0], BW["bs_n"][1], BW["bs_e"][2], 0.0), PIT]
+    xs = sorted({-90, 100, *(v for h in holes for v in (h[0], h[2]))})
+    ys = sorted({-90, 100, *(v for h in holes for v in (h[1], h[3]))})
+    for x0, x1 in zip(xs, xs[1:]):
+        for y0, y1 in zip(ys, ys[1:]):
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            if not any(in_rect(cx, cy, h) for h in holes):
+                B.box(x0, y0, GZ - 0.2, x1, y1, GZ, "ground", "site")
     B.box(-90, -90, GZ, 100, -3.2, GZ + 0.02, "grass", "site")
     B.box(-90, 30, GZ, 100, 100, GZ + 0.02, "grass", "site")
     B.box(30, -3.2, GZ, 100, 30, GZ + 0.02, "grass", "site")
@@ -320,7 +377,11 @@ def build_site(B):
     rise = (e["h1"] - GZ) / n
     for i in range(n):
         top = GZ + (i + 1) * rise
-        B.box(x0 + i * t, y0, max(GZ, top - 0.4), x0 + (i + 1) * t, y1, top, "step_stone", "site")
+        xa, xb = x0 + i * t, x0 + (i + 1) * t
+        roof_top = lambda x: soffit(x) + ROOF_T if x <= FLIGHT[2] else 0.0   # the basement stair roof sits under this stair
+        if top <= roof_top(xb):
+            continue                                                        # tread would be buried inside that roof
+        B.box(xa, y0, max(GZ, top - 0.4, roof_top(xa)), xb, y1, top, "step_stone", "site")
     B.box(x0, y0 - 0.1, GZ, x1, y0, e["h1"] + 0.9, "ext_wall", "site")     # outer stair wall
     # plot boundary wall
     for q in ((-4.5, -4.5, 17.0, -4.35), (-4.5, 14.0, 17.0, 14.15), (-4.5, -4.5, -4.35, 14.15)):
@@ -334,8 +395,63 @@ def build_site(B):
         B.sph(tx + 0.2, ty - 0.6, GZ + th * 0.88, th * 0.2, "leaf", "site", seg=16)
 
 
+def build_basement(B):
+    """Stair, its roof, the entrance ramp and pit, shutter. Walls, slabs, columns and beams come from build_mass."""
+    runs = {r["id"]: r for r in BS["stair"]["runs"]}
+
+    def solid_step(x0, y0, x1, y1, top):
+        B.box(x0, y0, FZ, x1, y1, top - 0.03, "bsmt_wall", "furn")
+        B.box(x0, y0, top - 0.03, x1, y1, top, "step_stone", "furn")
+
+    r = runs["south"]["rect"]                                   # three treads climbing north out of the hall
+    t = (r[3] - r[1]) / 3
+    for i in range(3):
+        solid_step(r[0], r[3] - (i + 1) * t, r[2], r[3] - i * t, FZ + (i + 1) * R_ST)
+    r = runs["landing"]["rect"]
+    solid_step(*r, FZ + 4 * R_ST)
+    r = runs["flight"]["rect"]                                  # eleven treads climbing east
+    t = (r[2] - r[0]) / 11
+    for j in range(11):
+        solid_step(r[0] + j * t, r[1], r[0] + (j + 1) * t, r[3], FZ + (5 + j) * R_ST)
+    solid_step(*PLAT, BS["stair"]["platform_z"])
+    # roof over landing and flight, following the stair pitch (2.1 m clear), then a flat roof over the platform (in build_mass)
+    y0, y1 = BW["bs_n"][1], 0.0
+    x0, x1 = BW["b_w"][0], FLIGHT[0]
+    B.box(x0, y0, SOFFIT0, x1, y1, SOFFIT0 + ROOF_T, "bsmt_wall", "walls")
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, -y, z)) for y in (y0, y1)
+          for (x, z) in ((x1, SOFFIT0), (FLIGHT[2], soffit(FLIGHT[2])), (FLIGHT[2], soffit(FLIGHT[2]) + ROOF_T), (x1, SOFFIT0 + ROOF_T))]
+    bmesh.ops.convex_hull(bm, input=vs)
+    B.add_bm(bm, "bsmt_wall", "walls")
+    # handrails: wall rail along the flight, balustrade on the open side of the three hall treads
+    B.beam((FLIGHT[0], -0.05, FZ + 5 * R_ST + 0.93), (FLIGHT[2], -0.05, FZ + 15 * R_ST + 0.93), 0.045, 0.045, "walnut")
+    rs = runs["south"]["rect"]
+    xr = rs[2] - 0.03
+    B.beam((xr, rs[3] - 0.02, FZ + 0.93), (xr, rs[1] + 0.02, FZ + 4 * R_ST + 0.93), 0.05, 0.05, "walnut")
+    nb = int((rs[3] - rs[1]) / 0.11)
+    for i in range(nb + 1):
+        f = i / nb
+        y = rs[3] - 0.02 - f * (rs[3] - rs[1] - 0.04)
+        z = FZ + f * 3 * R_ST
+        B.rod((xr, y, z + 0.02), (xr, y, z + 0.92), 0.007, "metal_dark", seg=6)
+    B.box(xr - 0.03, rs[3] - 0.05, FZ, xr + 0.03, rs[3] + 0.01, FZ + 0.99, "charcoal")     # newel post at the foot
+    # entrance: one ramp from the road line (road level) down to the hall floor, retaining walls 0.23 m thick along both sides, shutter drum
+    rp = BS["ramp"]["rect"]
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, -y, z)) for x in (rp[0], rp[2])
+          for (y, z) in ((rp[1], BS["road_z"]), (rp[3], FZ), (rp[3], FZ - 0.15), (rp[1], FZ - 0.15))]
+    bmesh.ops.convex_hull(bm, input=vs)
+    B.add_bm(bm, "ground", "site")
+    B.box(PIT[0], PIT[1] - 0.23, FZ - 0.15, PIT[2], PIT[1], GZ, "ext_wall", "site")                    # temporary north end (chunk 5 builds the driveway)
+    B.box(PIT[0], PIT[1], FZ - 0.15, rp[0], 0.0, GZ, "ext_wall", "site")                               # west retaining wall, thick all along the ramp
+    B.box(OUTER[2] - 0.23, PIT[1], FZ - 0.15, OUTER[2], 0.0, GZ, "ext_wall", "site")                  # east retaining wall
+    head = BS["opening"]["sill_z"] + BS["opening"]["head"]
+    B.box(OPEN[0] + 0.05, 0.02, head - 0.2, OPEN[2] - 0.30, 0.2, head - 0.01, "metal_dark", "furn")   # rolled-up shutter
+
+
 def build_shell(B):
     build_mass(B)
+    build_basement(B)
     build_stair(B)
     build_doors(B)
     build_windows(B)

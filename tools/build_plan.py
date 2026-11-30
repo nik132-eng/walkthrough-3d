@@ -67,7 +67,6 @@ def basement():
         "walls": [{"id": w[0], "rect": brect(w[1:5]), "z0": fz, "z1": top} for w in S.B_WALLS],
         "opening": {"rect": brect(S.B_OPENING), "head": S.B_OPENING_HEAD, "sill_z": S.B_ROAD_Z},
         "ramp": {"rect": brect(S.B_RAMP), "z_north": S.B_ROAD_Z, "z_south": fz},
-        "apron": {"rect": brect(S.B_APRON), "z": S.B_ROAD_Z},
         "road": {"boundary_y": bmy(S.B_ROAD["boundary_y"]), "centre_y": bmy(S.B_ROAD["centre_y"]), "far_y": bmy(S.B_ROAD["far_y"])},
         "tank": {"outer": brect(to), "inner": brect(S.B_TANK_INNER), "walls": [brect(w) for w in tank_walls],
                  "depth": S.B_TANK_DEPTH, "below_floor": True, "cover_z": fz, "manhole": 0.6},
@@ -143,6 +142,8 @@ def build():
     except ImportError:
         plan["furniture"] = []
     plan["collision"] = collision(plan)
+    if "furniture_b" in dir(D):
+        plan["basement"]["furniture"] = D.furniture_b(bmx, bmy, S.B_FLOOR_Z)
     return plan
 
 
@@ -272,7 +273,6 @@ def overlay_basement(plan):
         d.rectangle(r, fill=(255, 40, 40, 110) if k.startswith(("b", "tank")) else (255, 0, 255, 130))
     d.rectangle(S.B_OPENING, fill=(0, 200, 80, 150))
     d.rectangle(S.B_RAMP, outline=(0, 150, 60, 255), width=2)
-    d.rectangle(S.B_APRON, outline=(0, 150, 60, 255), width=2)
     d.rectangle(S.B_CAR, outline=(255, 150, 0, 255), width=2)
     for r in S.B_STAIR["runs"]:
         d.rectangle(r["rect"], outline=(160, 0, 200, 255), width=2)
@@ -288,7 +288,7 @@ def overlay_basement(plan):
         font = ImageFont.load_default()
     d2.rectangle((20, 20, 780, 100), fill=(255, 255, 255, 235), outline=(0, 0, 0, 255))
     d2.text((30, 26), f"Basement trace vs plan linework: {score * 100:.1f}% of outline within {TOL}px", fill=(0, 0, 0, 255), font=font)
-    d2.text((30, 52), "red=walls+tank  magenta=columns  green=opening/ramp/apron  purple=stair  orange=car", fill=(0, 0, 0, 255), font=font)
+    d2.text((30, 52), "red=walls+tank  magenta=columns  green=opening+ramp  purple=stair  orange=car", fill=(0, 0, 0, 255), font=font)
     d2.text((30, 76), "magenta dots = traced outline with no plan line under it", fill=(200, 0, 200, 255), font=font)
     out.convert("RGB").save(ROOT / "docs/overlay-basement.png")
     return score, per

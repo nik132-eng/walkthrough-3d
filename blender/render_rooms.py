@@ -39,6 +39,24 @@ CAMS = {
 }
 
 
+def bpx(x, y):
+    """basement-drawing pixel -> ground-floor pixel (the two drawings share metres, decision D3)."""
+    B = PLAN["basement"]
+    k = S / B["px_per_m"]
+    return (OX + (x - B["px_origin"][0]) * k, OY + (y - B["px_origin"][1]) * k)
+
+
+# basement cameras, authored in basement-drawing pixels; z is absolute (floor -2.85, road -2.70)
+for _n, (cx, cy, cz, lx, ly, lz, lens) in {
+    "basement": (960, 330, -1.10, 600, 940, -2.1, 16),      # from the driveway, looking through the opening into the hall
+    "ext_pit": (1330, 150, 0.9, 900, 437, -1.4, 18),        # scratch: the entrance from outside (chunk 4 adds the real exterior views)
+    "basement_b": (385, 520, -1.25, 860, 960, -2.1, 16),    # from the foot of the stair, towards the car bay
+    "basement_c": (1010, 1195, -1.25, 480, 520, -1.7, 15),  # from the south-east corner, towards the stair
+    "bstair": (385, 404, -0.56, 640, 404, 0.1, 17),         # on the landing, up the flight to the platform
+}.items():
+    CAMS[_n] = (*bpx(cx, cy), cz, *bpx(lx, ly), lz, lens)
+
+
 def m(px, py):
     return ((px - OX) / S, -(py - OY) / S)
 
