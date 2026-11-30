@@ -36,7 +36,7 @@ MATS = {
     # site
     "ground": dict(c="#FFFFFF", t="paver", s=1.2, r=0.9),
     "grass": dict(c="#FFFFFF", t="grass", s=1.5, r=1.0),
-    "step_stone": dict(c="#CFC5B6", t="plaster_g", s=1.0, r=0.6),
+    "step_stone": dict(c="#B7A58E", t="paver", s=0.5, r=0.7),
     # woods / metals
     "oak": dict(c=OAK, t="grain_g", s=0.9, r=0.5, swap="wood"),
     "walnut": dict(c=WALNUT, t="grain_g", s=0.9, r=0.45),

@@ -400,8 +400,8 @@ def squat_pan(p):
 def shower_set(p):
     D = p.D / 2
     p.rod((0, -D + 0.04, 0.0), (0, -D + 0.04, p.H), 0.012, "steel")
-    p.rod((0, -D + 0.04, p.H), (0, -D + 0.30, p.H), 0.012, "steel")
-    p.cyl(0, -D + 0.30, p.H - 0.03, p.H, 0.10, "steel", seg=20)
+    p.rod((0, -D + 0.04, p.H), (0, -D + 0.22, p.H), 0.012, "steel")
+    p.cyl(0, -D + 0.22, p.H - 0.025, p.H, 0.07, "steel", seg=20)
     p.box(-0.08, -D, 0.35, 0.08, -D + 0.05, 0.47, "steel", r=0.01)
     p.rod((0, -D + 0.05, 0.41), (0, -D + 0.16, 0.38), 0.012, "steel")
 
@@ -583,7 +583,7 @@ def wall_light(p):
 
 
 def kerb(p):
-    p.box(-p.W / 2, -p.D / 2, 0, p.W / 2, p.D / 2, p.H, "granite")
+    p.box(-p.W / 2, -p.D / 2, 0, p.W / 2, p.D / 2, p.H, "floor_wet")
 
 
 def drain(p):

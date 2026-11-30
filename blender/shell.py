@@ -284,7 +284,11 @@ def build_windows(B):
 
 
 def build_site(B):
-    B.box(-18, -18, GZ - 0.2, 30, 30, GZ, "ground", "site")
+    B.box(-90, -90, GZ - 0.2, 100, 100, GZ, "ground", "site")      # reaches the horizon so no flat green sky floor shows
+    B.box(-90, -90, GZ, 100, -3.2, GZ + 0.02, "grass", "site")
+    B.box(-90, 30, GZ, 100, 100, GZ + 0.02, "grass", "site")
+    B.box(30, -3.2, GZ, 100, 30, GZ + 0.02, "grass", "site")
+    B.box(-90, -3.2, GZ, -18, 30, GZ + 0.02, "grass", "site")
     # lawn strips so the windows do not look onto bare paving
     B.box(-18, -18, GZ, 30, -3.2, GZ + 0.02, "grass", "site")
     B.box(-18, -3.2, GZ, -2.0, 30, GZ + 0.02, "grass", "site")
@@ -314,8 +318,10 @@ def build_site(B):
     # a few simple trees beyond the boundary
     for (tx, ty, th) in ((-6.5, 2.0, 5.5), (-7.0, 9.5, 6.5), (4.0, -7.0, 6.0), (12.0, -7.5, 5.0), (19.5, 3.0, 6.0), (19.0, 11.0, 5.0), (6.0, 17.0, 6.0)):
         B.cyl(tx, ty, GZ, GZ + th * 0.5, 0.16, "walnut", "site", seg=8)
-        B.sph(tx, ty, GZ + th * 0.75, th * 0.3, "leaf_dark", "site", scale=(1, 1, 1.15), seg=10)
-        B.sph(tx + 0.6, ty + 0.4, GZ + th * 0.6, th * 0.22, "leaf", "site", seg=10)
+        B.sph(tx, ty, GZ + th * 0.75, th * 0.3, "leaf_dark", "site", scale=(1, 1, 1.15), seg=16)
+        B.sph(tx + 0.6, ty + 0.4, GZ + th * 0.6, th * 0.22, "leaf", "site", seg=16)
+        B.sph(tx - 0.7, ty - 0.3, GZ + th * 0.62, th * 0.24, "leaf_dark", "site", seg=16)
+        B.sph(tx + 0.2, ty - 0.6, GZ + th * 0.88, th * 0.2, "leaf", "site", seg=16)
 
 
 def build_shell(B):

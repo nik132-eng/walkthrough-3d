@@ -20,16 +20,20 @@ CAMS = {
     "living_b": (1060, 400, 1.5, 800, 700, 0.8, 17),
     "pooja": (838, 300, 1.45, 1060, 299, 1.05, 17),
     "lobby": (612, 742, 1.5, 492, 578, 1.1, 21),
+    "lobby_b": (491, 772, 1.5, 492, 565, 1.15, 17),
     "bedroom": (585, 500, 1.5, 300, 350, 0.8, 15),
+    "bedroom_b": (250, 330, 1.5, 610, 470, 1.1, 15),
     "mbed": (640, 850, 1.5, 300, 1040, 0.8, 16),
     "mbed_b": (250, 880, 1.5, 620, 1090, 0.9, 16),
     "ctoilet": (428, 606, 1.55, 240, 612, 0.7, 15),
     "toilet": (428, 700, 1.55, 262, 790, 0.7, 14),
+    "toilet_b": (262, 700, 1.55, 405, 812, 1.0, 15),
     "kitchen": (700, 815, 1.5, 1010, 1010, 0.9, 16),
     "dining": (1000, 1150, 1.5, 770, 900, 0.8, 17),
     "verandah": (1116, 376, 1.5, 1270, 650, 1.0, 15),
     "verandah_b": (1262, 686, 1.5, 1150, 420, 1.1, 14),
     "wash": (1040, 1232, 1.55, 700, 1256, 0.8, 15),
+    "wash_b": (700, 1236, 1.5, 1050, 1250, 1.0, 15),
     "stair": (960, 1130, 1.5, 720, 1100, 1.6, 16),
 }
 
@@ -45,12 +49,13 @@ def main():
     ap.add_argument("--size", default="1200x800")
     ap.add_argument("--out", default=str(ROOT / "renders" / "tmp"))
     ap.add_argument("--exposure", type=float, default=0.7)   # +0.7 EV = the viewer's 1.6x exposure
+    ap.add_argument("--cpu", action="store_true")   # Metal shader cache can crash in restricted shells
     ap.add_argument("names", nargs="*")
     a = ap.parse_args()
     bpy.ops.wm.open_mainfile(filepath=str(OUT / "scene.blend"))
     scene = bpy.context.scene
     lighting.setup(a.mode)
-    lighting.cycles(a.samples)
+    lighting.cycles(a.samples, gpu=not a.cpu)
     w, h = (int(v) for v in a.size.split("x"))
     scene.render.resolution_x, scene.render.resolution_y = w, h
     scene.render.image_settings.file_format = 'JPEG'

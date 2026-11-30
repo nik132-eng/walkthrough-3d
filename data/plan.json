@@ -1646,46 +1646,6 @@
    "d": 1.996
   },
   {
-   "id": "bd_desk",
-   "room": "bedroom",
-   "type": "desk",
-   "h": 0.75,
-   "face": "n",
-   "z0": 0.0,
-   "solid": true,
-   "x": 3.13,
-   "y": 3.325,
-   "w": 1.226,
-   "d": 0.489
-  },
-  {
-   "id": "bd_chair",
-   "room": "bedroom",
-   "type": "chair",
-   "h": 0.82,
-   "face": "s",
-   "z0": 0.0,
-   "solid": true,
-   "x": 3.135,
-   "y": 3.027,
-   "w": 0.455,
-   "d": 0.456
-  },
-  {
-   "id": "bd_art",
-   "room": "bedroom",
-   "type": "wall_art",
-   "h": 0.55,
-   "face": "n",
-   "z0": 1.22,
-   "solid": false,
-   "kind": "abstract",
-   "x": 3.135,
-   "y": 3.553,
-   "w": 0.825,
-   "d": 0.033
-  },
-  {
    "id": "bd_art_n",
    "room": "bedroom",
    "type": "wall_art",
@@ -1932,7 +1892,7 @@
    "face": "n",
    "z0": 0.0,
    "solid": true,
-   "x": 3.95,
+   "x": 3.255,
    "y": 9.732,
    "w": 0.803,
    "d": 0.803
@@ -1971,9 +1931,9 @@
    "face": "s",
    "z0": 0.0,
    "solid": false,
-   "x": 3.147,
+   "x": 3.884,
    "y": 9.928,
-   "w": 0.325,
+   "w": 0.326,
    "d": 0.325
   },
   {
@@ -2072,20 +2032,20 @@
    "id": "ct_bucket",
    "room": "ctoilet",
    "type": "bucket",
-   "h": 0.32,
+   "h": 0.28,
    "face": "s",
    "z0": 0.0,
-   "solid": true,
-   "x": 1.4,
-   "y": 3.927,
-   "w": 0.304,
-   "d": 0.303
+   "solid": false,
+   "x": 2.398,
+   "y": 3.873,
+   "w": 0.26,
+   "d": 0.261
   },
   {
    "id": "ct_kerb",
    "room": "ctoilet",
    "type": "kerb",
-   "h": 0.06,
+   "h": 0.03,
    "face": "s",
    "z0": 0.0,
    "solid": false,
@@ -2325,19 +2285,6 @@
    "d": 0.455
   },
   {
-   "id": "dn_chair_e0",
-   "room": "kitchen",
-   "type": "chair",
-   "h": 0.82,
-   "face": "w",
-   "z0": 0.0,
-   "solid": true,
-   "x": 7.15,
-   "y": 7.335,
-   "w": 0.478,
-   "d": 0.455
-  },
-  {
    "id": "dn_chair_w1",
    "room": "kitchen",
    "type": "chair",
@@ -2360,19 +2307,6 @@
    "solid": true,
    "x": 7.15,
    "y": 7.79,
-   "w": 0.478,
-   "d": 0.456
-  },
-  {
-   "id": "dn_chair_w2",
-   "room": "kitchen",
-   "type": "chair",
-   "h": 0.82,
-   "face": "e",
-   "z0": 0.0,
-   "solid": true,
-   "x": 5.978,
-   "y": 8.246,
    "w": 0.478,
    "d": 0.456
   },
@@ -2516,9 +2450,9 @@
    "z0": 0.0,
    "solid": true,
    "x": 6.803,
-   "y": 11.733,
+   "y": 11.771,
    "w": 1.519,
-   "d": 0.423
+   "d": 0.347
   },
   {
    "id": "ws_rack",
@@ -2529,9 +2463,9 @@
    "z0": 0.0,
    "solid": true,
    "x": 8.159,
-   "y": 11.772,
+   "y": 11.805,
    "w": 0.868,
-   "d": 0.304
+   "d": 0.239
   },
   {
    "id": "ws_bucket",

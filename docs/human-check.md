@@ -43,3 +43,8 @@ document. A licensed architect and a structural engineer must verify everything 
 - Upper floor, terrace and the lower-level parking visible in the exterior render.
 - The site beyond a simple ground plane, boundary wall and a few trees.
 - Exterior elevation finishes other than a simple match to the render (white walls, stone cladding by the verandah).
+
+## Decisions on known limits (after critic round 2)
+- **South-west dining seat (about 1.9 m headroom under the stair).** Resolved by removing that chair. The table now seats five. Point 3 above still applies to the remaining west seats and the table edge.
+- **North kitchen counter.** Accepted as a single 0.58 m unit. A full-length run closes the 0.5 m walking route between the counter corner and the dining chairs, which the navigation test catches. An architect should decide whether to shift the dining set or shorten the run.
+- **Clear width.** Every room is reachable at 0.7 m clear width (the viewer collider is 0.6 m). Common toilet needs 0.7 m, not 0.75 m: its door is 0.825 m wide and the open leaf takes some of that.

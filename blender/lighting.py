@@ -128,6 +128,16 @@ def setup(mode="day"):
             nt.links.new(sep.outputs["Z"], mp.inputs[0])
             nt.links.new(mp.outputs[0], ramp.inputs[0])
             nt.links.new(ramp.outputs[0], bg.inputs[0])
+            # camera rays see a dimmer sky so windows are not clipped white; light rays keep full strength
+            lp = nt.nodes.new("ShaderNodeLightPath")
+            bgc = nt.nodes.new("ShaderNodeBackground")
+            bgc.inputs[1].default_value = 1.1
+            mixs = nt.nodes.new("ShaderNodeMixShader")
+            nt.links.new(ramp.outputs[0], bgc.inputs[0])
+            nt.links.new(lp.outputs["Is Camera Ray"], mixs.inputs[0])
+            nt.links.new(bg.outputs[0], mixs.inputs[1])
+            nt.links.new(bgc.outputs[0], mixs.inputs[2])
+            nt.links.new(mixs.outputs[0], nt.nodes["World Output"].inputs[0])
         bg.inputs[1].default_value = 3.2
         best = json.loads(SUN_FILE.read_text())["best"] if SUN_FILE.exists() else {"az": 105, "el": 35}
         s = sun_vec(best["az"], best["el"])
