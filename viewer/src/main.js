@@ -209,18 +209,23 @@ function applyStyle() {
   dirty = true;
 }
 
+let stage = 'start';
 async function boot() {
   progress('Loading the house…');
-  const j = (f) => fetch(BASE + f).then((r) => r.json());
+  stage = 'config files';
+  const j = (f) => fetch(BASE + f).then((r) => { if (!r.ok) throw new Error(`${f} HTTP ${r.status}`); return r.json(); });
   [plan, matDefs, lmInfo, assets] = await Promise.all([j('plan.json'), j('materials.json'), j('lightmaps.json'), j('assets.json')]);
+  stage = 'floor plan';
   nav = new Nav(plan);
   total = 100 + Object.keys(lmInfo.day.maps).length * 2;
   readHash();
+  stage = '3D model';
   const draco = new DRACOLoader().setDecoderPath('/draco/');
   const gltf = await new Promise((res, rej) => new GLTFLoader().setDRACOLoader(draco).load(BASE + assets.glb, res, (e) => {
     if (e.total) { loaded = Math.round((e.loaded / e.total) * 100); progress(); }
   }, rej));
   loaded = 100; progress('Lighting the rooms…');
+  stage = 'scene';
   house = gltf.scene;
   house.traverse((o) => {
     if (!o.isMesh) return;
@@ -233,8 +238,10 @@ async function boot() {
     o.matrixAutoUpdate = false; o.updateMatrix();
   });
   scene.add(house);
+  stage = 'controls';
   buildUI();
   applyStyle();
+  stage = 'lighting';
   try { await loadLightmaps(S.mode, 'lo'); } catch (e) { console.warn('preview lightmaps', e); }   // low-quality preview first
   applyMode();
   $('loader').classList.add('done');
@@ -609,5 +616,5 @@ window.__tour = {
   debug() { const o = []; house.traverse((m) => { if (m.isMesh && o.length < 6) o.push({ n: m.name, p: m.parent.name, g: m.userData.group, mat: m.material.name, type: m.material.type, lm: !!m.material.lightMap, lmi: m.material.lightMapIntensity, attrs: Object.keys(m.geometry.attributes) }); }); return o; },
 };
 
-boot().catch((e) => { console.error(e); $('loadtext').textContent = 'Could not load the house. Please reload.'; });
+boot().catch((e) => { console.error(e); $('loadtext').textContent = `Could not load the house (step: ${stage}): ${(e && e.message) || e}`; $('loader').classList.remove('done'); });
 requestAnimationFrame(frame);
