@@ -228,8 +228,6 @@ L("kitchen", "down", 733, 1128, 5.5, 30, "ambient")                       # stai
 grid("verandah", (1160, 1260), (440, 620), 2.98, 16)
 L("verandah", "lamp", 1108, 506, 1.85, 8, "accent")
 L("wash", "lamp", 870, 1204, 2.3, 26, "ambient")
-for _y in (2.4, 3.3, 4.2):                                                  # recessed lights under the upper-room chajja (exterior)
-    L("terrace", "down", round(193 + 10.3 * 92.169, 1), round(208 + _y * 92.169, 1), 5.40, 8, "ambient")
 
 
 def lights(mx, my):

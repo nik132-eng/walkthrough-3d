@@ -50,11 +50,7 @@ const info = JSON.parse(fs.readFileSync(path.join(SRC, 'lightmaps.json'), 'utf8'
 for (const mode of Object.keys(info)) {
   for (const g of Object.keys(info[mode].maps)) {
     const png = path.join(SRC, 'lm', `${g}_${mode}.png`);
-    if (g === 'site') {   // small map: keep it light
-      basis(png, path.join(DST, 'lm'), ['-uastc', '-uastc_level', '2']);
-    } else {
-      basis(png, path.join(DST, 'lm'), ['-uastc', '-uastc_level', '2', '-uastc_rdo_l', '1.0']);
-    }
+    basis(png, path.join(DST, 'lm'), ['-uastc', '-uastc_level', '2', '-uastc_rdo_l', '1.0']);
     await sharp(png).resize(256, 256, { kernel: 'cubic' }).webp({ quality: 72 }).toFile(path.join(DST, 'lm', `${g}_${mode}_lo.webp`));
     console.log(`lm ${g}_${mode}`, kb(path.join(DST, 'lm', `${g}_${mode}.ktx2`)), kb(path.join(DST, 'lm', `${g}_${mode}_lo.webp`)));
   }

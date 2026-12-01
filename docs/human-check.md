@@ -70,8 +70,8 @@ document. A licensed architect and a structural engineer must verify everything 
 - **Tank cover** is flush with the floor so cars can drive over it; a vehicle-rated cover and manhole are assumed.
 
 ## Exterior and upper floor (chunk 4)
-- **The upper floor has no plan.** The upper room, tank room, terrace parapets, glass balustrade, railings and the landing door and window are a visual-only mass placed by judgement from the exterior render. Nothing is walkable. The architect should provide the real upper-floor plan and elevations.
-- **The external stair** is modelled as a solid sloped wall with three slit windows; its treads, landing and the balcony door are visual. Headroom where the stair passes over the basement stair is about 2.1 m by design of the basement roof, which follows the stair pitch.
+- **There is no room on the terrace (owner correction).** An upper room, a stair up to the terrace and its landing door were first built from the exterior reference render and have been removed. The roof has parapets, the terrace over the verandah has a glass balustrade, and the stair-head enclosure of the kitchen stair carries the water tank; nothing on the roof is walkable.
+- **The basement stair** is the only stair on the north side: it climbs from the basement hall and arrives at door D2 of the living room beside the pooja room. It is enclosed by a plain roofed stairwell block north of the house (flat roof at the house's roof level, no windows); there is no stair above it.
 - **Window frames** are timber brown on every window except the ventilators, matching the exterior render (they were black).
 
 ## Site (chunk 5)

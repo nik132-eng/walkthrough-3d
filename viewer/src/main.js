@@ -8,7 +8,7 @@ import { Nav } from './nav.js';
 
 const $ = (id) => document.getElementById(id);
 const BASE = '/house/';
-const GROUPS = ['fc', 'walls', 'furn', 'site', 'emit', 'glass'];
+const GROUPS = ['fc', 'walls', 'bsmt', 'furn', 'site', 'emit', 'glass'];
 const MODES = {
   day: { sky: 0xcfe2f3, top: 0x5f9be8, horizon: 0xdfeaf7, ground: 0x7d8a6a, exposure: 1.6, emit: 1.0, env: 0.55, icon: '☀' },
   evening: { sky: 0x182036, top: 0x0d1430, horizon: 0x3a3f66, ground: 0x15171c, exposure: 1.6, emit: 1.7, env: 0.3, icon: '☾' },

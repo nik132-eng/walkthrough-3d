@@ -21,8 +21,8 @@ import denoise  # noqa: E402
 import lighting  # noqa: E402
 from lib import OUT  # noqa: E402
 
-GROUPS = {"fc": 2048, "walls": 2048, "furn": 2048, "site": 512}
-EXPORT = ["fc", "walls", "furn", "site", "emit", "glass"]
+GROUPS = {"fc": 2048, "walls": 2048, "bsmt": 2048, "furn": 2048, "site": 2048}
+EXPORT = ["fc", "walls", "bsmt", "furn", "site", "emit", "glass"]
 LM = OUT / "lm"
 
 
@@ -128,7 +128,7 @@ def encode():
         arrs = {n: np.load(LM / f"{n}_{mode}.npy") for n in GROUPS if (LM / f"{n}_{mode}.npy").exists()}
         if not arrs:
             continue
-        lum = np.concatenate([a[::4, ::4].reshape(-1, 3).max(axis=1) for n, a in arrs.items() if n in ("fc", "furn")])
+        lum = np.concatenate([a[::4, ::4].reshape(-1, 3).max(axis=1) for n, a in arrs.items() if n in ("fc", "furn", "bsmt")])
         lum = lum[lum > 1e-4]
         # range follows the interiors; sunlit exterior faces clip, which the tone curve would do anyway
         rng = float(np.clip(np.percentile(lum, 99.5) * 1.15, 1.2, 3.0))

@@ -1,6 +1,6 @@
-# Ground floor 3D walkthrough
+# Home 3D walkthrough
 
-A browser walkthrough of the ground floor in `plan/floor-plan.png`, built entirely in code:
+A browser walkthrough of the house in `plan/floor-plan.png` (ground floor), `plan/basement-plan.png` (basement) and `plan/exterior-reference.webp` (exterior), built entirely in code:
 the plan is traced into `data/plan.json`, Blender (Python) builds and lights the house, and a
 three.js viewer displays it with baked lighting.
 
@@ -26,6 +26,15 @@ three.js viewer displays it with baked lighting.
 - **Deployed** on Vercel at https://walkthrough-3d.vercel.app. The 390 px test (`node tools/test_viewer.mjs https://walkthrough-3d.vercel.app/`) passes all 10 checks against the live site.
 - **Docs.** `docs/assumptions.md`, `docs/human-check.md`, `docs/critic-log.md`.
 
+### Phase 2 (basement, exterior, site, trees)
+- **Fridge** moved so its doors face the kitchen, built in with a side panel and loft.
+- **Basement** traced from `plan/basement-plan.png` into `data/plan.json` and built: hall with six columns and drop beams, rainwater tank under a flush cover, a parked car, 16-riser stair up to the house's north door (D2), 3.36 m vehicle opening and 5.6% ramp to the road.
+- **Exterior** after the reference render: roof parapets, terrace over the verandah with glass balustrade, water tank on the stair head, a plain stairwell block north of the house (the basement stair arrives at the living room's north door; no room or stair on the terrace), stone pier, timber-clad columns, brown window frames.
+- **Site:** road at the drawn level (2.1 m below the plot) with a kerb, retaining wall with the gate opening, paved plot, lawn, pots, planter, flower bed, a car, and procedural trees (broadleaf, cypress, palm) with a treeline. A deeper blue sky with clouds.
+- **Viewer:** walk down the verandah steps to the forecourt, through the north door down to the basement, out up the ramp to the road; an Outside orbit view (house button) with the minimap and room chips following the level.
+- **Checks:** `tools/audit_nav.mjs` walks seven routes across both levels, `tools/test_viewer.mjs` at 390 px covers outside, basement, the car, door D2 and the orbit view, `tools/check_coplanar.py` and `tools/check_basement.py` gate the geometry.
+- **Open for the owner:** the exterior (chunk 4) and site (chunk 5) critic rounds said "no" on tone, trim and style only; see `docs/critic-log.md` and `docs/human-check.md`.
+
 ### Remaining
 Nothing on the checklist (`docs/remaining-work.md`). Known limits an architect should decide on are listed in `docs/human-check.md`.
 
@@ -43,7 +52,7 @@ Open http://localhost:5199. The packed assets in `viewer/public/house/` are in t
 (`.ktx2` files through Git LFS, so run `git lfs pull` after cloning).
 
 Controls: drag to look, tap or click the floor to walk, pinch or scroll to zoom, WASD or arrow
-keys on desktop. Buttons on the right: day/evening, finishes, measure, share.
+keys on desktop. Buttons on the right: day/evening, finishes, measure, outside view, share.
 
 ## Rebuild everything from the plan
 
