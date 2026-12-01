@@ -24,12 +24,12 @@
  },
  "ext_accent": {
   "c": "#FFFFFF",
-  "t": "stone_clad",
-  "s": 1.6,
-  "r": 0.9
+  "t": "rubble",
+  "s": 1.1,
+  "r": 0.95
  },
  "ext_wood": {
-  "c": "#B9703F",
+  "c": "#AE6234",
   "t": "grain_g",
   "s": 0.5,
   "r": 0.6
@@ -41,7 +41,7 @@
   "r": 0.95
  },
  "ext_dado": {
-  "c": "#9C968B",
+  "c": "#8A857C",
   "t": "tile_wet",
   "s": 0.6,
   "r": 0.7
@@ -105,8 +105,61 @@
   "c": "#BEB9B0",
   "r": 0.9
  },
+ "bsmt_wall": {
+  "c": "#D9D5CC",
+  "t": "plaster_g",
+  "s": 2.0,
+  "r": 0.9
+ },
+ "bsmt_floor": {
+  "c": "#A8A6A0",
+  "t": "plaster_g",
+  "s": 1.2,
+  "r": 0.5
+ },
+ "tank_cover": {
+  "c": "#BDBAB2",
+  "t": "plaster_g",
+  "s": 0.8,
+  "r": 0.45
+ },
+ "paint_white": {
+  "c": "#EDEDE8",
+  "r": 0.7
+ },
+ "paint_yellow": {
+  "c": "#D9B73A",
+  "r": 0.7
+ },
+ "board_grey": {
+  "c": "#C5C7C4",
+  "r": 0.4,
+  "m": 0.3
+ },
+ "car_paint": {
+  "c": "#C4C9CF",
+  "r": 0.25,
+  "m": 0.6
+ },
+ "tyre": {
+  "c": "#1B1B1D",
+  "r": 0.9
+ },
+ "car_glass": {
+  "c": "#5E7282",
+  "r": 0.06,
+  "m": 0.2
+ },
+ "step_black": {
+  "c": "#2B2B2E",
+  "r": 0.35
+ },
+ "glass_blue": {
+  "c": "#9CC7E8",
+  "r": 0.1
+ },
  "ground": {
-  "c": "#FFFFFF",
+  "c": "#B7BBC0",
   "t": "paver",
   "s": 1.2,
   "r": 0.9
@@ -247,12 +300,46 @@
   "r": 0.8
  },
  "leaf": {
-  "c": "#4E7A45",
+  "c": "#3F8A3C",
   "r": 0.6
  },
  "leaf_dark": {
-  "c": "#35603A",
+  "c": "#27672D",
   "r": 0.6
+ },
+ "leaf_light": {
+  "c": "#63A53F",
+  "r": 0.6
+ },
+ "leaf_rust": {
+  "c": "#B2672F",
+  "r": 0.6
+ },
+ "bark": {
+  "c": "#5B4636",
+  "r": 0.9
+ },
+ "palm_trunk": {
+  "c": "#8E7C66",
+  "r": 0.9
+ },
+ "frond": {
+  "c": "#3E7B34",
+  "r": 0.55
+ },
+ "asphalt": {
+  "c": "#2D2D30",
+  "t": "plaster_g",
+  "s": 1.5,
+  "r": 0.9
+ },
+ "kerb": {
+  "c": "#D2D0CA",
+  "r": 0.8
+ },
+ "petal": {
+  "c": "#F6F4EE",
+  "r": 0.7
  },
  "soil": {
   "c": "#3B2E25",

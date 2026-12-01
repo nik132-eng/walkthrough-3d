@@ -37,6 +37,21 @@ def split_basement(B, z_cut=-0.1):
         g["m"], g["s"] = keep["m"], keep["s"]
 
 
+def shade_flora(ob):
+    """Vertex shading for the unbaked flora group: brighter facing the sun and the sky, darker underneath."""
+    from mathutils import Vector
+    me = ob.data
+    sun = Vector((0.45, -0.35, 0.82)).normalized()
+    attr = me.color_attributes.new("Col", 'FLOAT_COLOR', 'CORNER')
+    vals = []
+    for c in me.corner_normals:
+        n = c.vector
+        k = 0.50 + 0.38 * max(0.0, n.dot(sun)) + 0.12 * (0.5 + 0.5 * n.z)
+        vals.extend((k, k, k, 1.0))
+    attr.data.foreach_set("color", vals)
+    me.color_attributes.active_color = attr
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = build_materials()
@@ -46,6 +61,8 @@ def main():
     furniture.build_fixtures(B)
     split_basement(B)
     objs = make_objects(B, mats, TEX_SCALE)
+    if "flora" in objs:
+        shade_flora(objs["flora"])
     for name, ob in objs.items():
         tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
         print(f"{name:8s} polys {len(ob.data.polygons):6d} tris {tris:6d} mats {len(ob.data.materials)}")

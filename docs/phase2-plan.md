@@ -273,3 +273,9 @@ basement, up the basement stair to the outside.
 ```
 
 Chunks 3, 4 and 5 all edit `blender/shell.py`: run them one after another, not in parallel.
+
+
+---
+
+## Status at the end of the build (chunks 1-9)
+All nine chunks are built and checked. Open for the owner: the exterior (chunk 4) and site (chunk 5) critic bars were not met on style, tone and trim only (see `docs/critic-log.md`), and two corrections after the owner's review of the build: no room on the terrace and the stair ends at the living room's door D2 (done), the kitchen stair's head enclosure with the water tank is kept pending the owner's word.

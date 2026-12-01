@@ -398,20 +398,20 @@ def build_site(B):
         B.box(x0, y0, GZ, x1, y1, GZ + 0.02, "grass", "site")
     # neighbouring land, road, kerb and the grass bank beyond it
     for x0, y0, x1, y1 in ((-90, LAND_Y, PX0, 100), (PX1, LAND_Y, 100, 100), (PX0, PY1, PX1, 100)):
-        B.box(x0, y0, ROAD_Z - 0.3, x1, y1, GZ + 0.02, "grass", "site")
-    B.box(-90, ROAD_Y - ROAD_W, ROAD_Z - 0.3, 100, ROAD_Y, ROAD_Z, "asphalt", "site")
-    B.box(-90, ROAD_Y - ROAD_W - 0.2, ROAD_Z - 0.3, 100, ROAD_Y - ROAD_W, ROAD_Z + 0.12, "kerb", "site")
+        B.box(x0, y0, ROAD_Z - 0.3, x1, y1, GZ + 0.02, "grass", "land")
+    B.box(-90, ROAD_Y - ROAD_W, ROAD_Z - 0.3, 100, ROAD_Y, ROAD_Z, "asphalt", "land")
+    B.box(-90, ROAD_Y - ROAD_W - 0.2, ROAD_Z - 0.3, 100, ROAD_Y - ROAD_W, ROAD_Z + 0.12, "kerb", "land")
     for x0, x1 in ((-90, PIT[0]), (PIT[2], 100)):
-        B.box(x0, ROAD_Y - 0.2, ROAD_Z, x1, ROAD_Y, ROAD_Z + 0.12, "kerb", "site")
+        B.box(x0, ROAD_Y - 0.2, ROAD_Z, x1, ROAD_Y, ROAD_Z + 0.12, "kerb", "land")
     yb = ROAD_Y - ROAD_W - 0.2
     bm = bmesh.new()
     vs = [bm.verts.new((x, -y, z)) for x in (-90, 100) for (y, z) in ((yb, ROAD_Z + 0.12), (yb - 16, GZ + 0.02), (yb - 16, ROAD_Z - 0.3), (yb, ROAD_Z - 0.3))]
     bmesh.ops.convex_hull(bm, input=vs)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    B.add_bm(bm, "grass", "site")
-    B.box(-90, -90, ROAD_Z - 0.3, 100, yb - 16, GZ + 0.02, "grass", "site")
+    B.add_bm(bm, "grass", "land")
+    B.box(-90, -90, ROAD_Z - 0.3, 100, yb - 16, GZ + 0.02, "grass", "land")
     for k in range(-10, 16):                                            # dashed centre line
-        B.box(k * 4.0, ROAD_Y - ROAD_W / 2 - 0.06, ROAD_Z, k * 4.0 + 2.0, ROAD_Y - ROAD_W / 2 + 0.06, ROAD_Z + 0.004, "paint_white", "site")
+        B.box(k * 4.0, ROAD_Y - ROAD_W / 2 - 0.06, ROAD_Z, k * 4.0 + 2.0, ROAD_Y - ROAD_W / 2 + 0.06, ROAD_Z + 0.004, "paint_white", "land")
     s = PLAN["verandah"]["steps"]
     x0, y0, x1, y1 = s["rect"]
     n = s["treads"]
@@ -426,7 +426,7 @@ def build_site(B):
     # compound wall: the retaining wall along the road (gap = the vehicle entrance), then low side and rear walls
     top_n = GZ + 0.3
     for x0, x1, top in ((-90, PX0, GZ + 0.02), (PX0, PIT[0], top_n), (PIT[2], PX1, top_n), (PX1, 100, GZ + 0.02)):
-        B.box(x0, ROAD_Y, ROAD_Z, x1, LAND_Y, top, "ext_wall", "site")
+        B.box(x0, ROAD_Y, ROAD_Z, x1, LAND_Y, top, "ext_wall", "site" if PX0 <= x0 and x1 <= PX1 else "land")   # beyond the plot: unbaked
     for q in ((PX0, LAND_Y, PX0 + WALL_S, PY1 - WALL_S), (PX0, PY1 - WALL_S, PX1, PY1), (PX1 - WALL_S, LAND_Y, PX1, PY1 - WALL_S)):
         B.box(q[0], q[1], GZ - 0.2, q[2], q[3], GZ + 0.6, "ext_wall", "site")
     # sliding gate, parked open against the inside of the east wall
@@ -445,7 +445,7 @@ def build_site(B):
     furniture.car(Piece(B, {"x": 15.65, "y": 8.4, "w": 1.9, "d": 4.2, "h": 1.45, "z0": GZ, "face": "s"}))
     trees.flower_bed(B, 27.0, 0.5, GZ, seed=21)
     trees.broad_plant(B, 13.0, 1.3, GZ, 1.0, seed=11)
-    trees.broad_plant(B, 11.95, 3.9, GZ, 0.8, seed=12)
+    trees.broad_plant(B, 12.85, 4.4, GZ, 0.8, seed=12)      # on the plot beside the steps (x 11.95 was inside the verandah, below its floor)
     B.box(10.6, LAND_Y + 0.02, GZ + 0.02, 16.5, LAND_Y + 0.47, GZ + 0.32, "ext_wall", "site")
     B.box(10.7, LAND_Y + 0.07, GZ + 0.32, 16.4, LAND_Y + 0.42, GZ + 0.35, "soil", "site")
     import random

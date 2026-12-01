@@ -18,8 +18,9 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+const lmResp = [];
 let bytes = 0;
-page.on('response', async (r) => { try { const b = await r.body(); bytes += b.length; } catch { /* redirected or aborted */ } });
+page.on('response', async (r) => { if (/\/lm\//.test(r.url())) lmResp.push({ url: r.url().split('/lm/')[1], status: r.status() }); try { const b = await r.body(); bytes += b.length; } catch { /* redirected or aborted */ } });
 
 const t0 = Date.now();
 await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -146,6 +147,16 @@ await page.click('#orbit');
 await page.waitForTimeout(400);
 const after = await page.evaluate(() => ({ x: window.__tour.state.x, y: window.__tour.state.y, yaw: window.__tour.state.yaw, level: window.__tour.state.level, orbit: window.__tour.state.orbit }));
 check('leaving the outside view restores the walker', !after.orbit && Math.abs(after.x - before.x) < 1e-6 && Math.abs(after.y - before.y) < 1e-6 && Math.abs(after.yaw - before.yaw) < 1e-6 && after.level === before.level, { before, after });
+
+// 10b. day and evening: both lightmap sets load, every file HTTP 200
+await page.click('#mode');
+await page.waitForTimeout(2500);
+await page.click('#mode');
+await page.waitForTimeout(500);
+const groups = ['fc', 'walls', 'bsmt', 'furn', 'site'];
+const want = ['day', 'evening'].flatMap((m) => groups.map((g) => `${g}_${m}.ktx2`));
+const got = new Set(lmResp.filter((r) => r.status === 200).map((r) => r.url));
+check('day and evening lightmaps all load (HTTP 200)', want.every((f) => got.has(f)) && lmResp.every((r) => r.status === 200), { missing: want.filter((f) => !got.has(f)), bad: lmResp.filter((r) => r.status !== 200) });
 
 // 11. views + rough frame rate (desktop GPU in headless Chrome, so only indicative)
 await page.evaluate(() => { location.hash = ''; });

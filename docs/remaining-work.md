@@ -40,6 +40,6 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 - [ ] Chunk 5: site, vehicle ramp, landscape and procedural trees (BUILT, checks pass; critic said no three times on style only: owner to accept or name changes, see `docs/critic-log.md`)
 - [x] Chunk 6: viewer walks outside and into the basement (levels), tests pass (`tools/audit_nav.mjs` PASS with both levels and 7 walked routes; `tools/test_viewer.mjs` 390 px checks for steps, plot wall, ramp, basement stair, car, door D2)
 - [x] Chunk 7: viewer "Outside" orbit view, test passes (orbit button, drag, 8-35 m, polar limit, restore, share link)
-- [ ] Chunk 8: whole-home critic, freeze, bake day and evening, pack under 30 MB
+- [x] Chunk 8: whole-home critic (round 16), freeze, bake day and evening (5 lightmap groups), pack 14.5 MB under 30 MB, day/evening toggle check passes
 - [ ] Chunk 9: 390 px tests, contact sheet, docs, deploy, live test
 - [x] Owner decisions D1-D5 in `docs/phase2-plan.md` confirmed or defaults recorded in `docs/human-check.md` (D1 confirmed, D2-D5 defaults)

@@ -56,7 +56,7 @@ document. A licensed architect and a structural engineer must verify everything 
 
 ## Phase 2 decisions (owner, 2026-11-30)
 - **D1 Basement block:** the owner confirmed it is the **rainwater storage tank**, not a bedroom (the drawing labels it both).
-- **D2-D5:** the defaults in `docs/phase2-plan.md` stand: basement floor -2.85 m; basement north-west corner under the ground-floor north-west corner; road at -1.8 m with a vehicle ramp; upper floor shown but not walkable. These levels are assumptions, not on the drawings. Confirm with the architect.
+- **D2-D5:** the defaults in `docs/phase2-plan.md` stand: basement floor -2.85 m; basement north-west corner under the ground-floor north-west corner; road at -2.70 m (2.1 m below the plot) with a 5.6% vehicle ramp; no upper floor (the owner says there is no room on the terrace). These levels are assumptions, not on the drawings. Confirm with the architect.
 - **Kitchen fridge:** the plan draws an L counter and no fridge. The fridge stands in the north run with its doors facing the room; the corner and east run are one continuous counter.
 
 ## Basement (traced from `plan/basement-plan.png`)
@@ -86,3 +86,8 @@ document. A licensed architect and a structural engineer must verify everything 
 - **Heights are ramps.** The verandah steps and the basement stair are walked as smooth ramps, like the internal stair; the steps have walled sides.
 - **Obstacles outside:** the plot walls, the parked car, planters, pots, the gate leaf and the entrance pit block the walker; trees outside the walls do not.
 - **Outside view:** an orbit camera (button with the house icon) around the house, 8-35 m, never below the ground; leaving it puts the walker back where it was. Its position is in the share link.
+
+## Build notes for the packed viewer (chunk 8)
+- Trees and plants (`flora`) and the far land and road (`land`) carry no lightmap: the lightmap texels (about 10 cm over the whole site) are too coarse for 0.3 m shrubs. Flora is shaded by vertex colours and land is one flat brightness per time of day, so the shadows of the house and trees do not fall on the lawn beyond the plot or on the road. The plot itself (pavers, lawn, walls, steps) is baked at 2048 px.
+- The basement has its own 2048 px lightmap group (`bsmt`). The packed payload is 14.5 MB (budget 30 MB).
+- `tools/pack_assets.mjs` no longer merges materials: the glTF carries only colour and roughness, so textured materials with equal values were merged into one and showed the wrong texture.

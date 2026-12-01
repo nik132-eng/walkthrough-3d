@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { KHRDracoMeshCompression } from '@gltf-transform/extensions';
 import { dedup, draco, prune, weld } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
@@ -34,7 +34,8 @@ if (!args.has('--skip-glb')) {
     'draco3d.encoder': await draco3d.createEncoderModule(),
   });
   const doc = await io.read(path.join(SRC, 'house_raw.glb'));
-  await doc.transform(dedup(), weld(), prune({ keepAttributes: true, keepLeaves: true }), draco({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 14 }));
+  // materials must not be merged: the glb carries only colour and roughness, so textured materials with equal values look identical to dedup
+  await doc.transform(dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE] }), weld(), prune({ keepAttributes: true, keepLeaves: true }), draco({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 14 }));
   await io.write(path.join(DST, 'house.glb'), doc);
   console.log('house.glb', kb(path.join(DST, 'house.glb')));
 }

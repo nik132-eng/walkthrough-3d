@@ -4,6 +4,7 @@
   "maps": {
    "fc": "fc_day",
    "walls": "walls_day",
+   "bsmt": "bsmt_day",
    "furn": "furn_day",
    "site": "site_day"
   }
@@ -13,6 +14,7 @@
   "maps": {
    "fc": "fc_evening",
    "walls": "walls_evening",
+   "bsmt": "bsmt_evening",
    "furn": "furn_evening",
    "site": "site_evening"
   }

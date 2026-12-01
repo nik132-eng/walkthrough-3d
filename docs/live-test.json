@@ -1,8 +1,8 @@
 {
- "url": "https://walkthrough-3d.vercel.app/",
+ "url": "http://localhost:5199/",
  "viewport": "390x844 @2x",
- "readyMs": 2896,
- "transferredMB": 10.62,
+ "readyMs": 2324,
+ "transferredMB": 16.24,
  "results": [
   {
    "name": "wall stops the walker",
@@ -13,11 +13,15 @@
    }
   },
   {
-   "name": "closed outer door stops the walker",
+   "name": "north door leads to the basement stair",
    "pass": true,
    "detail": {
-    "doorFace": 0.228,
-    "endedAt": 0.528
+    "level": "b",
+    "room": "bstair",
+    "endedAt": [
+     5.96,
+     -0.64
+    ]
    }
   },
   {
@@ -44,7 +48,7 @@
    "detail": {
     "endedAt": [
      5.84,
-     2.15
+     2.13
     ]
    }
   },
@@ -69,14 +73,132 @@
    }
   },
   {
+   "name": "verandah steps lead down to the forecourt",
+   "pass": true,
+   "detail": {
+    "x": 14.47,
+    "floor": -0.6,
+    "room": "outside"
+   }
+  },
+  {
+   "name": "plot wall stops the walker",
+   "pass": true,
+   "detail": {
+    "wall": 16.85,
+    "endedAt": 16.55
+   }
+  },
+  {
+   "name": "road retaining wall stops the walker",
+   "pass": true,
+   "detail": {
+    "endedAt": -2.15
+   }
+  },
+  {
+   "name": "vehicle ramp leads up to the road",
+   "pass": true,
+   "detail": {
+    "y": -3.81,
+    "floor": -2.7,
+    "room": "road"
+   }
+  },
+  {
+   "name": "basement stair climbs to the platform",
+   "pass": true,
+   "detail": {
+    "floor": -0.13,
+    "platform": -0.107,
+    "at": [
+     4.07,
+     -0.61
+    ]
+   }
+  },
+  {
+   "name": "parked car blocks the bay",
+   "pass": true,
+   "detail": {
+    "carWest": 6.69,
+    "endedAt": 6.39
+   }
+  },
+  {
+   "name": "basement hall connects to the living room",
+   "pass": true,
+   "detail": {
+    "waypoints": 7
+   }
+  },
+  {
+   "name": "living room connects to the basement hall",
+   "pass": true,
+   "detail": {
+    "waypoints": 7
+   }
+  },
+  {
+   "name": "orbit view: drag rotates the camera",
+   "pass": true,
+   "detail": {
+    "moved": 10.38
+   }
+  },
+  {
+   "name": "orbit view: camera stays above ground and within 8-35 m",
+   "pass": true,
+   "detail": {
+    "y": 4.5,
+    "dist": 27.4,
+    "polar": 1.45
+   }
+  },
+  {
+   "name": "orbit view: room label and share link",
+   "pass": true,
+   "detail": {
+    "label": "Outside view",
+    "hash": "#p=5.50,5.77,0.70,-0.05&l=g&m=day&s=warm&o=30.9,4.5,-6.5,6.5"
+   }
+  },
+  {
+   "name": "leaving the outside view restores the walker",
+   "pass": true,
+   "detail": {
+    "before": {
+     "x": 5.501,
+     "y": 5.772,
+     "yaw": 0.7,
+     "level": "g"
+    },
+    "after": {
+     "x": 5.501,
+     "y": 5.772,
+     "yaw": 0.7,
+     "level": "g",
+     "orbit": false
+    }
+   }
+  },
+  {
+   "name": "day and evening lightmaps all load (HTTP 200)",
+   "pass": true,
+   "detail": {
+    "missing": [],
+    "bad": []
+   }
+  },
+  {
    "name": "renders above 30 fps in this browser (desktop GPU, phone viewport at 2x)",
    "pass": true,
    "detail": {
-    "fps": 518,
-    "calls": 49,
-    "tris": 72417,
-    "tex": 17,
-    "geo": 79
+    "fps": 290,
+    "calls": 62,
+    "tris": 112401,
+    "tex": 25,
+    "geo": 116
    }
   },
   {

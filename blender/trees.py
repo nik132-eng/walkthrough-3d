@@ -1,5 +1,5 @@
-"""Procedural trees and plants, no downloaded assets. Solid low-poly shapes (no alpha cards) so they bake with the
-'site' lightmap like everything else. Plan coordinates (x east, y south, z up); Builder flips y."""
+"""Procedural trees and plants, no downloaded assets. Solid low-poly shapes (no alpha cards), in the unbaked 'flora' group: the lightmap texels
+are too coarse for 0.3 m shrubs, so build_scene paints vertex shading from the normals instead. Plan coordinates (x east, y south, z up); Builder flips y."""
 import math
 import random
 
@@ -17,7 +17,7 @@ def _blob(B, cx, cy, cz, rx, ry, rz, mat, rng, jit=0.18, sub=2):
         k = 1.0 + rng.uniform(-jit, jit)
         v.co = Vector((cx + v.co.x * rx * k, -(cy + v.co.y * ry * k), cz + v.co.z * rz * k))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    B.add_bm(bm, mat, "site", smooth=True)
+    B.add_bm(bm, mat, "flora", smooth=True)
 
 
 def _tier(B, cx, cy, z0, h, r, mat, rng, seg=10):
@@ -29,13 +29,13 @@ def _tier(B, cx, cy, z0, h, r, mat, rng, seg=10):
         v.co.x += rng.uniform(-0.06, 0.06) * r
         v.co.y += rng.uniform(-0.06, 0.06) * r
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    B.add_bm(bm, mat, "site", smooth=True)
+    B.add_bm(bm, mat, "flora", smooth=True)
 
 
 def broadleaf(B, x, y, z0, h, seed, mat_set=LEAVES):
     rng = random.Random(seed)
     th = h * 0.42
-    B.cyl(x, y, z0, z0 + th, 0.12 + h * 0.014, "bark", "site", seg=8, rad_top=0.07)
+    B.cyl(x, y, z0, z0 + th, 0.12 + h * 0.014, "bark", "flora", seg=8, rad_top=0.07)
     cz = z0 + h * 0.66
     R = h * 0.30
     n = 7
@@ -45,7 +45,7 @@ def broadleaf(B, x, y, z0, h, seed, mat_set=LEAVES):
         px, py = x + math.cos(a) * d, y + math.sin(a) * d
         pz = cz + rng.uniform(-0.18, 0.28) * R
         if i < 3:
-            B.rod((x, y, z0 + th * 0.8), (px, py, pz - R * 0.25), 0.045, "bark", "site", seg=6)
+            B.rod((x, y, z0 + th * 0.8), (px, py, pz - R * 0.25), 0.045, "bark", "flora", seg=6)
         r = R * rng.uniform(0.5, 0.68)
         _blob(B, px, py, pz, r, r, r * 0.82, mat_set[i % 3], rng)
     _blob(B, x, y, cz + R * 0.55, R * 0.55, R * 0.55, R * 0.45, mat_set[1], rng)
@@ -54,7 +54,7 @@ def broadleaf(B, x, y, z0, h, seed, mat_set=LEAVES):
 def conifer(B, x, y, z0, h, seed):
     """Tall narrow cypress, as in the reference render."""
     rng = random.Random(seed)
-    B.cyl(x, y, z0, z0 + h * 0.2, 0.09, "bark", "site", seg=6)
+    B.cyl(x, y, z0, z0 + h * 0.2, 0.09, "bark", "flora", seg=6)
     n = 7
     base = z0 + h * 0.12
     step = (h * 0.88) / n
@@ -73,7 +73,7 @@ def palm(B, x, y, z0, h, seed, lean=(0.9, -0.3)):
         t = i / n
         pts.append((x + lean[0] * t * t * h * 0.16, y + lean[1] * t * t * h * 0.16, z0 + h * t))
     for i in range(n):
-        B.rod(pts[i], pts[i + 1], 0.20 * (1 - 0.55 * i / n), "palm_trunk", "site", seg=8)
+        B.rod(pts[i], pts[i + 1], 0.20 * (1 - 0.55 * i / n), "palm_trunk", "flora", seg=8)
     cx, cy, cz = pts[-1]
     for k in range(15):
         a = k / 15 * math.tau + rng.uniform(-0.15, 0.15)
@@ -99,23 +99,23 @@ def palm(B, x, y, z0, h, seed, lean=(0.9, -0.3)):
             for s in range(seg):
                 f = (L2[s], L2[s + 1], R2[s + 1], R2[s])
                 bm.faces.new(f[::-1] if flip else f)
-            B.add_bm(bm, "frond", "site")
+            B.add_bm(bm, "frond", "flora")
 
 
 def topiary(B, x, y, z0, s=1.0, seed=0):
     """Round clipped shrub in a terracotta pot."""
     rng = random.Random(seed)
-    B.cyl(x, y, z0, z0 + 0.34 * s, 0.17 * s, "terracotta", "site", seg=12, rad_top=0.23 * s)
-    B.cyl(x, y, z0 + 0.34 * s, z0 + 0.345 * s, 0.215 * s, "soil", "site", seg=12)
-    B.cyl(x, y, z0 + 0.345 * s, z0 + 0.62 * s, 0.025 * s, "bark", "site", seg=6)
+    B.cyl(x, y, z0, z0 + 0.34 * s, 0.17 * s, "terracotta", "flora", seg=12, rad_top=0.23 * s)
+    B.cyl(x, y, z0 + 0.34 * s, z0 + 0.345 * s, 0.215 * s, "soil", "flora", seg=12)
+    B.cyl(x, y, z0 + 0.345 * s, z0 + 0.62 * s, 0.025 * s, "bark", "flora", seg=6)
     _blob(B, x, y, z0 + 0.88 * s, 0.30 * s, 0.30 * s, 0.30 * s, "leaf", rng, jit=0.1)
 
 
 def broad_plant(B, x, y, z0, s=1.0, seed=0):
     """Big-leaf plant in a pot, by the verandah steps."""
     rng = random.Random(seed)
-    B.cyl(x, y, z0, z0 + 0.42 * s, 0.2 * s, "plastic_blue", "site", seg=12, rad_top=0.26 * s)
-    B.cyl(x, y, z0 + 0.42 * s, z0 + 0.425 * s, 0.25 * s, "soil", "site", seg=12)
+    B.cyl(x, y, z0, z0 + 0.42 * s, 0.2 * s, "plastic_blue", "flora", seg=12, rad_top=0.26 * s)
+    B.cyl(x, y, z0 + 0.42 * s, z0 + 0.425 * s, 0.25 * s, "soil", "flora", seg=12)
     for i in range(7):
         a = i / 7 * math.tau + rng.uniform(-0.3, 0.3)
         d = rng.uniform(0.12, 0.3) * s
@@ -132,4 +132,4 @@ def flower_bed(B, x, y, z0, n=7, seed=0):
         _blob(B, cx, cy, z0 + r * 0.6, r, r, r * 0.7, LEAVES[i % 3], rng, jit=0.12)
         for _ in range(6):
             a, b = rng.uniform(0, math.tau), rng.uniform(0.2, 1.0)
-            B.sph(cx + math.cos(a) * r * 0.85, cy + math.sin(a) * r * 0.85, z0 + r * (0.6 + 0.5 * b), 0.05, "petal", "site", seg=6)
+            B.sph(cx + math.cos(a) * r * 0.85, cy + math.sin(a) * r * 0.85, z0 + r * (0.6 + 0.5 * b), 0.05, "petal", "flora", seg=6)

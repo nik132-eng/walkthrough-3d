@@ -8,10 +8,10 @@ import { Nav } from './nav.js';
 
 const $ = (id) => document.getElementById(id);
 const BASE = '/house/';
-const GROUPS = ['fc', 'walls', 'bsmt', 'furn', 'site', 'emit', 'glass'];
+const GROUPS = ['fc', 'walls', 'bsmt', 'furn', 'site', 'flora', 'land', 'emit', 'glass'];   // flora and land carry no lightmap
 const MODES = {
-  day: { sky: 0xcfe2f3, top: 0x5f9be8, horizon: 0xdfeaf7, ground: 0x7d8a6a, exposure: 1.6, emit: 1.0, env: 0.55, icon: '☀' },
-  evening: { sky: 0x182036, top: 0x0d1430, horizon: 0x3a3f66, ground: 0x15171c, exposure: 1.6, emit: 1.7, env: 0.3, icon: '☾' },
+  day: { sky: 0xcfe2f3, top: 0x5f9be8, horizon: 0xdfeaf7, ground: 0x7d8a6a, exposure: 1.6, emit: 1.0, env: 0.55, flora: 1.0, land: 0.95, icon: '☀' },
+  evening: { sky: 0x182036, top: 0x0d1430, horizon: 0x3a3f66, ground: 0x15171c, exposure: 1.6, emit: 1.7, env: 0.3, flora: 0.3, land: 0.26, icon: '☾' },
 };
 
 // ---------------------------------------------------------------- renderer
@@ -117,6 +117,8 @@ function makeMaterial(name, group) {
   let m;
   if (group === 'glass' || d.a) {
     m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: d.a || 0.18, depthWrite: false, side: THREE.DoubleSide });
+  } else if (group === 'flora') {
+    m = new THREE.MeshBasicMaterial({ color: col, vertexColors: true });      // shading is in the vertex colours
   } else if (d.e) {
     m = new THREE.MeshBasicMaterial({ color: col });
     m.userData.emit = d.e;
@@ -152,6 +154,8 @@ function applyMode() {
     if (m.userData.emit) {
       const k = Math.min(2.2, 0.9 + 0.12 * m.userData.emit) * M.emit;
       m.color.set(m.userData.def.c).multiplyScalar(k);
+    } else if (g === 'flora' || g === 'land') {
+      m.color.set(m.userData.def.c).multiplyScalar(M[g]);                      // unbaked: one brightness per time of day
     } else if (lm[S.mode] && lm[S.mode][g] && 'lightMap' in m && !m.transparent) {
       if (m.lightMap !== lm[S.mode][g]) { m.lightMap = lm[S.mode][g]; m.needsUpdate = true; }
       m.lightMapIntensity = info.range * Math.PI;
@@ -570,6 +574,7 @@ window.__tour = {
   },
   info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; },
   force() { dirty = true; },
+  pickAt(cx, cy) { const h = pick(cx, cy); return h ? { name: h.object.name, group: h.object.userData.group, mat: h.object.material.name, point: h.point.toArray(), uv1: h.uv1 ? h.uv1.toArray() : null } : null; },
   grid(x0, y0, x1, y1, level = 'g') { const rows = []; for (let y = y0; y < y1; y += 0.1) { let r = ''; for (let x = x0; x < x1; x += 0.1) r += nav.free(x, y, level) ? '.' : '#'; rows.push(r); } return rows.join('\n'); },
   exposure(v) { renderer.toneMappingExposure = v; dirty = true; },
   debug() { const o = []; house.traverse((m) => { if (m.isMesh && o.length < 6) o.push({ n: m.name, p: m.parent.name, g: m.userData.group, mat: m.material.name, type: m.material.type, lm: !!m.material.lightMap, lmi: m.material.lightMapIntensity, attrs: Object.keys(m.geometry.attributes) }); }); return o; },

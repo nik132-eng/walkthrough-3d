@@ -22,7 +22,7 @@ import lighting  # noqa: E402
 from lib import OUT  # noqa: E402
 
 GROUPS = {"fc": 2048, "walls": 2048, "bsmt": 2048, "furn": 2048, "site": 2048}
-EXPORT = ["fc", "walls", "bsmt", "furn", "site", "emit", "glass"]
+EXPORT = ["fc", "walls", "bsmt", "furn", "site", "flora", "land", "emit", "glass"]   # flora and land are not baked
 LM = OUT / "lm"
 
 
@@ -58,7 +58,7 @@ def unwrap():
     bpy.ops.export_scene.gltf(filepath=str(OUT / "house_raw.glb"), export_format='GLB', use_selection=True,
                               export_image_format='NONE', export_texcoords=True, export_normals=True,
                               export_apply=True, export_yup=True, export_cameras=False, export_lights=False,
-                              export_extras=False, export_animations=False)
+                              export_extras=False, export_animations=False, export_vertex_color='ACTIVE')
     print("exported", OUT / "house_raw.glb", (OUT / "house_raw.glb").stat().st_size // 1024, "KB")
 
 
