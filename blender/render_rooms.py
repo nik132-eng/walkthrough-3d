@@ -63,8 +63,8 @@ def mp(x, y):
 
 # exterior cameras, authored in metres (x east, y south); z absolute (ground -0.6, floor 0)
 for _n, (cx, cy, cz, lx, ly, lz, lens) in {
-    "ext_ne": (25.0, -9.0, 1.9, 9.0, 3.0, 3.4, 24),       # the reference render's viewpoint: north-east, eye about 1.3 m above the forecourt
-    "ext_e": (26.0, 7.5, 1.7, 8.5, 3.0, 2.8, 22),         # front, from the forecourt
+    "ext_ne": (31.0, -6.5, 3.4, 9.0, 3.0, 0.9, 26),      # the reference render's viewpoint: the road, north-east of the plot, eye 2.6 m above the road
+    "ext_e": (26.0, 7.5, 2.5, 8.5, 3.0, 2.0, 22),         # front, from the forecourt
     "ext_n": (-1.0, -13.0, 4.2, 4.0, 0.0, 2.2, 28),        # north side: external stair, entrance
     "ext_aerial": (25.0, 21.0, 15.0, 5.5, 4.5, 0.5, 22),  # 45 degrees down from the south-east
 }.items():

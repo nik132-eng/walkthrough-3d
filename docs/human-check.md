@@ -41,7 +41,7 @@ document. A licensed architect and a structural engineer must verify everything 
 
 ## What the tour does not include
 - Upper floor, terrace and the lower-level parking visible in the exterior render.
-- The site beyond a simple ground plane, boundary wall and a few trees.
+- Neighbouring plots, the true road layout and real landscaping: the site is a plot with a compound wall, a road, lawns and procedural trees (see "Site" below).
 - Exterior elevation finishes other than a simple match to the render (white walls, stone cladding by the verandah).
 
 ## Decisions on known limits (after critic round 2)
@@ -73,3 +73,9 @@ document. A licensed architect and a structural engineer must verify everything 
 - **The upper floor has no plan.** The upper room, tank room, terrace parapets, glass balustrade, railings and the landing door and window are a visual-only mass placed by judgement from the exterior render. Nothing is walkable. The architect should provide the real upper-floor plan and elevations.
 - **The external stair** is modelled as a solid sloped wall with three slit windows; its treads, landing and the balcony door are visual. Headroom where the stair passes over the basement stair is about 2.1 m by design of the basement roof, which follows the stair pitch.
 - **Window frames** are timber brown on every window except the ventilators, matching the exterior render (they were black).
+
+## Site (chunk 5)
+- **Plot and road are assumed.** The drawings show only the near lane of the road (3 m) and the plot boundary at the ramp's top (y = -2.68 m). The plot is taken as x -4.5..17 m, y -2.68..14.15 m; the road is rendered 6.3 m wide at -2.70 m with a kerb and a grass bank across it. Confirm the plot size, boundary walls and road with the architect.
+- **Compound wall.** A 0.23 m white retaining wall runs along the road (top 0.3 m above the forecourt) with the 3.4 m vehicle opening, a sliding gate parked open against its east side, and 1.2 m side and rear walls. Heights are judged from the reference render.
+- **Trees, shrubs and pots are decoration.** Procedural low-poly trees (broadleaf, cypress, coconut palm, one rust-coloured) fill a ring round the plot and a treeline across the road; none is on the drawings, and none is collidable. Potted topiary along the forecourt edge, two big-leaf plants by the verandah steps and a planter bed against the road wall copy the reference.
+- **Not modelled:** cars on the forecourt or road (the reference shows them), a willow, hills, neighbouring houses, a footpath.

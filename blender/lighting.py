@@ -133,7 +133,26 @@ def setup(mode="day"):
             bgc = nt.nodes.new("ShaderNodeBackground")
             bgc.inputs[1].default_value = 1.1
             mixs = nt.nodes.new("ShaderNodeMixShader")
-            nt.links.new(ramp.outputs[0], bgc.inputs[0])
+            # camera rays get a deeper blue sky with soft clouds (light rays keep the plain ramp, so the lighting is unchanged)
+            cam = nt.nodes.new("ShaderNodeValToRGB")
+            ce = cam.color_ramp.elements
+            ce[0].position, ce[0].color = 0.40, (0.30, 0.36, 0.28, 1)
+            ce[1].position, ce[1].color = 0.50, (0.72, 0.85, 0.98, 1)
+            c2 = cam.color_ramp.elements.new(0.58); c2.color = (0.25, 0.55, 0.97, 1)
+            c3 = cam.color_ramp.elements.new(0.85); c3.color = (0.05, 0.22, 0.85, 1)
+            nz = nt.nodes.new("ShaderNodeTexNoise")
+            nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value = 3.0, 6.0
+            cl = nt.nodes.new("ShaderNodeValToRGB")
+            cl.color_ramp.elements[0].position, cl.color_ramp.elements[1].position = 0.55, 0.78
+            cm = nt.nodes.new("ShaderNodeMix")
+            cm.data_type = 'RGBA'
+            cm.inputs[7].default_value = (1.0, 1.0, 1.0, 1)
+            nt.links.new(mp.outputs[0], cam.inputs[0])
+            nt.links.new(tc.outputs["Generated"], nz.inputs["Vector"])
+            nt.links.new(nz.outputs["Fac"], cl.inputs[0])
+            nt.links.new(cl.outputs[0], cm.inputs[0])
+            nt.links.new(cam.outputs[0], cm.inputs[6])
+            nt.links.new(cm.outputs[2], bgc.inputs[0])
             nt.links.new(lp.outputs["Is Camera Ray"], mixs.inputs[0])
             nt.links.new(bg.outputs[0], mixs.inputs[1])
             nt.links.new(bgc.outputs[0], mixs.inputs[2])

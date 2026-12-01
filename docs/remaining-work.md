@@ -37,7 +37,7 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 - [x] Chunk 2: trace the basement into `data/plan.json`, overlay checked (96.3%, `tools/check_basement.py` passes)
 - [x] Chunk 3: build the basement in Blender, basement critic says yes (round 9)
 - [ ] Chunk 4: exterior detail and upper-floor massing to match the reference, exterior critic says yes (BUILT, four exterior views, checks pass; critic said no three times on tone and trim only: owner to accept or name changes, see `docs/critic-log.md`)
-- [ ] Chunk 5: site, vehicle ramp, landscape and procedural trees
+- [ ] Chunk 5: site, vehicle ramp, landscape and procedural trees (BUILT, checks pass; critic said no three times on style only: owner to accept or name changes, see `docs/critic-log.md`)
 - [ ] Chunk 6: viewer walks outside and into the basement (levels), tests pass
 - [ ] Chunk 7: viewer "Outside" orbit view, test passes
 - [ ] Chunk 8: whole-home critic, freeze, bake day and evening, pack under 30 MB

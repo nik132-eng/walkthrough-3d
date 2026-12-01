@@ -197,6 +197,8 @@ Interior renders that look out of windows (`living`, `bedroom`, `kitchen`) still
 `build_scene.py` for the `site` group stays under about 60k.
 **Done.** Renders checked against the reference; exterior critic still says yes.
 
+**Result (built).** See "Phase 2, chunk 5" in `docs/critic-log.md`. Deviations from the steps above: trees are solid low-poly (no alpha leaf cards); the plot boundary is x -4.5..17, the road edge is the plan's y = -2.68; the forecourt is the whole plot paving, not only the east side; the viewer does not see any of this until chunk 8.
+
 ---
 
 ## Chunk 6: viewer, walking outside and into the basement

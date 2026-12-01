@@ -7,7 +7,8 @@ with correct window and door cuts and no hidden interior faces to waste lightmap
 import bmesh
 import numpy as np
 
-from lib import PLAN
+from lib import PLAN, Piece
+import trees
 
 SLAB = PLAN["meta"]["slab"]
 SLAB_T = PLAN["meta"]["slab_t"]
@@ -30,6 +31,34 @@ FLIGHT = next(r for r in BS["stair"]["runs"] if r["id"] == "flight")["rect"]
 SOFFIT0 = FZ + 5 * R_ST + 2.1                              # stair soffit over the landing and the first tread (2.1 m clear)
 SOFFIT_SLOPE = R_ST / ((FLIGHT[2] - FLIGHT[0]) / 11)       # follows the stair pitch
 ROOF_T = 0.15
+ROAD_Y, ROAD_Z = BS["ramp"]["rect"][1], BS["road_z"]        # road edge (plot's north line) and its level
+ROAD_W = 6.3                                               # asphalt width; the drawing only shows the near lane
+PX0, PX1, PY1 = -4.5, 17.0, 14.15                          # plot outer faces (west, east, south); north is the road
+WALL_S, WALL_N = 0.15, 0.23                                # side wall and road retaining wall thickness
+LAND_Y = ROAD_Y + WALL_N                                   # first land behind the road wall
+# (kind, x, y, height, seed): b broadleaf, r rust-coloured broadleaf, c cypress, p coconut palm. Outside the plot walls.
+TREES = [("b", -8.0, 1.5, 7.5, 1), ("c", -7.0, 6.5, 10.0, 2), ("c", -8.5, 10.5, 11.0, 3),
+         ("r", -3.0, -17.0, 9.0, 9), ("c", 25.0, 21.0, 10.5, 10), ("p", 30.0, 1.5, 10.5, 13), ("p", -7.0, -1.0, 8.5, 14), ("c", -14.0, 4.0, 11.0, 15), ("b", -15.0, 13.0, 9.0, 16),
+         ("b", 27.0, 16.0, 9.0, 18), ("c", 18.0, 24.0, 12.0, 19)]
+
+
+def _far_trees():
+    """A treeline all round, so the horizon is not bare: three sides of the plot plus the bank across the road."""
+    import random
+    rng = random.Random(99)
+    out = []
+    spots = [(x, -17 - rng.uniform(0, 7)) for x in range(-50, 72, 7)]                     # across the road
+    spots += [(-18 - rng.uniform(0, 7), y) for y in range(-8, 64, 7)]                    # west
+    spots += [(34 + rng.uniform(0, 7), y) for y in range(-2, 64, 7)]                     # east
+    spots += [(x, 28 + rng.uniform(0, 8)) for x in range(-16, 36, 7)]                    # south
+    spots += [(x + 3.5 + rng.uniform(-2, 2), y + (-9 if y < 0 else 9 if x > 0 else 0) + rng.uniform(-2, 2)) for (x, y) in list(spots)[::2]]   # second row behind, every other spot
+    spots = [(x, y) for (x, y) in spots if not (-4 < x < 22 and 16 < y < 45)]       # keep the sky behind the house clear
+    for i, (x, y) in enumerate(spots):
+        out.append((("c", "b", "b", "c", "b", "c", "b", "c", "c", "b")[rng.randrange(10)], x + rng.uniform(-2, 2), y, rng.uniform(9, 14), 100 + i))
+    return out
+
+
+TREES += _far_trees()
 BEAM_D = 0.40                                              # drop beams: 2.30 m clear under them
 
 
@@ -352,26 +381,35 @@ def build_windows(B):
 
 
 def build_site(B):
-    # ground reaches the horizon so no flat green sky floor shows; holes for the basement, its stair block and the entrance pit
+    # plot: x PX0..PX1, y LAND_Y..PY1 at ground level GZ; the road runs north of it at ROAD_Z, 2.1 m lower (decision D4)
     holes = [(OUTER[0], OUTER[1], OUTER[2], OUTER[3]), (OUTER[0], BW["bs_n"][1], BW["bs_e"][2], 0.0), PIT]
-    xs = sorted({-90, 100, *(v for h in holes for v in (h[0], h[2]))})
-    ys = sorted({-90, 100, *(v for h in holes for v in (h[1], h[3]))})
+    X0, X1, Y1 = PX0 + WALL_S, PX1 - WALL_S, PY1 - WALL_S            # inner faces of the boundary walls
+    xs = sorted({X0, X1, *(min(max(v, X0), X1) for h in holes for v in (h[0], h[2]))})
+    ys = sorted({LAND_Y, Y1, *(min(max(v, LAND_Y), Y1) for h in holes for v in (h[1], h[3]))})
     for x0, x1 in zip(xs, xs[1:]):
         for y0, y1 in zip(ys, ys[1:]):
             cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             if not any(in_rect(cx, cy, h) for h in holes):
                 B.box(x0, y0, GZ - 0.2, x1, y1, GZ, "ground", "site")
-    B.box(-90, -90, GZ, 100, -3.2, GZ + 0.02, "grass", "site")
-    B.box(-90, 30, GZ, 100, 100, GZ + 0.02, "grass", "site")
-    B.box(30, -3.2, GZ, 100, 30, GZ + 0.02, "grass", "site")
-    B.box(-90, -3.2, GZ, -18, 30, GZ + 0.02, "grass", "site")
-    # lawn strips so the windows do not look onto bare paving
-    # (a lawn strip x -18..30, y -18..-3.2 used to sit here, coplanar inside the north grass band above: it rendered black)
-    B.box(-18, -3.2, GZ, -2.0, 30, GZ + 0.02, "grass", "site")
-    B.box(15.5, -3.2, GZ, 30, 30, GZ + 0.02, "grass", "site")
-    B.box(-2.0, 15.0, GZ, 15.5, 30, GZ + 0.02, "grass", "site")
-    B.box(13.7, 4.4, GZ, 15.5, 15.0, GZ + 0.02, "grass", "site")
-    B.box(13.7, -3.2, GZ, 15.5, 1.4, GZ + 0.02, "grass", "site")
+    for x0, y0, x1, y1 in ((X0, LAND_Y, -2.0, Y1), (15.5, LAND_Y, X1, 1.4), (-2.0, 12.8, X1, Y1),
+                           (13.7, LAND_Y, 15.5, 1.4)):          # lawn so the windows do not look onto bare paving
+        B.box(x0, y0, GZ, x1, y1, GZ + 0.02, "grass", "site")
+    # neighbouring land, road, kerb and the grass bank beyond it
+    for x0, y0, x1, y1 in ((-90, LAND_Y, PX0, 100), (PX1, LAND_Y, 100, 100), (PX0, PY1, PX1, 100)):
+        B.box(x0, y0, ROAD_Z - 0.3, x1, y1, GZ + 0.02, "grass", "site")
+    B.box(-90, ROAD_Y - ROAD_W, ROAD_Z - 0.3, 100, ROAD_Y, ROAD_Z, "asphalt", "site")
+    B.box(-90, ROAD_Y - ROAD_W - 0.2, ROAD_Z - 0.3, 100, ROAD_Y - ROAD_W, ROAD_Z + 0.12, "kerb", "site")
+    for x0, x1 in ((-90, PIT[0]), (PIT[2], 100)):
+        B.box(x0, ROAD_Y - 0.2, ROAD_Z, x1, ROAD_Y, ROAD_Z + 0.12, "kerb", "site")
+    yb = ROAD_Y - ROAD_W - 0.2
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, -y, z)) for x in (-90, 100) for (y, z) in ((yb, ROAD_Z + 0.12), (yb - 16, GZ + 0.02), (yb - 16, ROAD_Z - 0.3), (yb, ROAD_Z - 0.3))]
+    bmesh.ops.convex_hull(bm, input=vs)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    B.add_bm(bm, "grass", "site")
+    B.box(-90, -90, ROAD_Z - 0.3, 100, yb - 16, GZ + 0.02, "grass", "site")
+    for k in range(-10, 16):                                            # dashed centre line
+        B.box(k * 4.0, ROAD_Y - ROAD_W / 2 - 0.06, ROAD_Z, k * 4.0 + 2.0, ROAD_Y - ROAD_W / 2 + 0.06, ROAD_Z + 0.004, "paint_white", "site")
     s = PLAN["verandah"]["steps"]
     x0, y0, x1, y1 = s["rect"]
     n = s["treads"]
@@ -414,16 +452,45 @@ def build_site(B):
         zc = line(xc) - 0.55
         B.box(xc - 0.19, wy0 - 0.03, zc - 1.05, xc + 0.19, wy0, zc + 1.05, "step_black", "walls")      # dark frame
         B.box(xc - 0.15, wy0 - 0.035, zc - 1.01, xc + 0.15, wy0 - 0.03, zc + 1.01, "glass_blue", "walls")
-    # plot boundary wall
-    for q in ((-4.5, -4.5, 17.0, -4.35), (-4.5, 14.0, 17.0, 14.15), (-4.5, -4.35, -4.35, 14.0)):
-        B.box(*q[:2], GZ, *q[2:], GZ + 1.6, "ext_wall", "site")
-    # a few simple trees beyond the boundary
-    for (tx, ty, th) in ((-6.5, 2.0, 5.5), (-7.0, 9.5, 6.5), (4.0, -7.0, 6.0), (12.0, -7.5, 5.0), (19.5, 3.0, 6.0), (19.0, 11.0, 5.0), (6.0, 17.0, 6.0)):
-        B.cyl(tx, ty, GZ, GZ + th * 0.5, 0.16, "walnut", "site", seg=8)
-        B.sph(tx, ty, GZ + th * 0.75, th * 0.3, "leaf_dark", "site", scale=(1, 1, 1.15), seg=16)
-        B.sph(tx + 0.6, ty + 0.4, GZ + th * 0.6, th * 0.22, "leaf", "site", seg=16)
-        B.sph(tx - 0.7, ty - 0.3, GZ + th * 0.62, th * 0.24, "leaf_dark", "site", seg=16)
-        B.sph(tx + 0.2, ty - 0.6, GZ + th * 0.88, th * 0.2, "leaf", "site", seg=16)
+    # compound wall: the retaining wall along the road (gap = the vehicle entrance), then low side and rear walls
+    top_n = GZ + 0.3
+    for x0, x1, top in ((-90, PX0, GZ + 0.02), (PX0, PIT[0], top_n), (PIT[2], PX1, top_n), (PX1, 100, GZ + 0.02)):
+        B.box(x0, ROAD_Y, ROAD_Z, x1, LAND_Y, top, "ext_wall", "site")
+    for q in ((PX0, LAND_Y, PX0 + WALL_S, PY1 - WALL_S), (PX0, PY1 - WALL_S, PX1, PY1), (PX1 - WALL_S, LAND_Y, PX1, PY1 - WALL_S)):
+        B.box(q[0], q[1], GZ - 0.2, q[2], q[3], GZ + 0.6, "ext_wall", "site")
+    # sliding gate, parked open against the inside of the east wall
+    gx0, gx1 = PIT[2] + 0.05, PIT[2] + 0.05 + (OPEN[2] - OPEN[0])
+    gy = LAND_Y + 0.04
+    B.box(gx0, gy, GZ + 0.05, gx1, gy + 0.05, GZ + 0.11, "metal_dark", "site")
+    B.box(gx0, gy, GZ + 1.05, gx1, gy + 0.05, GZ + 1.11, "metal_dark", "site")
+    for i in range(int((gx1 - gx0) / 0.14) + 1):
+        xb = gx0 + 0.03 + i * 0.14
+        if xb < gx1:
+            B.rod((xb, gy + 0.025, GZ + 0.11), (xb, gy + 0.025, GZ + 1.05), 0.012, "metal_dark", "site", seg=6)
+    # planting: potted topiary along the forecourt edge, a big-leaf plant by the verandah steps, a planter bed by the road wall
+    for i, py in enumerate((4.9, 6.2, 7.5, 8.8)):
+        trees.topiary(B, 14.0, py, GZ, 1.4, seed=i)
+    import furniture
+    furniture.car(Piece(B, {"x": 15.65, "y": 8.4, "w": 1.9, "d": 4.2, "h": 1.45, "z0": GZ, "face": "s"}))
+    trees.flower_bed(B, 27.0, 0.5, GZ, seed=21)
+    trees.broad_plant(B, 13.0, 1.3, GZ, 1.0, seed=11)
+    trees.broad_plant(B, 11.95, 3.9, GZ, 0.8, seed=12)
+    B.box(10.6, LAND_Y + 0.02, GZ + 0.02, 16.5, LAND_Y + 0.47, GZ + 0.32, "ext_wall", "site")
+    B.box(10.7, LAND_Y + 0.07, GZ + 0.32, 16.4, LAND_Y + 0.42, GZ + 0.35, "soil", "site")
+    import random
+    rng = random.Random(5)
+    for i in range(7):
+        trees._blob(B, 10.95 + i * 0.82, LAND_Y + 0.22, GZ + 0.55, 0.3, 0.2, 0.22, ("leaf", "leaf_light")[i % 2], rng, jit=0.15)
+    # trees: a ring behind and beside the plot (not on the road side) and a treeline across the road
+    for kind, tx, ty, th, seed in TREES:
+        if kind == "b":
+            trees.broadleaf(B, tx, ty, GZ, th, seed)
+        elif kind == "r":
+            trees.broadleaf(B, tx, ty, GZ, th, seed, mat_set=("leaf_rust", "leaf_rust", "leaf"))
+        elif kind == "c":
+            trees.conifer(B, tx, ty, GZ, th, seed)
+        else:
+            trees.palm(B, tx, ty, GZ, th, seed)
 
 
 def build_basement(B):
@@ -476,9 +543,8 @@ def build_basement(B):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     B.add_bm(bm, "ground", "site")
     # pieces abut and stay inside the ground hole: overlapping coplanar faces render black
-    B.box(PIT[0], PIT[1], FZ - 0.15, PIT[2], PIT[1] + 0.23, GZ, "ext_wall", "site")                    # temporary north end (chunk 5 builds the driveway)
-    B.box(PIT[0], PIT[1] + 0.23, FZ - 0.15, rp[0], BW["bs_n"][1], GZ, "ext_wall", "site")             # west retaining wall up to the stair block
-    B.box(OUTER[2] - 0.23, PIT[1] + 0.23, FZ - 0.15, OUTER[2], 0.0, GZ, "ext_wall", "site")           # east retaining wall
+    B.box(PIT[0], PIT[1] + 0.23, FZ - 0.15, rp[0], BW["bs_n"][1], GZ + 0.3, "ext_wall", "site")             # west retaining wall up to the stair block
+    B.box(OUTER[2] - 0.23, PIT[1] + 0.23, FZ - 0.15, OUTER[2], 0.0, GZ + 0.3, "ext_wall", "site")           # east retaining wall
     head = BS["opening"]["sill_z"] + BS["opening"]["head"]
     B.box(OPEN[0] + 0.05, 0.02, head - 0.2, OPEN[2] - 0.30, 0.2, head - 0.01, "metal_dark", "furn")   # rolled-up shutter
 

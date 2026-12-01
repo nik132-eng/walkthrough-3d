@@ -126,7 +126,7 @@ def main():
     save("stone_clad", st * (0.85 + 0.3 * base[..., None]))
     # grass
     gn = noise(beta=1.0, seed=17)[..., None]
-    save("grass", col("#5E7B3C")[None, None] * (0.75 + 0.5 * gn))
+    save("grass", col("#7C9C3E")[None, None] * (0.75 + 0.5 * gn))
     # abstract art in the house palette
     art = np.ones((N, N, 3)) * col("#EFE7DA")
     pal = ["#B9603A", "#38373A", "#B8AA98", "#C49A63", "#6F7F6A"]
