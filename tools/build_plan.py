@@ -133,6 +133,10 @@ def build():
     plan["ext_stair"] = {"rect": rect_m(S.EXT_STAIR["rect"]), "from": S.EXT_STAIR["from"], "h1": S.EXT_STAIR["h1"]}
     plan["columns"] = [rect_m(c) for c in S.COLUMNS]
     plan["basement"] = basement()
+    site = dict(S.SITE)
+    site["plot"] = [S.SITE["plot"][0], plan["basement"]["ramp"]["rect"][1], S.SITE["plot"][2], S.SITE["plot"][3]]
+    site["road_z"], site["ground_z"] = plan["basement"]["ramp"]["z_north"], plan["meta"]["ground_z"]
+    plan["site"] = site
     try:
         import design_src as D
         plan["style"] = D.STYLE

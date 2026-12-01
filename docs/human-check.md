@@ -79,3 +79,10 @@ document. A licensed architect and a structural engineer must verify everything 
 - **Compound wall.** A 0.23 m white retaining wall runs along the road (top 0.3 m above the forecourt) with the 3.4 m vehicle opening, a sliding gate parked open against its east side, and 1.2 m side and rear walls. Heights are judged from the reference render.
 - **Trees, shrubs and pots are decoration.** Procedural low-poly trees (broadleaf, cypress, coconut palm, one rust-coloured) fill a ring round the plot and a treeline across the road; none is on the drawings, and none is collidable. Potted topiary along the forecourt edge, two big-leaf plants by the verandah steps and a planter bed against the road wall copy the reference.
 - **Not modelled:** cars on the forecourt or road (the reference shows them), a willow, hills, neighbouring houses, a footpath.
+
+## Walking outside and into the basement (chunks 6 and 7)
+- **Door D2 is shown open.** The plan draws the living room's north door (D2) closed. The tour shows its leaf swung into the living alcove (hinge on the west jamb) so the basement stair can be reached on foot. Confirm D2 opens that way.
+- **How the levels connect.** The walker goes from the living room through D2 onto the stair platform (0.107 m below the door sill, treated as one level change), down the stair into the hall, and out up the vehicle ramp onto the road. The forecourt (a walled plot 2.1 m above the road) does not connect to the road on foot: its only exit is the house. At the door the walker jumps about 0.7 m through the wall (a portal, not a continuous walk).
+- **Heights are ramps.** The verandah steps and the basement stair are walked as smooth ramps, like the internal stair; the steps have walled sides.
+- **Obstacles outside:** the plot walls, the parked car, planters, pots, the gate leaf and the entrance pit block the walker; trees outside the walls do not.
+- **Outside view:** an orbit camera (button with the house icon) around the house, 8-35 m, never below the ground; leaving it puts the walker back where it was. Its position is in the share link.

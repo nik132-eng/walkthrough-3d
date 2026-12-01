@@ -75,8 +75,9 @@ def sofa(p, arm=0.16):
     W, D, H = p.W / 2, p.D / 2, p.H
     n = p.f.get("seats", 3)
     legs(p, "oak", inset=0.06, h=0.13, rad=0.02)
-    p.box(-W, -D, 0.13, W, D - 0.02, 0.40, "fabric", r=0.035, seg=3)
-    p.box(-W, -D, 0.30, W, -D + 0.20, H, "fabric", r=0.06, seg=3)
+    e = 0.004                                                        # base and back sit 4 mm inside the arms' outer faces (coplanar faces render black)
+    p.box(-W + e, -D, 0.13, W - e, D - 0.02, 0.40, "fabric", r=0.035, seg=3)
+    p.box(-W + e, -D, 0.30, W - e, -D + 0.20, H, "fabric", r=0.06, seg=3)
     for s in (-1, 1):
         p.box(s * W, -D, 0.22, s * (W - arm), D - 0.02, 0.62, "fabric", r=0.055, seg=3)
     inner = p.W - 2 * arm

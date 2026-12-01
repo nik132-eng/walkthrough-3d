@@ -38,11 +38,11 @@ await T('teleport', wall[2] + 0.9, 2.2, 0);
 let p = await T('push', -1, 0, 2.5);
 check('wall stops the walker', p.x >= wall[2] + R - 0.02, { wallFace: wall[2], endedAt: +p.x.toFixed(3) });
 
-// 2. walk into the closed outer door (north door D2)
+// 2. the north door D2 (living alcove) is open and leads down to the basement stair
 const door = plan.doors.find((d) => d.id === 'd_north').rect;
-await T('teleport', (door[0] + door[2]) / 2, 1.2, 0);
+await T('teleport', (door[0] + door[2]) / 2 + 0.1, 1.2, 0);
 p = await T('push', 0, -1, 2.5);
-check('closed outer door stops the walker', p.y >= door[3] + R - 0.02, { doorFace: door[3], endedAt: +p.y.toFixed(3) });
+check('north door leads to the basement stair', p.level === 'b' && (await T('room')) === 'bstair', { level: p.level, room: await T('room'), endedAt: [+p.x.toFixed(2), +p.y.toFixed(2)] });
 
 // 3. an open room door lets you through (lobby -> bedroom)
 const bd = plan.doors.find((d) => d.id === 'd_bed').rect;
@@ -80,7 +80,74 @@ for (const [id, v] of Object.entries(plan.views)) {
 }
 check('every room reachable on foot', unreachable.length === 0, { unreachable });
 
-// 8. views + rough frame rate (desktop GPU in headless Chrome, so only indicative)
+// 8. outside: down the verandah steps, the plot wall, the forecourt
+const vs = plan.verandah.steps.rect, pl = plan.site.plot;
+await T('teleport', vs[0] - 0.8, (vs[1] + vs[3]) / 2, 0);
+p = await T('push', 1, 0, 3.0);
+await page.waitForTimeout(700);
+let st = await page.evaluate(() => window.__tour.state);
+check('verandah steps lead down to the forecourt', p.x > vs[2] + 0.5 && Math.abs(st.h + 0.6) < 0.03 && (await T('room')) === 'outside', { x: +p.x.toFixed(2), floor: +st.h.toFixed(2), room: await T('room') });
+p = await T('push', 1, 0, 8.0);
+check('plot wall stops the walker', p.x <= pl[2] - plan.site.wall_side - R + 0.02, { wall: pl[2] - plan.site.wall_side, endedAt: +p.x.toFixed(2) });
+await T('teleport', 8.2, -2.0, 0);
+p = await T('push', 0, -1, 2.0);
+check('road retaining wall stops the walker', p.y >= pl[1] + plan.site.wall_road + R - 0.02, { endedAt: +p.y.toFixed(2) });
+
+// 9. basement: hall, stair up to the platform, the vehicle ramp to the road
+const bst = plan.basement.stair;
+await T('teleport', 8.5, 1.2, 0, 'b');
+p = await T('push', 0, -1, 5.0);
+await page.waitForTimeout(700);
+st = await page.evaluate(() => window.__tour.state);
+check('vehicle ramp leads up to the road', p.level === 'b' && p.y < plan.basement.ramp.rect[1] + 0.2 && st.h > -2.75, { y: +p.y.toFixed(2), floor: +st.h.toFixed(2), room: await T('room') });
+await T('teleport', 0.65, 2.0, 0, 'b');
+p = await T('push', 0, -1, 2.6);
+await T('push', 1, 0, 3.4);
+await page.waitForTimeout(700);
+st = await page.evaluate(() => window.__tour.state);
+check('basement stair climbs to the platform', p.level === 'b' && st.h > bst.platform_z - 0.35 && st.h < bst.platform_z + 0.1, { floor: +st.h.toFixed(2), platform: bst.platform_z, at: [+st.x.toFixed(2), +st.y.toFixed(2)] });
+const car = plan.basement.furniture.find((f) => f.id === 'b_car');
+await T('teleport', car.x - car.w / 2 - 1.5, car.y, 0, 'b');
+p = await T('push', 1, 0, 3.0);
+check('parked car blocks the bay', p.x <= car.x - car.w / 2 - R + 0.02, { carWest: +(car.x - car.w / 2).toFixed(2), endedAt: +p.x.toFixed(2) });
+await T('teleport', 3.0, 8.0, 0, 'b');
+const up = await T('route', plan.views.living.pos[0], plan.views.living.pos[1], 'g');
+check('basement hall connects to the living room', !!up && up.length > 0, { waypoints: up ? up.length : 0 });
+await T('teleport', plan.views.living.pos[0], plan.views.living.pos[1], 0);
+const down = await T('route', 3.0, 8.0, 'b');
+check('living room connects to the basement hall', !!down && down.length > 0, { waypoints: down ? down.length : 0 });
+for (const [name, x, y] of [['basement', 2.6, 3.4], ['bstair', 0.7, 0.4]]) {
+  await T('teleport', x, y, name === 'basement' ? -0.6 : -1.57, 'b');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${prefix}-phone-${name}.png` });
+}
+await T('teleport', 15.2, 3.4, 1.57);
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${prefix}-phone-outside.png` });
+
+// 10. outside (orbit) view: enter, drag, limits, leave, position restored
+await T('teleport', plan.views.living.pos[0], plan.views.living.pos[1], 0.7);
+const before = await page.evaluate(() => ({ x: window.__tour.state.x, y: window.__tour.state.y, yaw: window.__tour.state.yaw, level: window.__tour.state.level }));
+await page.click('#orbit');
+await page.waitForTimeout(500);
+let o0 = await T('orbitInfo');
+await page.mouse.move(195, 420); await page.mouse.down(); await page.mouse.move(120, 380, { steps: 8 }); await page.mouse.up();
+await page.waitForTimeout(600);
+let o1 = await T('orbitInfo');
+check('orbit view: drag rotates the camera', o0.on && Math.hypot(o1.cam[0] - o0.cam[0], o1.cam[2] - o0.cam[2]) > 1.0, { moved: +Math.hypot(o1.cam[0] - o0.cam[0], o1.cam[2] - o0.cam[2]).toFixed(2) });
+await page.mouse.move(195, 420); await page.mouse.down(); await page.mouse.move(195, 820, { steps: 8 }); await page.mouse.up();
+await page.mouse.move(195, 420); await page.mouse.down(); await page.mouse.move(195, 10, { steps: 8 }); await page.mouse.up();
+await page.waitForTimeout(600);
+o1 = await T('orbitInfo');
+check('orbit view: camera stays above ground and within 8-35 m', o1.cam[1] > 0.5 && o1.dist >= 7.9 && o1.dist <= 35.1 && o1.polar >= 0.19 && o1.polar <= 1.46, { y: +o1.cam[1].toFixed(2), dist: +o1.dist.toFixed(1), polar: +o1.polar.toFixed(2) });
+check('orbit view: room label and share link', (await page.textContent('#roomname')) === 'Outside view' && /o=/.test(o1.hash), { label: await page.textContent('#roomname'), hash: o1.hash.slice(0, 60) });
+await page.screenshot({ path: `${prefix}-phone-orbit.png` });
+await page.click('#orbit');
+await page.waitForTimeout(400);
+const after = await page.evaluate(() => ({ x: window.__tour.state.x, y: window.__tour.state.y, yaw: window.__tour.state.yaw, level: window.__tour.state.level, orbit: window.__tour.state.orbit }));
+check('leaving the outside view restores the walker', !after.orbit && Math.abs(after.x - before.x) < 1e-6 && Math.abs(after.y - before.y) < 1e-6 && Math.abs(after.yaw - before.yaw) < 1e-6 && after.level === before.level, { before, after });
+
+// 11. views + rough frame rate (desktop GPU in headless Chrome, so only indicative)
 await page.evaluate(() => { location.hash = ''; });
 for (const id of ['living', 'kitchen', 'mbed']) {
   const v = plan.views[id];

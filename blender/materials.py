@@ -42,7 +42,7 @@ MATS = {
     "board_grey": dict(c="#C5C7C4", r=0.4, m=0.3),
     "car_paint": dict(c="#C4C9CF", r=0.25, m=0.6),
     "tyre": dict(c="#1B1B1D", r=0.9),
-    "car_glass": dict(c="#3C4750", r=0.06, m=0.2),
+    "car_glass": dict(c="#5E7282", r=0.06, m=0.2),
     "step_black": dict(c="#2B2B2E", r=0.35),
     "glass_blue": dict(c="#9CC7E8", r=0.1),
     # site

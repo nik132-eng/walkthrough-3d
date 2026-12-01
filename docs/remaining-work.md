@@ -38,8 +38,8 @@ Master to-do list. Tick items off as they land. Order matters: bake and deploy c
 - [x] Chunk 3: build the basement in Blender, basement critic says yes (round 9)
 - [ ] Chunk 4: exterior detail and upper-floor massing to match the reference, exterior critic says yes (BUILT, four exterior views, checks pass; critic said no three times on tone and trim only: owner to accept or name changes, see `docs/critic-log.md`)
 - [ ] Chunk 5: site, vehicle ramp, landscape and procedural trees (BUILT, checks pass; critic said no three times on style only: owner to accept or name changes, see `docs/critic-log.md`)
-- [ ] Chunk 6: viewer walks outside and into the basement (levels), tests pass
-- [ ] Chunk 7: viewer "Outside" orbit view, test passes
+- [x] Chunk 6: viewer walks outside and into the basement (levels), tests pass (`tools/audit_nav.mjs` PASS with both levels and 7 walked routes; `tools/test_viewer.mjs` 390 px checks for steps, plot wall, ramp, basement stair, car, door D2)
+- [x] Chunk 7: viewer "Outside" orbit view, test passes (orbit button, drag, 8-35 m, polar limit, restore, share link)
 - [ ] Chunk 8: whole-home critic, freeze, bake day and evening, pack under 30 MB
 - [ ] Chunk 9: 390 px tests, contact sheet, docs, deploy, live test
 - [x] Owner decisions D1-D5 in `docs/phase2-plan.md` confirmed or defaults recorded in `docs/human-check.md` (D1 confirmed, D2-D5 defaults)

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Nav } from './nav.js';
 
 const $ = (id) => document.getElementById(id);
@@ -47,12 +48,12 @@ resize();
 
 // ---------------------------------------------------------------- state
 // portrait phones get a taller field of view so rooms do not feel cropped
-const S = { x: 7.2, y: 5.6, onStair: false, h: 0, yaw: 0.6, pitch: -0.05, fov: window.innerWidth < window.innerHeight ? 84 : 68, mode: 'day', style: 0 };
+const S = { x: 7.2, y: 5.6, level: 'g', onStair: false, h: 0, orbit: false, yaw: 0.6, pitch: -0.05, fov: window.innerWidth < window.innerHeight ? 84 : 68, mode: 'day', style: 0 };
 let plan, matDefs, lmInfo, assets, nav, house;
 const mats = new Map();          // "name|group" -> material
 const texCache = new Map();
 const lm = {};                   // lm[mode][group] = texture
-let path = null, pathStuck = 0, autoYaw = false;
+let path = null, pathStuck = 0, autoYaw = false, controls = null, pendingOrbit = null, saved = null;
 let measureOn = false;
 const mpts = [];
 const keys = new Set();
@@ -214,6 +215,7 @@ async function boot() {
   await loadLightmaps(S.mode, 'lo');                 // low-quality preview first
   applyMode();
   $('loader').classList.add('done');
+  if (pendingOrbit) enterOrbit(pendingOrbit);
   window.__tour.ready = true;
   setTimeout(() => $('hint').classList.add('off'), 6000);
   loadLightmaps(S.mode, 'hi').then(() => {           // then full quality, then the other time of day
@@ -225,13 +227,21 @@ async function boot() {
 // ---------------------------------------------------------------- UI
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2200); }
 
+// standing spots for the rooms that are not in plan.views: the basement, its stair, and the forecourt
+const EXTRA_VIEWS = {
+  basement: { level: 'b', pos: [2.6, 3.4], look: [7.7, 8.4] },
+  bstair: { level: 'b', pos: [0.7, 0.4], look: [3.5, -0.45] },
+  outside: { level: 'g', pos: [15.2, 3.4], look: [9.5, 3.2] },
+};
 function jump(room) {
-  const v = plan.views[room];
+  const v = EXTRA_VIEWS[room] || plan.views[room];
   if (!v) return;
+  if (S.orbit) exitOrbit(false);
   $('fade').classList.add('on');
   setTimeout(() => {
-    const p = nav.nearestFree(v.pos[0], v.pos[1]) || v.pos;
-    S.x = p[0]; S.y = p[1]; S.onStair = false; S.h = 0; path = null;
+    const level = v.level || 'g';
+    const p = nav.nearestFree(v.pos[0], v.pos[1], 1.5, level) || v.pos;
+    S.level = level; S.x = p[0]; S.y = p[1]; S.onStair = false; S.h = nav.height(p[0], p[1], S); path = null;
     S.yaw = Math.atan2(-(v.look[0] - p[0]), -(v.look[1] - p[1]));
     S.pitch = -0.08;
     dirty = true;
@@ -240,12 +250,14 @@ function jump(room) {
 }
 
 function buildUI() {
-  for (const r of plan.rooms) {
+  const chips = [...plan.rooms, { id: 'outside', name: 'Outside' }, ...plan.basement.rooms];
+  for (const r of chips) {
     const b = document.createElement('button');
     b.textContent = r.name; b.dataset.room = r.id;
     b.onclick = () => jump(r.id);
     $('rooms').appendChild(b);
   }
+  $('orbit').onclick = () => (S.orbit ? exitOrbit(true) : enterOrbit());
   $('mode').onclick = () => { S.mode = S.mode === 'day' ? 'evening' : 'day'; applyMode(); toast(S.mode === 'day' ? 'Daylight' : 'Evening lights'); writeHash(); };
   $('style').onclick = () => { S.style = (S.style + 1) % plan.style.variants.length; applyStyle(); toast(`Finishes: ${plan.style.variants[S.style].name}`); writeHash(); };
   $('measure').onclick = () => {
@@ -267,32 +279,50 @@ function buildUI() {
   map.addEventListener('pointerdown', (e) => {
     const r = map.getBoundingClientRect();
     const [x, y] = mapToPlan((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-    const room = nav.roomAt(x, y);
-    if (room) jump(room.id);
+    const room = nav.roomAt(x, y, S.level);
+    if (room && (EXTRA_VIEWS[room.id] || plan.views[room.id])) jump(room.id);
     e.stopPropagation();
   });
 }
 
-const MAPB = [-0.4, -1.3, 12.7, 12.5];   // plan bounds shown on the minimap (x0, y0, x1, y1)
+// plan bounds shown on the minimap (x0, y0, x1, y1): the house, the plot when you are outside, the basement and the road below it
+const MAP_HOUSE = [-0.4, -1.3, 12.7, 12.5], MAP_PLOT = [-4.8, -3.0, 17.2, 14.4], MAP_BSMT = [-0.4, -6.4, 10.6, 11.6];
+function mapBounds() {
+  if (S.level === 'b') return MAP_BSMT;
+  const r = nav.roomAt(S.x, S.y, 'g');
+  return r && r.id === 'outside' ? MAP_PLOT : MAP_HOUSE;
+}
 function mapToPlan(u, v) {
-  const w = MAPB[2] - MAPB[0], h = MAPB[3] - MAPB[1], s = Math.max(w, h);
-  return [MAPB[0] + (u - (1 - w / s) / 2) * s, MAPB[1] + (v - (1 - h / s) / 2) * s];
+  const B = mapBounds(), w = B[2] - B[0], h = B[3] - B[1], s = Math.max(w, h);
+  return [B[0] + (u - (1 - w / s) / 2) * s, B[1] + (v - (1 - h / s) / 2) * s];
 }
 let lastRoom = null;
 function drawMap() {
   const c = $('map'), g = c.getContext('2d'), N = c.width;
-  const w = MAPB[2] - MAPB[0], h = MAPB[3] - MAPB[1], s = Math.max(w, h), k = N / s;
-  const X = (x) => (x - MAPB[0] + (s - w) / 2) * k, Y = (y) => (y - MAPB[1] + (s - h) / 2) * k;
+  const B = mapBounds(), w = B[2] - B[0], h = B[3] - B[1], s = Math.max(w, h), k = N / s;
+  const X = (x) => (x - B[0] + (s - w) / 2) * k, Y = (y) => (y - B[1] + (s - h) / 2) * k;
+  const box = (q, fill, stroke) => { if (fill) { g.fillStyle = fill; g.fillRect(X(q[0]), Y(q[1]), (q[2] - q[0]) * k, (q[3] - q[1]) * k); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.strokeRect(X(q[0]), Y(q[1]), (q[2] - q[0]) * k, (q[3] - q[1]) * k); } };
   g.clearRect(0, 0, N, N);
-  const cur = nav.roomAt(S.x, S.y);
-  for (const r of plan.rooms) {
-    g.fillStyle = cur && cur.id === r.id ? 'rgba(185,96,58,0.30)' : 'rgba(28,26,24,0.06)';
-    for (const q of r.rects) g.fillRect(X(q[0]), Y(q[1]), (q[2] - q[0]) * k, (q[3] - q[1]) * k);
+  const cur = nav.roomAt(S.x, S.y, S.level);
+  const hi = (r) => (cur && cur.id === r.id ? 'rgba(185,96,58,0.30)' : 'rgba(28,26,24,0.06)');
+  const wall = (q) => { g.fillStyle = '#1c1a18'; g.fillRect(X(q[0]), Y(q[1]), Math.max(1.5, (q[2] - q[0]) * k), Math.max(1.5, (q[3] - q[1]) * k)); };
+  if (S.level === 'b') {
+    const bs = plan.basement;
+    box(nav.road, 'rgba(60,60,64,0.14)'); box(bs.ramp.rect, 'rgba(60,60,64,0.22)');
+    for (const r of bs.rooms) for (const q of r.rects) box(q, hi(r));
+    box(bs.tank.outer, null, 'rgba(28,26,24,0.35)');
+    for (const wl of bs.walls) wall(wl.rect);
+    for (const q of bs.columns) wall(q);
+    for (const run of bs.stair.runs) box(run.rect, null, 'rgba(28,26,24,0.35)');
+    box(bs.stair.platform, null, 'rgba(28,26,24,0.35)');
+  } else {
+    if (mapBounds() === MAP_PLOT) { box(nav.plot, 'rgba(90,140,70,0.10)', 'rgba(28,26,24,0.45)'); box(nav.pit, 'rgba(60,60,64,0.25)'); for (const q of plan.site.solids) box(q, 'rgba(28,26,24,0.18)'); }
+    for (const r of plan.rooms) for (const q of r.rects) box(q, hi(r));
+    for (const wl of plan.walls) wall(wl.rect);
+    g.strokeStyle = 'rgba(28,26,24,0.35)'; g.lineWidth = 1;
+    for (const run of plan.stairs[0].runs) box(run.rect, null, 'rgba(28,26,24,0.35)');
+    box(plan.verandah.steps.rect, null, 'rgba(28,26,24,0.5)');
   }
-  g.fillStyle = '#1c1a18';
-  for (const wl of plan.walls) { const q = wl.rect; g.fillRect(X(q[0]), Y(q[1]), Math.max(1.5, (q[2] - q[0]) * k), Math.max(1.5, (q[3] - q[1]) * k)); }
-  g.strokeStyle = 'rgba(28,26,24,0.35)'; g.lineWidth = 1;
-  for (const run of plan.stairs[0].runs) { const q = run.rect; g.strokeRect(X(q[0]), Y(q[1]), (q[2] - q[0]) * k, (q[3] - q[1]) * k); }
   if (path && path.length) {
     g.strokeStyle = 'rgba(185,96,58,0.9)'; g.lineWidth = 2; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(S.x), Y(S.y));
     for (const p of path) g.lineTo(X(p[0]), Y(p[1]));
@@ -304,30 +334,35 @@ function drawMap() {
   g.beginPath(); g.moveTo(px, py); g.arc(px, py, 34, a - 0.5, a + 0.5); g.closePath(); g.fill();
   g.fillStyle = '#b9603a'; g.strokeStyle = '#fff'; g.lineWidth = 3;
   g.beginPath(); g.arc(px, py, 8, 0, Math.PI * 2); g.fill(); g.stroke();
-  if (cur !== lastRoom) {
-    lastRoom = cur;
-    $('roomname').textContent = S.onStair ? 'Staircase' : cur ? cur.name : 'Outside';
-    $('roomsize').textContent = cur && !S.onStair ? cur.written_size : '';
-    for (const b of $('rooms').children) b.classList.toggle('on', !!cur && b.dataset.room === cur.id);
+  const key = S.orbit ? 'orbit' : `${S.level}:${cur ? cur.id : ''}:${S.onStair}`;
+  if (key !== lastRoom) {
+    lastRoom = key;
+    $('roomname').textContent = S.orbit ? 'Outside view' : S.onStair ? 'Staircase' : cur ? cur.name : 'Outside';
+    $('roomsize').textContent = cur && !S.onStair && !S.orbit ? cur.written_size : '';
+    for (const b of $('rooms').children) b.classList.toggle('on', !S.orbit && !!cur && b.dataset.room === cur.id);
   }
 }
 
 // ---------------------------------------------------------------- share link
 function writeHash() {
   const v = plan.style.variants[S.style].id;
-  history.replaceState(null, '', `#p=${S.x.toFixed(2)},${S.y.toFixed(2)},${S.yaw.toFixed(2)},${S.pitch.toFixed(2)}&m=${S.mode}&s=${v}`);
+  const o = S.orbit ? `&o=${[...camera.position.toArray(), ...controls.target.toArray()].map((n) => n.toFixed(1)).join(',')}` : '';
+  history.replaceState(null, '', `#p=${S.x.toFixed(2)},${S.y.toFixed(2)},${S.yaw.toFixed(2)},${S.pitch.toFixed(2)}&l=${S.level}&m=${S.mode}&s=${v}${o}`);
 }
 function readHash() {
   const q = new URLSearchParams(location.hash.slice(1));
   const p = (q.get('p') || '').split(',').map(Number);
+  const lvl = q.get('l') === 'b' ? 'b' : 'g';
   if (p.length === 4 && p.every(Number.isFinite)) {
-    const f = nav.nearestFree(p[0], p[1], 3);
-    if (f) { S.x = f[0]; S.y = f[1]; S.yaw = p[2]; S.pitch = Math.max(-1.2, Math.min(1.2, p[3])); }
+    const f = nav.nearestFree(p[0], p[1], 3, lvl);
+    if (f) { S.level = lvl; S.x = f[0]; S.y = f[1]; S.yaw = p[2]; S.pitch = Math.max(-1.2, Math.min(1.2, p[3])); S.h = nav.height(f[0], f[1], S); }
   } else {
     const v = plan.views.living;
     S.x = v.pos[0]; S.y = v.pos[1]; S.yaw = Math.atan2(-(v.look[0] - v.pos[0]), -(v.look[1] - v.pos[1]));
   }
   if (q.get('m') === 'evening') S.mode = 'evening';
+  const o = (q.get('o') || '').split(',').map(Number);
+  if (o.length === 6 && o.every(Number.isFinite)) pendingOrbit = o;
   const i = plan.style.variants.findIndex((v) => v.id === q.get('s'));
   if (i >= 0) S.style = i;
 }
@@ -345,12 +380,13 @@ marker.rotation.x = -Math.PI / 2; marker.visible = false; marker.renderOrder = 5
 
 function walkTo(hit) {
   const p = hit.point;
-  const stair = nav.onStairArea(p.x, p.z) && p.y > 0.12 && p.y < 3.4;
-  const route = nav.route(S, { x: p.x, y: p.z, stair });
+  const level = p.y < -1.5 ? 'b' : 'g';                  // basement floor and the road are 2 m or more below the ground floor
+  const stair = level === 'g' && nav.onStairArea(p.x, p.z) && p.y > 0.12 && p.y < 3.4;
+  const route = nav.route(S, { x: p.x, y: p.z, stair, level });
   if (!route || !route.length) { toast('Can\'t walk there'); return; }
   path = route; pathStuck = 0; autoYaw = true;
   const end = route[route.length - 1];
-  marker.position.set(end[0], stair ? p.y + 0.02 : 0.02, end[1]); marker.visible = true;
+  marker.position.set(end[0], p.y + 0.02, end[1]); marker.visible = true;
   dirty = true;
 }
 
@@ -377,6 +413,7 @@ function measureTap(hit) {
 const ptrs = new Map();
 let pinch0 = 0, fov0 = S.fov, moved = 0, downAt = 0;
 canvas.addEventListener('pointerdown', (e) => {
+  if (S.orbit) return;                                  // OrbitControls owns the pointer in the outside view
   canvas.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ptrs.size === 1) { moved = 0; downAt = performance.now(); }
@@ -385,6 +422,7 @@ canvas.addEventListener('pointerdown', (e) => {
   $('hint').classList.add('off');
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (S.orbit) return;
   const p = ptrs.get(e.pointerId);
   if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -403,6 +441,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 function up(e) {
+  if (S.orbit) return;
   const had = ptrs.delete(e.pointerId);
   if (!ptrs.size) canvas.classList.remove('drag');
   if (!had || ptrs.size) return;
@@ -414,12 +453,42 @@ function up(e) {
 }
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); });
-canvas.addEventListener('wheel', (e) => { S.fov = Math.max(28, Math.min(85, S.fov + e.deltaY * 0.03)); dirty = true; e.preventDefault(); }, { passive: false });
-window.addEventListener('keydown', (e) => { if (e.target.tagName !== 'INPUT') { keys.add(e.code); $('hint').classList.add('off'); } });
+canvas.addEventListener('wheel', (e) => { if (S.orbit) return; S.fov = Math.max(28, Math.min(85, S.fov + e.deltaY * 0.03)); dirty = true; e.preventDefault(); }, { passive: false });
+window.addEventListener('keydown', (e) => { if (S.orbit) return; if (e.target.tagName !== 'INPUT') { keys.add(e.code); $('hint').classList.add('off'); } });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 let hashT = 0;
 function writeHashSoon() { clearTimeout(hashT); hashT = setTimeout(() => plan && writeHash(), 400); }
+
+// ---------------------------------------------------------------- outside (orbit) view
+const ORBIT_HOME = { pos: [31, 3.4, -6.5], target: [6.5, 1.2, 5.6] };   // the exterior reference's viewpoint, looking at the house
+function enterOrbit(pose) {
+  if (S.orbit) return;
+  saved = { x: S.x, y: S.y, level: S.level, onStair: S.onStair, h: S.h, yaw: S.yaw, pitch: S.pitch, fov: S.fov };
+  S.orbit = true; path = null; marker.visible = false;
+  if (measureOn) $('measure').onclick();
+  if (!controls) {
+    controls = new OrbitControls(camera, canvas);
+    Object.assign(controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minDistance: 8, maxDistance: 35, minPolarAngle: 0.2, maxPolarAngle: 1.45, rotateSpeed: 0.7 });   // polar limit keeps the camera above the ground
+    controls.addEventListener('change', () => { dirty = true; writeHashSoon(); });
+  }
+  const p = pose ? pose.slice(0, 3) : ORBIT_HOME.pos, t = pose ? pose.slice(3) : ORBIT_HOME.target;
+  controls.target.set(...t);
+  camera.position.set(...p);
+  camera.fov = window.innerWidth < window.innerHeight ? 62 : 50; camera.updateProjectionMatrix();
+  controls.enabled = true; controls.update();
+  document.body.classList.add('orbit'); $('orbit').classList.add('on');
+  lastRoom = null; dirty = true; writeHash();
+  toast('Drag to orbit · pinch to zoom');
+}
+function exitOrbit(restore) {
+  if (!S.orbit) return;
+  S.orbit = false; controls.enabled = false;
+  if (saved) Object.assign(S, saved);
+  camera.fov = S.fov; camera.updateProjectionMatrix();
+  document.body.classList.remove('orbit'); $('orbit').classList.remove('on');
+  lastRoom = null; dirty = true; writeHash();
+}
 
 // ---------------------------------------------------------------- frame loop
 function step(dt) {
@@ -451,14 +520,17 @@ function step(dt) {
     }
     dirty = true;
   }
-  const th = nav.height(S.x, S.y, S.onStair);
+  const th = nav.height(S.x, S.y, S);
   if (Math.abs(th - S.h) > 1e-4) { S.h += (th - S.h) * Math.min(1, dt * 10); dirty = true; }
 }
 
 let last = performance.now(), frames = 0, fpsT = last;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (house) {
+  if (house && S.orbit) {
+    const moved = controls.update();
+    if (moved || dirty) { sky.position.copy(camera.position); renderer.render(scene, camera); drawMap(); dirty = false; frames++; }
+  } else if (house) {
     step(dt);
     if (dirty) {
       camera.position.set(S.x, plan.meta.eye + S.h, S.y);
@@ -483,11 +555,13 @@ function frame(now) {
 // hooks for automated checks (collision, performance)
 window.__tour = {
   ready: false, fps: 0, state: S,
-  teleport(x, y, yaw = 0) { S.x = x; S.y = y; S.yaw = yaw; S.onStair = false; S.h = 0; path = null; dirty = true; },
+  teleport(x, y, yaw = 0, level = 'g') { if (S.orbit) exitOrbit(); S.level = level; S.x = x; S.y = y; S.yaw = yaw; S.onStair = false; S.h = nav.height(x, y, S); path = null; dirty = true; },
   // push the walker in a straight line for `dist` metres in small steps, as held keys would
-  push(dx, dy, dist) { const n = Math.ceil(dist / 0.03), l = Math.hypot(dx, dy); for (let i = 0; i < n; i++) nav.move(S, (dx / l) * 0.03, (dy / l) * 0.03); dirty = true; return { x: S.x, y: S.y, onStair: S.onStair }; },
-  room() { const r = nav.roomAt(S.x, S.y); return r ? r.id : null; },
-  route(x, y) { return nav.route(S, { x, y, stair: false }); },
+  push(dx, dy, dist) { const n = Math.ceil(dist / 0.03), l = Math.hypot(dx, dy); for (let i = 0; i < n; i++) nav.move(S, (dx / l) * 0.03, (dy / l) * 0.03); dirty = true; return { x: S.x, y: S.y, onStair: S.onStair, level: S.level }; },
+  room() { const r = nav.roomAt(S.x, S.y, S.level); return r ? r.id : null; },
+  route(x, y, level = S.level) { return nav.route(S, { x, y, stair: false, level }); },
+  orbit(on) { if (on) enterOrbit(); else exitOrbit(); },
+  orbitInfo() { return { on: S.orbit, cam: camera.position.toArray(), target: controls ? controls.target.toArray() : null, dist: controls ? camera.position.distanceTo(controls.target) : 0, polar: controls ? controls.getPolarAngle() : 0, hash: location.hash }; },
   // time n full frames; readPixels forces the GPU to finish each frame before the clock stops
   benchmark(n = 120) {
     const gl = renderer.getContext(), px = new Uint8Array(4), t = performance.now();
@@ -496,7 +570,7 @@ window.__tour = {
   },
   info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; },
   force() { dirty = true; },
-  grid(x0, y0, x1, y1) { const rows = []; for (let y = y0; y < y1; y += 0.1) { let r = ''; for (let x = x0; x < x1; x += 0.1) r += nav.free(x, y) ? '.' : '#'; rows.push(r); } return rows.join('\n'); },
+  grid(x0, y0, x1, y1, level = 'g') { const rows = []; for (let y = y0; y < y1; y += 0.1) { let r = ''; for (let x = x0; x < x1; x += 0.1) r += nav.free(x, y, level) ? '.' : '#'; rows.push(r); } return rows.join('\n'); },
   exposure(v) { renderer.toneMappingExposure = v; dirty = true; },
   debug() { const o = []; house.traverse((m) => { if (m.isMesh && o.length < 6) o.push({ n: m.name, p: m.parent.name, g: m.userData.group, mat: m.material.name, type: m.material.type, lm: !!m.material.lightMap, lmi: m.material.lightMapIntensity, attrs: Object.keys(m.geometry.attributes) }); }); return o; },
 };

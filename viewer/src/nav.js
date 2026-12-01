@@ -1,16 +1,136 @@
 // Collision and navigation, all driven by plan.json.
 // Coordinates: plan x (east) and y (south) in metres; the viewer maps them to three.js x and z.
-// The walker is an invisible circle that slides along wall segments and furniture boxes.
+// The walker is an invisible circle. Two levels share the same x/y plane:
+//   'g' ground: the house, verandah and plot, wall segments and furniture boxes; height 0 indoors, -0.6 on the plot.
+//   'b' basement: the hall, its stair, the vehicle ramp and the road, a union of walkable rects; height from the stair and ramp.
+// The only ways between them are the basement stair's top door (D2, a portal) and, for walking on the road, the ramp.
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const inR = (x, y, r, pad = 0) => x >= r[0] - pad && x <= r[2] + pad && y >= r[1] - pad && y <= r[3] + pad;
+const rectSegs = (r) => [[r[0], r[1], r[2], r[1]], [r[2], r[1], r[2], r[3]], [r[2], r[3], r[0], r[3]], [r[0], r[3], r[0], r[1]]];
+
+// ---------------------------------------------------------------- grid + A*
+class Grid {
+  constructor(ox, oy, w, h, cell = 0.1) { Object.assign(this, { ox, oy, gw: w, gh: h, cell }); this.blocked = new Uint8Array(w * h); }
+  cellOf(x, y) { return Math.floor((y - this.oy) / this.cell) * this.gw + Math.floor((x - this.ox) / this.cell); }
+  cellPos(k) { return [this.ox + ((k % this.gw) + 0.5) * this.cell, this.oy + (((k / this.gw) | 0) + 0.5) * this.cell]; }
+  free(x, y) {
+    const i = Math.floor((x - this.ox) / this.cell), j = Math.floor((y - this.oy) / this.cell);
+    return i >= 0 && j >= 0 && i < this.gw && j < this.gh && !this.blocked[j * this.gw + i];
+  }
+  // keep only the cells connected to (x, y)
+  keepConnected(x, y) {
+    const { gw: w, gh: h, blocked } = this;
+    const seen = new Uint8Array(w * h), start = this.cellOf(x, y), q = [start];
+    seen[start] = 1;
+    while (q.length) {
+      const k = q.pop(), i = k % w, j = (k / w) | 0;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= w || b >= h) continue;
+        const n = b * w + a;
+        if (!seen[n] && !blocked[n]) { seen[n] = 1; q.push(n); }
+      }
+    }
+    for (let k = 0; k < w * h; k++) if (!seen[k]) blocked[k] = 1;
+  }
+  nearestFree(x, y, maxR = 1.5) {
+    if (this.free(x, y)) return [x, y];
+    const n = Math.ceil(maxR / this.cell);
+    let best = null, bd = Infinity;
+    const ci = Math.floor((x - this.ox) / this.cell), cj = Math.floor((y - this.oy) / this.cell);
+    for (let dj = -n; dj <= n; dj++) for (let di = -n; di <= n; di++) {
+      const i = ci + di, j = cj + dj;
+      if (i < 0 || j < 0 || i >= this.gw || j >= this.gh || this.blocked[j * this.gw + i]) continue;
+      const d = di * di + dj * dj;
+      if (d < bd) { bd = d; best = j * this.gw + i; }
+    }
+    return best === null ? null : this.cellPos(best);
+  }
+  los(a, b) {
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 0.05);
+    for (let i = 0; i <= n; i++) {
+      const t = n ? i / n : 0;
+      if (!this.free(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return false;
+    }
+    return true;
+  }
+  // A* on the grid, then straighten with line-of-sight checks
+  path(from, to) {
+    const a = this.nearestFree(from[0], from[1]), b = this.nearestFree(to[0], to[1]);
+    if (!a || !b) return null;
+    if (this.los(a, b)) return [b];
+    const w = this.gw, h = this.gh, S = this.cellOf(a[0], a[1]), G = this.cellOf(b[0], b[1]);
+    const g = new Float64Array(w * h).fill(Infinity), came = new Int32Array(w * h).fill(-1);
+    const heap = [[0, S]]; g[S] = 0;                                  // binary min-heap on f
+    const push = (it) => { let i = heap.push(it) - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) { let m = i; const l = 2 * i + 1, r = l + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
+      }
+      return top;
+    };
+    const gi = G % w, gj = (G / w) | 0;
+    const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+    let found = false;
+    while (heap.length) {
+      const [, cur] = pop();
+      if (cur === G) { found = true; break; }
+      const i = cur % w, j = (cur / w) | 0;
+      for (const [di, dj, cost] of dirs) {
+        const x = i + di, y = j + dj;
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const n = y * w + x;
+        if (this.blocked[n]) continue;
+        if (di && dj && (this.blocked[j * w + x] || this.blocked[y * w + i])) continue;
+        const ng = g[cur] + cost;
+        if (ng < g[n]) { g[n] = ng; came[n] = cur; push([ng + Math.hypot(x - gi, y - gj), n]); }
+      }
+    }
+    if (!found) return null;
+    const cells = [];
+    for (let k = G; k !== -1; k = came[k]) cells.push(this.cellPos(k));
+    cells.reverse();
+    const out = [];
+    let i = 0;
+    while (i < cells.length - 1) {
+      let j = cells.length - 1;
+      while (j > i + 1 && !this.los(cells[i], cells[j])) j--;
+      out.push(cells[j]);
+      i = j;
+    }
+    out[out.length - 1] = b;
+    return out;
+  }
+}
 
 export class Nav {
   constructor(plan) {
     this.plan = plan;
     this.R = plan.meta.radius;
+    this.buildGround();
+    this.buildBasement();
+  }
+
+  inRect(x, y, r, pad = 0) { return inR(x, y, r, pad); }
+  onStairArea(x, y) { const s = this.st; return inR(x, y, s.lo) || inR(x, y, s.la) || inR(x, y, s.up); }
+
+  // ---------------------------------------------------------------- ground level
+  buildGround() {
+    const plan = this.plan;
     const segs = plan.collision.segments.map((s) => s.slice());
-    const rect = (r) => [[r[0], r[1], r[2], r[1]], [r[2], r[1], r[2], r[3]], [r[2], r[3], r[0], r[3]], [r[0], r[3], r[0], r[1]]];
+    // the collision list closes the top of the verandah steps; the viewer walks down them
+    const vs = plan.verandah.steps.rect, gate = [vs[0], vs[1] - 0.25, vs[0], vs[3] + 0.05];
+    this.steps = vs;
+    const same = (s) => s.every((v, i) => Math.abs(v - gate[i]) < 1e-3);
+    for (let i = segs.length - 1; i >= 0; i--) if (same(segs[i])) segs.splice(i, 1);
+    segs.push([vs[0], vs[1], vs[2], vs[1]], [vs[0], vs[3], vs[2], vs[3]]);   // the steps have no side exits (they would drop 0.6 m)
     for (const f of plan.furniture) {
       if (!f.solid) continue;
-      segs.push(...rect([f.x - f.w / 2, f.y - f.d / 2, f.x + f.w / 2, f.y + f.d / 2]));
+      segs.push(...rectSegs([f.x - f.w / 2, f.y - f.d / 2, f.x + f.w / 2, f.y + f.d / 2]));
     }
     // stair: solid when you are on the floor, a walled ramp when you are on it
     const st = plan.stairs[0];
@@ -18,8 +138,18 @@ export class Nav {
     this.st = { lo: lo.rect, la: la.rect, up: up.rect, h: [lo.h0, lo.h1, la.h1, up.h1], block: st.headroom_block_from_y };
     const L = lo.rect, A = la.rect, U = up.rect;
     segs.push([L[0], L[1], L[2], L[1]], [L[0], L[3], L[2], L[3]]);            // lower flight: north + south sides, east end open
-    segs.push(...rect(A));
-    segs.push(...rect([U[0], st.headroom_block_from_y, U[2], U[3]]));         // low headroom under the upper flight
+    segs.push(...rectSegs(A));
+    segs.push(...rectSegs([U[0], st.headroom_block_from_y, U[2], U[3]]));     // low headroom under the upper flight
+    // site: the plot walls, the entrance pit, the basement stair block beside the house, parked car, planters
+    const site = plan.site, b = plan.basement;
+    const P = site.plot, X0 = P[0] + site.wall_side, X1 = P[2] - site.wall_side, Y0 = P[1] + site.wall_road, Y1 = P[3] - site.wall_side;
+    this.plot = [X0, Y0, X1, Y1];
+    const ob = b.walls.find((w) => w.id === 'b_w').rect, oe = b.walls.find((w) => w.id === 'bs_e').rect, bn = b.walls.find((w) => w.id === 'bs_n').rect;
+    this.stairBlock = [ob[0], bn[1], oe[2], 0.0];
+    const hall = b.rooms[0].rects[0], op = b.opening.rect;
+    this.pit = [op[0] - 0.23, b.ramp.rect[1] - 0.23, b.walls.find((w) => w.id === 'b_e').rect[2], 0.0];
+    segs.push(...rectSegs(this.plot), ...rectSegs(this.stairBlock), ...rectSegs(this.pit));
+    for (const r of site.solids) segs.push(...rectSegs(r));
     this.ground = segs;
     const top = U[1] + 0.2;
     this.stair = [
@@ -28,24 +158,110 @@ export class Nav {
     ];
     this.entryX = L[2];
     this.center = { c1: [L[2] + 0.45, (L[1] + L[3]) / 2], c2: [(A[0] + A[2]) / 2, (A[1] + A[3]) / 2], c3: [(U[0] + U[2]) / 2, U[1] + 0.55] };
-    this.buildGrid();
-  }
-
-  inRect(x, y, r, pad = 0) { return x >= r[0] - pad && x <= r[2] + pad && y >= r[1] - pad && y <= r[3] + pad; }
-  onStairArea(x, y) { const s = this.st; return this.inRect(x, y, s.lo) || this.inRect(x, y, s.la) || this.inRect(x, y, s.up); }
-
-  // floor height under the walker (0 on the ground floor, ramps up along the stair)
-  height(x, y, onStair) {
-    if (!onStair) return 0;
-    const s = this.st, cl = (v) => Math.min(1, Math.max(0, v));
-    if (this.inRect(x, y, s.up)) return s.h[2] + (s.h[3] - s.h[2]) * cl((s.up[3] - y) / (s.up[3] - s.up[1]));
-    if (this.inRect(x, y, s.la)) {
-      const a = Math.atan2(s.la[2] - x, y - s.la[1]);                          // 0 at the east edge, 90deg at the north edge
-      return s.h[1] + (s.h[2] - s.h[1]) * cl(a / (Math.PI / 2));
+    // portal to the basement stair: door D2 on the living room's north wall
+    const d2 = plan.doors.find((d) => d.id === 'd_north').rect;
+    this.d2 = d2;
+    this.portalX = [d2[0] + 0.05, d2[2] - 0.05];
+    // the walker centre cannot get closer than R to the stair block's south edge (y = 0), so the switch lines sit just beyond that
+    this.gTrig = this.R + 0.06; this.gEnter = this.R + 0.16;          // ground: switch to the basement when y < gTrig; arrive at gEnter
+    this.hallRect = hall;
+    // path-finding grid over the house and plot
+    const c = 0.1, ox = X0 - 0.25, oy = Y0 - 0.25;
+    const G = (this.G = new Grid(ox, oy, Math.ceil((X1 - X0 + 0.5) / c), Math.ceil((Y1 - Y0 + 0.5) / c), c));
+    const pad = this.R + 0.02;
+    for (const s of this.ground) {
+      const x0 = Math.floor((Math.min(s[0], s[2]) - pad - ox) / c), x1 = Math.ceil((Math.max(s[0], s[2]) + pad - ox) / c);
+      const y0 = Math.floor((Math.min(s[1], s[3]) - pad - oy) / c), y1 = Math.ceil((Math.max(s[1], s[3]) + pad - oy) / c);
+      const dx = s[2] - s[0], dy = s[3] - s[1], len2 = dx * dx + dy * dy;
+      for (let j = Math.max(0, y0); j <= Math.min(G.gh - 1, y1); j++) {
+        for (let i = Math.max(0, x0); i <= Math.min(G.gw - 1, x1); i++) {
+          const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
+          let t = len2 > 0 ? ((px - s[0]) * dx + (py - s[1]) * dy) / len2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const ex = px - (s[0] + dx * t), ey = py - (s[1] + dy * t);
+          if (ex * ex + ey * ey < pad * pad) G.blocked[j * G.gw + i] = 1;
+        }
+      }
     }
-    return s.h[0] + (s.h[1] - s.h[0]) * cl((s.lo[2] - x) / (s.lo[2] - s.lo[0]));
+    for (let j = 0; j < G.gh; j++) for (let i = 0; i < G.gw; i++) {                    // outside the plot, the pit, the stair block and the stair footprint are not ground
+      const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c, s = this.st, k = j * G.gw + i;
+      if (!inR(px, py, this.plot) || inR(px, py, this.pit) || inR(px, py, this.stairBlock)) G.blocked[k] = 1;
+      if (inR(px, py, s.lo) || inR(px, py, s.la) || (inR(px, py, s.up) && py > s.block)) G.blocked[k] = 1;
+    }
+    G.keepConnected(8.0, 3.2);                                                         // keep only what connects to the living room
   }
 
+  // ---------------------------------------------------------------- basement level
+  buildBasement() {
+    const b = this.plan.basement, R = this.R;
+    this.Rb = R * 0.9;                                                                 // edge clearance when testing walkable rects
+    const runs = Object.fromEntries(b.stair.runs.map((r) => [r.id, r]));
+    this.bs = { south: runs.south, landing: runs.landing, flight: runs.flight, plat: b.stair.platform, platZ: b.stair.platform_z, fz: b.floor_z };
+    const hall = b.rooms[0].rects[0], op = b.opening.rect, ramp = b.ramp.rect, road = this.plan.site.plot;
+    this.ramp = ramp; this.hall = hall;
+    this.road = [road[0], ramp[1] - 3.55, road[2] + 5, ramp[1]];                          // walkable strip of road in front of the plot
+    this.bwalk = [hall, runs.south.rect, runs.landing.rect, runs.flight.rect, b.stair.platform, op, ramp, this.road];
+    this.bsolid = [];
+    for (const c of b.columns) this.bsolid.push(c);
+    const sr = runs.south.rect;
+    this.bsolid.push([sr[2] - 0.04, sr[1], sr[2] + 0.02, sr[3]]);                         // the balustrade on the open side of the three hall treads
+    for (const f of b.furniture || []) if (f.solid) this.bsolid.push([f.x - f.w / 2, f.y - f.d / 2, f.x + f.w / 2, f.y + f.d / 2]);
+    const c = 0.1, ox = this.road[0] - 0.2, oy = this.road[1] - 0.2;
+    const B = (this.B = new Grid(ox, oy, Math.ceil((this.road[2] - this.road[0] + 0.4) / c), Math.ceil((hall[3] - oy + 0.2) / c), c));
+    for (let j = 0; j < B.gh; j++) for (let i = 0; i < B.gw; i++) {
+      const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
+      if (!this.canStand(px, py, 0.1)) B.blocked[j * B.gw + i] = 1;     // paths keep 10 cm more clearance than the physics needs, so cut corners stay standable
+    }
+    B.keepConnected((hall[0] + hall[2]) / 2, (hall[1] + hall[3]) / 2);
+    this.bTrig = -(this.Rb + 0.03); this.bEnter = -(this.Rb + 0.07);                   // platform: switch to the ground floor when y > bTrig; arrive at bEnter
+  }
+
+  inWalk(x, y) { for (const r of this.bwalk) if (inR(x, y, r)) return true; return false; }
+  // can a walker with this centre stand here (basement)? wall clearance by sampling a ring, obstacles by exact circle-rect distance
+  canStand(x, y, extra = 0) {
+    const r = this.Rb + extra;
+    if (!this.inWalk(x, y)) return false;
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; if (!this.inWalk(x + Math.cos(a) * r, y + Math.sin(a) * r)) return false; }
+    for (const s of this.bsolid) {
+      const dx = Math.max(s[0] - x, 0, x - s[2]), dy = Math.max(s[1] - y, 0, y - s[3]);
+      if (dx * dx + dy * dy < (this.R + extra) * (this.R + extra)) return false;
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- heights
+  // floor height under the walker, metres above the ground floor (negative below it)
+  height(x, y, state) {
+    const level = state.level || 'g';
+    if (level === 'b') return this.heightB(x, y);
+    if (state.onStair) {
+      const s = this.st;
+      if (inR(x, y, s.up)) return s.h[2] + (s.h[3] - s.h[2]) * clamp01((s.up[3] - y) / (s.up[3] - s.up[1]));
+      if (inR(x, y, s.la)) {
+        const a = Math.atan2(s.la[2] - x, y - s.la[1]);                            // 0 at the east edge, 90deg at the north edge
+        return s.h[1] + (s.h[2] - s.h[1]) * clamp01(a / (Math.PI / 2));
+      }
+      return s.h[0] + (s.h[1] - s.h[0]) * clamp01((s.lo[2] - x) / (s.lo[2] - s.lo[0]));
+    }
+    const gz = this.plan.meta.ground_z;
+    if (inR(x, y, this.steps)) return gz * clamp01((x - this.steps[0]) / (this.steps[2] - this.steps[0]));
+    return this.indoor(x, y) ? 0 : gz;
+  }
+  indoor(x, y) { for (const r of this.plan.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return true; return false; }
+  heightB(x, y) {
+    const s = this.bs, fz = s.fz, rel = (r, t) => r.h0 + (r.h1 - r.h0) * clamp01(t);
+    const sr = s.south.rect, lr = s.landing.rect, fr = s.flight.rect, pr = s.plat;
+    const top = s.platZ - fz;
+    if (inR(x, y, pr)) return s.platZ;
+    if (inR(x, y, fr)) return fz + rel({ h0: s.flight.h0, h1: top }, (x - fr[0]) / (fr[2] - fr[0]));
+    if (inR(x, y, lr)) return fz + rel(s.landing, (lr[3] - y) / 0.3);                // one tread: the rise happens over its first 0.3 m
+    if (inR(x, y, sr)) return fz + rel(s.south, (sr[3] - y) / (sr[3] - sr[1]));
+    if (inR(x, y, this.ramp)) return this.plan.site.road_z + (fz - this.plan.site.road_z) * clamp01((y - this.ramp[1]) / (this.ramp[3] - this.ramp[1]));
+    if (y < this.ramp[1]) return this.plan.site.road_z;
+    return fz;
+  }
+
+  // ---------------------------------------------------------------- movement
   // push a circle out of the segments it overlaps
   resolve(p, segs) {
     const R = this.R;
@@ -69,150 +285,80 @@ export class Nav {
     }
   }
 
-  // move by (dx, dy) with sliding; state = {x, y, onStair}
+  // move by (dx, dy) with sliding; state = {x, y, level, onStair}
   move(state, dx, dy) {
+    if (!state.level) state.level = 'g';
     const dist = Math.hypot(dx, dy);
+    if (state.level === 'b') {
+      const steps = Math.max(1, Math.ceil(dist / 0.02));
+      if (!this.canStand(state.x, state.y)) {                                        // squeezed into a margin: nudge out
+        out: for (const k of [0.02, 0.05, 0.1]) {
+          for (const [nx, ny] of [[0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+            if (this.canStand(state.x + nx * k, state.y + ny * k)) { state.x += nx * k; state.y += ny * k; break out; }
+          }
+        }
+      }
+      for (let i = 0; i < steps; i++) {
+        const sx = dx / steps, sy = dy / steps;
+        if (this.canStand(state.x + sx, state.y + sy)) { state.x += sx; state.y += sy; }
+        else if (this.canStand(state.x + sx, state.y)) state.x += sx;
+        else if (this.canStand(state.x, state.y + sy)) state.y += sy;
+        // up the stair and through D2: switch to the ground floor just inside the living room
+        if (state.y > this.bTrig && state.y < 0 && state.x > this.portalX[0] && state.x < this.portalX[1] && sy > 0) {
+          state.level = 'g'; state.y = this.gEnter; state.onStair = false;
+          return this.move(state, dx * (1 - (i + 1) / steps), dy * (1 - (i + 1) / steps));
+        }
+      }
+      return state;
+    }
     const steps = Math.max(1, Math.ceil(dist / 0.08));
     for (let i = 0; i < steps; i++) {
       const p = { x: state.x + dx / steps, y: state.y + dy / steps };
       this.resolve(p, state.onStair ? this.stair : this.ground);
       state.x = p.x; state.y = p.y;
       const s = this.st;
-      if (!state.onStair && this.inRect(p.x, p.y, s.lo) && p.x < this.entryX - 0.02) state.onStair = true;
-      else if (state.onStair && p.x > this.entryX + 0.02 && !this.inRect(p.x, p.y, s.up) && !this.inRect(p.x, p.y, s.la)) state.onStair = false;
+      if (!state.onStair && inR(p.x, p.y, s.lo) && p.x < this.entryX - 0.02) state.onStair = true;
+      else if (state.onStair && p.x > this.entryX + 0.02 && !inR(p.x, p.y, s.up) && !inR(p.x, p.y, s.la)) state.onStair = false;
+      // down through D2 onto the basement stair platform
+      if (!state.onStair && dy < 0 && state.y < this.gTrig && state.x > this.portalX[0] && state.x < this.portalX[1]) {
+        state.level = 'b'; state.y = this.bEnter;
+        return this.move(state, dx * (1 - (i + 1) / steps), dy * (1 - (i + 1) / steps));
+      }
     }
     return state;
   }
 
-  // ---------------------------------------------------------------- path finding (ground floor)
-  buildGrid() {
-    const c = (this.cell = 0.1);
-    this.ox = -1.0; this.oy = -1.0;
-    const w = (this.gw = Math.ceil(15.5 / c)), h = (this.gh = Math.ceil(14.5 / c));
-    const blocked = (this.blocked = new Uint8Array(w * h));
-    const pad = this.R + 0.02;
-    for (const s of this.ground) {
-      const x0 = Math.floor((Math.min(s[0], s[2]) - pad - this.ox) / c), x1 = Math.ceil((Math.max(s[0], s[2]) + pad - this.ox) / c);
-      const y0 = Math.floor((Math.min(s[1], s[3]) - pad - this.oy) / c), y1 = Math.ceil((Math.max(s[1], s[3]) + pad - this.oy) / c);
-      const dx = s[2] - s[0], dy = s[3] - s[1], len2 = dx * dx + dy * dy;
-      for (let j = Math.max(0, y0); j <= Math.min(h - 1, y1); j++) {
-        for (let i = Math.max(0, x0); i <= Math.min(w - 1, x1); i++) {
-          const px = this.ox + (i + 0.5) * c, py = this.oy + (j + 0.5) * c;
-          let t = len2 > 0 ? ((px - s[0]) * dx + (py - s[1]) * dy) / len2 : 0;
-          t = t < 0 ? 0 : t > 1 ? 1 : t;
-          const ex = px - (s[0] + dx * t), ey = py - (s[1] + dy * t);
-          if (ex * ex + ey * ey < pad * pad) blocked[j * w + i] = 1;
-        }
-      }
-    }
-    // the stair footprint is not ground
-    const s = this.st;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const px = this.ox + (i + 0.5) * c, py = this.oy + (j + 0.5) * c;
-      if (this.inRect(px, py, s.lo) || this.inRect(px, py, s.la) || (this.inRect(px, py, s.up) && py > s.block)) blocked[j * w + i] = 1;
-    }
-    // keep only the area connected to the living room, so taps outside never route through walls
-    const seen = new Uint8Array(w * h);
-    const start = this.cellOf(8.0, 3.2);
-    const q = [start]; seen[start] = 1;
-    while (q.length) {
-      const k = q.pop(), i = k % w, j = (k / w) | 0;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const a = i + di, b = j + dj;
-        if (a < 0 || b < 0 || a >= w || b >= h) continue;
-        const n = b * w + a;
-        if (!seen[n] && !blocked[n]) { seen[n] = 1; q.push(n); }
-      }
-    }
-    for (let k = 0; k < w * h; k++) if (!seen[k]) blocked[k] = 1;
-  }
+  // ---------------------------------------------------------------- queries on the current level
+  grid(level) { return level === 'b' ? this.B : this.G; }
+  free(x, y, level = 'g') { return this.grid(level).free(x, y); }
+  nearestFree(x, y, maxR = 1.5, level = 'g') { return this.grid(level).nearestFree(x, y, maxR); }
+  path(from, to, level = 'g') { return this.grid(level).path(from, to); }
 
-  cellOf(x, y) { return Math.floor((y - this.oy) / this.cell) * this.gw + Math.floor((x - this.ox) / this.cell); }
-  cellPos(k) { return [this.ox + ((k % this.gw) + 0.5) * this.cell, this.oy + (((k / this.gw) | 0) + 0.5) * this.cell]; }
-  free(x, y) {
-    const i = Math.floor((x - this.ox) / this.cell), j = Math.floor((y - this.oy) / this.cell);
-    return i >= 0 && j >= 0 && i < this.gw && j < this.gh && !this.blocked[j * this.gw + i];
-  }
-
-  // nearest walkable point to (x, y) within maxR metres
-  nearestFree(x, y, maxR = 1.5) {
-    if (this.free(x, y)) return [x, y];
-    const n = Math.ceil(maxR / this.cell);
-    let best = null, bd = Infinity;
-    const ci = Math.floor((x - this.ox) / this.cell), cj = Math.floor((y - this.oy) / this.cell);
-    for (let dj = -n; dj <= n; dj++) for (let di = -n; di <= n; di++) {
-      const i = ci + di, j = cj + dj;
-      if (i < 0 || j < 0 || i >= this.gw || j >= this.gh || this.blocked[j * this.gw + i]) continue;
-      const d = di * di + dj * dj;
-      if (d < bd) { bd = d; best = j * this.gw + i; }
-    }
-    return best === null ? null : this.cellPos(best);
-  }
-
-  los(a, b) {
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 0.05);
-    for (let i = 0; i <= n; i++) {
-      const t = n ? i / n : 0;
-      if (!this.free(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return false;
-    }
-    return true;
-  }
-
-  // A* on the grid, then straighten with line-of-sight checks
-  path(from, to) {
-    const a = this.nearestFree(from[0], from[1]), b = this.nearestFree(to[0], to[1]);
-    if (!a || !b) return null;
-    if (this.los(a, b)) return [b];
-    const w = this.gw, h = this.gh, S = this.cellOf(a[0], a[1]), G = this.cellOf(b[0], b[1]);
-    const g = new Float32Array(w * h).fill(Infinity), came = new Int32Array(w * h).fill(-1);
-    const open = [[0, S]]; g[S] = 0;
-    const gi = G % w, gj = (G / w) | 0;
-    const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
-    let found = false;
-    while (open.length) {
-      let bi = 0;
-      for (let k = 1; k < open.length; k++) if (open[k][0] < open[bi][0]) bi = k;
-      const [, cur] = open.splice(bi, 1)[0];
-      if (cur === G) { found = true; break; }
-      const i = cur % w, j = (cur / w) | 0;
-      for (const [di, dj, cost] of dirs) {
-        const x = i + di, y = j + dj;
-        if (x < 0 || y < 0 || x >= w || y >= h) continue;
-        const n = y * w + x;
-        if (this.blocked[n]) continue;
-        if (di && dj && (this.blocked[j * w + x] || this.blocked[y * w + i])) continue;
-        const ng = g[cur] + cost;
-        if (ng < g[n]) { g[n] = ng; came[n] = cur; open.push([ng + Math.hypot(x - gi, y - gj), n]); }
-      }
-    }
-    if (!found) return null;
-    const cells = [];
-    for (let k = G; k !== -1; k = came[k]) cells.push(this.cellPos(k));
-    cells.reverse();
-    const out = [];
-    let i = 0;
-    while (i < cells.length - 1) {
-      let j = cells.length - 1;
-      while (j > i + 1 && !this.los(cells[i], cells[j])) j--;
-      out.push(cells[j]);
-      i = j;
-    }
-    out[out.length - 1] = b;
-    return out;
-  }
-
-  // full route including the stair. target.stair = true when the tapped point is on the stair.
+  // full route including the stairs and the basement door. target = { x, y, stair, level }.
   route(state, target) {
+    const lvl = state.level || 'g', tl = target.level || 'g';
+    if (lvl !== tl) {
+      const px = (this.portalX[0] + this.portalX[1]) / 2;
+      if (lvl === 'g') {                                                           // to the basement through D2
+        const a = this.route(state, { x: px, y: this.gEnter + 0.02, level: 'g' });
+        const b = this.path([px, this.bEnter - 0.06], [target.x, target.y], 'b');
+        return a && b ? a.concat([[px, this.bEnter - 0.06]], b) : null;
+      }
+      const a = this.path([state.x, state.y], [px, this.bEnter - 0.06], 'b');      // back up to the ground floor
+      const b = this.route({ x: px, y: this.gEnter + 0.04, onStair: false, level: 'g' }, target);
+      return a && b ? a.concat([[px, this.gEnter + 0.04]], b) : null;
+    }
+    if (lvl === 'b') return this.path([state.x, state.y], [target.x, target.y], 'b');
     const s = this.st, c = this.center, pts = [];
     const here = [state.x, state.y];
     if (state.onStair) {
-      if (target.stair) {                                                    // stay on the stair
-        const up = this.inRect(target.x, target.y, s.up), wasUp = this.inRect(state.x, state.y, s.up);
+      if (target.stair) {                                                          // stay on the stair
+        const up = inR(target.x, target.y, s.up), wasUp = inR(state.x, state.y, s.up);
         if (up !== wasUp) pts.push(c.c2);
-        pts.push(up ? [c.c3[0], Math.max(target.y, c.c3[1])] : this.inRect(target.x, target.y, s.la) ? c.c2 : [Math.max(target.x, s.lo[0] + 0.1), c.c1[1]]);
+        pts.push(up ? [c.c3[0], Math.max(target.y, c.c3[1])] : inR(target.x, target.y, s.la) ? c.c2 : [Math.max(target.x, s.lo[0] + 0.1), c.c1[1]]);
         return pts;
       }
-      if (this.inRect(state.x, state.y, s.up)) pts.push(c.c2);
+      if (inR(state.x, state.y, s.up)) pts.push(c.c2);
       pts.push(c.c1);
       const rest = this.path(c.c1, [target.x, target.y]);
       return rest ? pts.concat(rest) : pts;
@@ -221,15 +367,23 @@ export class Nav {
       const first = this.path(here, c.c1);
       if (!first) return null;
       pts.push(...first);
-      if (this.inRect(target.x, target.y, s.lo)) pts.push([target.x, c.c1[1]]);
-      else { pts.push(c.c2); if (this.inRect(target.x, target.y, s.up)) pts.push([c.c3[0], Math.max(target.y, c.c3[1])]); }
+      if (inR(target.x, target.y, s.lo)) pts.push([target.x, c.c1[1]]);
+      else { pts.push(c.c2); if (inR(target.x, target.y, s.up)) pts.push([c.c3[0], Math.max(target.y, c.c3[1])]); }
       return pts;
     }
     return this.path(here, [target.x, target.y]);
   }
 
-  roomAt(x, y) {
-    for (const r of this.plan.rooms) for (const q of r.rects) if (this.inRect(x, y, q, 0.12)) return r;
+  // the room (or pseudo room) under a point on a level; null when nowhere in particular
+  roomAt(x, y, level = 'g') {
+    if (level === 'b') {
+      for (const r of this.plan.basement.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return r;
+      if (inR(x, y, this.ramp, 0.05)) return { id: 'ramp', name: 'Vehicle ramp', written_size: '' };
+      if (inR(x, y, this.road)) return { id: 'road', name: 'Road', written_size: '' };
+      return null;
+    }
+    for (const r of this.plan.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return r;
+    if (inR(x, y, this.plot)) return { id: 'outside', name: 'Outside', written_size: '' };
     return null;
   }
 }

@@ -80,7 +80,7 @@ WINDOWS = [
 # leaf positions follow the swings drawn on the plan.
 DOORS = [
     ("d_main", "D1", 1078, 380, 1099, 492, 2.25, "open", (1076, 384), (968, 388)),
-    ("d_north", "D2", 686, 208, 783, 229, 2.1, "closed", (686, 218), (783, 218)),
+    ("d_north", "D2", 686, 208, 783, 229, 2.1, "open", (688, 231), (696, 328)),   # drawn closed; shown open (leaf swung into the living alcove) so the basement stair is reachable on foot
     ("d_wash", "D2", 980, 1177, 1078, 1198, 2.1, "open", (1074, 1200), (1066, 1296)),
     ("d_bed", "D2", 544, 538, 642, 548, 2.1, "open", (639, 536), (631, 440)),
     ("d_mbed", "D2", 566, 780, 663, 801, 2.1, "open", (660, 803), (651, 899)),
@@ -203,3 +203,17 @@ B_ROOMS = [
     ("basement", "Basement / Parking", [(352, 453, 1036, 1225)]),
     ("bstair", "Basement Stair", [(352, 372, 790, 437)]),
 ]
+
+
+# ---------------------------------------------------------------- site (chunk 5/6)
+# The plot is assumed, not drawn: x -4.5..17, road edge at the basement ramp's top (y = -2.679), south wall at y 14.15.
+# blender/shell.py reads these; viewer/src/nav.js uses them for walls and obstacles. Obstacle rects are placed in shell.build_site.
+SITE = {
+    "plot": [-4.5, None, 17.0, 14.15],   # y0 (the road edge) is filled in by build_plan from the basement ramp
+    "wall_side": 0.15, "wall_road": 0.23, "road_w": 6.3,
+    "solids": [[14.65, 6.3, 16.65, 10.5],                             # parked car
+               [10.6, -2.43, 16.5, -1.98],                            # planter bed against the road wall
+               [13.75, 4.65, 14.25, 5.15], [13.75, 5.95, 14.25, 6.45], [13.75, 7.25, 14.25, 7.75], [13.75, 8.55, 14.25, 9.05],   # pots
+               [12.75, 1.05, 13.25, 1.55], [11.75, 3.7, 12.15, 4.1],  # big-leaf plants
+               [10.2, -2.43, 13.6, -2.33]],                           # gate leaf parked open
+}

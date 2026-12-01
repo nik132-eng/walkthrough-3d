@@ -32,9 +32,10 @@ SOFFIT0 = FZ + 5 * R_ST + 2.1                              # stair soffit over t
 SOFFIT_SLOPE = R_ST / ((FLIGHT[2] - FLIGHT[0]) / 11)       # follows the stair pitch
 ROOF_T = 0.15
 ROAD_Y, ROAD_Z = BS["ramp"]["rect"][1], BS["road_z"]        # road edge (plot's north line) and its level
-ROAD_W = 6.3                                               # asphalt width; the drawing only shows the near lane
-PX0, PX1, PY1 = -4.5, 17.0, 14.15                          # plot outer faces (west, east, south); north is the road
-WALL_S, WALL_N = 0.15, 0.23                                # side wall and road retaining wall thickness
+ROAD_W = PLAN["site"]["road_w"]                            # asphalt width; the drawing only shows the near lane
+SITE = PLAN["site"]
+PX0, PX1, PY1 = SITE["plot"][0], SITE["plot"][2], SITE["plot"][3]   # plot outer faces (west, east, south); north is the road
+WALL_S, WALL_N = SITE["wall_side"], SITE["wall_road"]      # side wall and road retaining wall thickness
 LAND_Y = ROAD_Y + WALL_N                                   # first land behind the road wall
 # (kind, x, y, height, seed): b broadleaf, r rust-coloured broadleaf, c cypress, p coconut palm. Outside the plot walls.
 TREES = [("b", -8.0, 1.5, 7.5, 1), ("c", -7.0, 6.5, 10.0, 2), ("c", -8.5, 10.5, 11.0, 3),
