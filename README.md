@@ -18,12 +18,12 @@ three.js viewer displays it with baked lighting.
 - **Sun direction by measurement.** `blender/lighting.py` ray-tests candidate sun positions through every opening and picks the one that lights the most rooms.
 - **Light bake pipeline.** Cycles bake of direct and indirect light into lightmaps, denoised with OpenImageDenoise (`blender/bake.py`, `blender/denoise.py`).
 - **Viewer.** First-person camera at 1.6 m, drag to look, tap the floor to walk, pinch to zoom, WASD on desktop, wall and furniture collision with sliding, stair as a ramp, room label, minimap with a "you are here" dot, jump to room, day/evening toggle, three finish styles, share link and a two-tap measure tool (`viewer/`).
-- **Asset packing.** Draco-compressed glTF and KTX2 textures (`tools/pack_assets.mjs`). Current payload is 10.24 MB against a 30 MB budget.
+- **Asset packing.** Draco-compressed glTF and KTX2 textures (`tools/pack_assets.mjs`). Current payload is 14.5 MB against a 30 MB budget (five lightmap groups, day and evening).
 - **Automated checks.** Headless phone-width test of collision, doors, stairs and routes (`tools/test_viewer.mjs`).
 - **Critic rounds 1-6.** Fresh reviewers, one per room, until all ten rooms said yes, then a whole-home pass (yes). Every claim was checked against `data/plan.json` before acting; verdicts and fixes are in `docs/critic-log.md`.
 - **Final light bakes.** Day and evening lightmaps baked on the frozen geometry; the day/evening toggle switches between them.
 - **Contact sheet.** `renders/contact-sheet.png`, one final render per room.
-- **Deployed** on Vercel at https://walkthrough-3d.vercel.app. The 390 px test (`node tools/test_viewer.mjs https://walkthrough-3d.vercel.app/`) passes all 10 checks against the live site.
+- **Deployed** on Vercel at https://walkthrough-3d.vercel.app. The 390 px test (`node tools/test_viewer.mjs https://walkthrough-3d.vercel.app/`) passes all 23 checks against the live site, including the outside, basement and orbit-view checks.
 - **Docs.** `docs/assumptions.md`, `docs/human-check.md`, `docs/critic-log.md`.
 
 ### Phase 2 (basement, exterior, site, trees)
@@ -36,7 +36,7 @@ three.js viewer displays it with baked lighting.
 - **Open for the owner:** the exterior (chunk 4) and site (chunk 5) critic rounds said "no" on tone, trim and style only; see `docs/critic-log.md` and `docs/human-check.md`.
 
 ### Remaining
-Nothing on the checklist (`docs/remaining-work.md`). Known limits an architect should decide on are listed in `docs/human-check.md`.
+Chunks 4 and 5 (exterior and site) are built but unticked: their critic rounds said no on style only. See `docs/remaining-work.md`, `docs/critic-log.md` and the known limits in `docs/human-check.md`.
 
 ## Run the viewer locally
 

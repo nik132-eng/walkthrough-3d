@@ -1,8 +1,8 @@
 {
- "url": "http://localhost:5199/",
+ "url": "https://walkthrough-3d.vercel.app/",
  "viewport": "390x844 @2x",
- "readyMs": 2324,
- "transferredMB": 16.24,
+ "readyMs": 4928,
+ "transferredMB": 15.02,
  "results": [
   {
    "name": "wall stops the walker",
@@ -143,7 +143,7 @@
    "name": "orbit view: drag rotates the camera",
    "pass": true,
    "detail": {
-    "moved": 10.38
+    "moved": 10.31
    }
   },
   {
@@ -194,7 +194,7 @@
    "name": "renders above 30 fps in this browser (desktop GPU, phone viewport at 2x)",
    "pass": true,
    "detail": {
-    "fps": 290,
+    "fps": 509,
     "calls": 62,
     "tris": 112401,
     "tex": 25,
