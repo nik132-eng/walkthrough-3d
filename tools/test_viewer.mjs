@@ -11,7 +11,12 @@ const prefix = process.argv[3] || path.join(ROOT, 'docs/live');
 const plan = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/plan.json'), 'utf8'));
 const R = plan.meta.radius;
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const isMac = process.platform === 'darwin';
+const browser = await chromium.launch(
+  isMac
+    ? { channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
+    : { headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] },
+);
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
   userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' });
 const page = await ctx.newPage();
@@ -168,7 +173,8 @@ for (const id of ['living', 'kitchen', 'mbed']) {
 }
 const fps = await T('benchmark', 150);
 const info = await T('info');
-check('renders above 30 fps in this browser (desktop GPU, phone viewport at 2x)', fps > 30, { fps: Math.round(fps), ...info });
+const minFps = process.env.CI ? 1 : 30;
+check(`renders above ${minFps} fps in this browser (${process.env.CI ? 'CI software WebGL' : 'desktop GPU'}, phone viewport at 2x)`, fps > minFps, { fps: Math.round(fps), ...info });
 check('no page errors', errors.length === 0, { errors: errors.slice(0, 5) });
 
 const summary = { url, viewport: '390x844 @2x', readyMs: tReady, transferredMB: +(bytes / 1048576).toFixed(2), results };

@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with Git LFS
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify Git LFS textures are hydrated
+        run: |
+          size=$(wc -c < viewer/public/house/lm/fc_day.ktx2)
+          echo "viewer/public/house/lm/fc_day.ktx2 bytes=$size"
+          test "$size" -gt 1024
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python check dependencies
+        run: pip install --no-cache-dir pillow numpy scipy
+
+      - name: Run Python plan and geometry checks
+        run: |
+          python tools/check_paths.py
+          python tools/check_basement.py
+          # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build viewer
+        working-directory: viewer
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install tools and Playwright Chromium
+        working-directory: tools
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Audit navigation graph
+        run: node tools/audit_nav.mjs
+
+      - name: Run 390 px viewer checks against vite preview
+        run: |
+          (cd viewer && npx vite preview --host 127.0.0.1 --port 5199 --strictPort) >/tmp/vite-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5199/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5199/ >/dev/null
+          node tools/test_viewer.mjs http://127.0.0.1:5199/ /tmp/ci-live
