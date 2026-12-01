@@ -16,8 +16,26 @@ const MODES = {
 
 // ---------------------------------------------------------------- renderer
 const canvas = $('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const DPR = Math.min(window.devicePixelRatio || 1, 2);
+// phones: no MSAA, lower pixel ratio, default GPU preference and one time of day in memory at once
+const MOBILE = matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 700;
+function fatal(msg) { const t = $('loadtext'); if (t) t.textContent = msg; const l = $('loader'); if (l) l.classList.remove('done'); }
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, powerPreference: MOBILE ? 'default' : 'high-performance' });
+} catch (e) {
+  console.error(e); fatal('This browser could not start 3D graphics (WebGL). Try Chrome or Safari, and close other tabs.'); throw e;
+}
+const DPR = Math.min(window.devicePixelRatio || 1, MOBILE ? 1.5 : 2);
+// a phone can lose the GL context under memory pressure; reload once instead of showing a frozen page
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  let again = false; try { again = sessionStorage.getItem('ctxlost') === '1'; sessionStorage.setItem('ctxlost', '1'); } catch (_) { /* ignore */ }
+  if (again) fatal('The phone ran out of graphics memory. Close other tabs and reload.'); else location.reload();
+});
+// anything that goes wrong while loading must show on screen instead of hanging on the loader
+function bootFailed(e) { if (!window.__tour || !window.__tour.ready) { console.error(e); $('loadtext').textContent = `Could not load the house: ${(e && (e.message || e.reason && e.reason.message)) || 'unknown error'}. Please reload.`; } }
+window.addEventListener('error', bootFailed);
+window.addEventListener('unhandledrejection', bootFailed);
 renderer.setPixelRatio(DPR);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.AgXToneMapping;
@@ -77,7 +95,8 @@ function loadTex(url) {
 }
 function albedo(name) {
   if (texCache.has(name)) return texCache.get(name);
-  const p = loadTex(`${BASE}tex/${name}.${assets.tex}`).then((t) => {
+  const p = loadTex(`${BASE}tex/${name}.${assets.tex}`).catch((e) => { console.warn('texture', name, e); return null; }).then((t) => {
+    if (!t) return null;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.SRGBColorSpace;
     t.flipY = false;
@@ -130,7 +149,7 @@ function makeMaterial(name, group) {
   }
   m.name = name;
   m.userData.base = name; m.userData.group = group; m.userData.def = d;
-  if (d.t && !d.e) albedo(d.t).then((t) => { if (!m.userData.mapOverride) { m.map = t; m.needsUpdate = true; dirty = true; } });
+  if (d.t && !d.e) albedo(d.t).then((t) => { if (t && !m.userData.mapOverride) { m.map = t; m.needsUpdate = true; dirty = true; } });
   return m;
 }
 
@@ -178,7 +197,7 @@ function applyStyle() {
     else if (sw === 'floor') {
       m.userData.mapOverride = true;
       albedo(v.floor).then((t) => {
-        if (plan.style.variants[S.style] !== v) return;
+        if (!t || plan.style.variants[S.style] !== v) return;
         const tt = t.clone();
         const scale = (matDefs.floor_main.s || 0.6) / (v.floor === 'wood_oak' ? 1.0 : 0.6);
         tt.repeat.set(scale, scale); tt.needsUpdate = true;
@@ -216,13 +235,14 @@ async function boot() {
   scene.add(house);
   buildUI();
   applyStyle();
-  await loadLightmaps(S.mode, 'lo');                 // low-quality preview first
+  try { await loadLightmaps(S.mode, 'lo'); } catch (e) { console.warn('preview lightmaps', e); }   // low-quality preview first
   applyMode();
   $('loader').classList.add('done');
   if (pendingOrbit) enterOrbit(pendingOrbit);
   window.__tour.ready = true;
   setTimeout(() => $('hint').classList.add('off'), 6000);
-  loadLightmaps(S.mode, 'hi').then(() => {           // then full quality, then the other time of day
+  loadLightmaps(S.mode, 'hi').then(() => {           // then full quality, then (desktop only) the other time of day
+    if (MOBILE) return null;
     const other = S.mode === 'day' ? 'evening' : 'day';
     return loadLightmaps(other, 'lo').then(() => loadLightmaps(other, 'hi'));
   }).catch((e) => console.warn('lightmap load', e));
@@ -253,6 +273,15 @@ function jump(room) {
   }, 170);
 }
 
+// phones keep one time of day in GPU memory: load the other on demand and free the one just left
+function freeMode(mode) { const g = lm[mode]; if (!g) return; for (const t of Object.values(g)) t.dispose(); delete lm[mode]; }
+async function ensureMode(mode) {
+  if (!MOBILE || lm[mode]) return;
+  try { await loadLightmaps(mode, 'lo'); } catch (e) { console.warn('lightmaps', e); return; }
+  freeMode(mode === 'day' ? 'evening' : 'day');
+  loadLightmaps(mode, 'hi').catch((e) => console.warn('lightmap hi', e));
+}
+
 function buildUI() {
   const chips = [...plan.rooms, { id: 'outside', name: 'Outside' }, ...plan.basement.rooms];
   for (const r of chips) {
@@ -262,7 +291,7 @@ function buildUI() {
     $('rooms').appendChild(b);
   }
   $('orbit').onclick = () => (S.orbit ? exitOrbit(true) : enterOrbit());
-  $('mode').onclick = () => { S.mode = S.mode === 'day' ? 'evening' : 'day'; applyMode(); toast(S.mode === 'day' ? 'Daylight' : 'Evening lights'); writeHash(); };
+  $('mode').onclick = () => { S.mode = S.mode === 'day' ? 'evening' : 'day'; applyMode(); ensureMode(S.mode); toast(S.mode === 'day' ? 'Daylight' : 'Evening lights'); writeHash(); };
   $('style').onclick = () => { S.style = (S.style + 1) % plan.style.variants.length; applyStyle(); toast(`Finishes: ${plan.style.variants[S.style].name}`); writeHash(); };
   $('measure').onclick = () => {
     measureOn = !measureOn;
