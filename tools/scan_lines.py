@@ -50,7 +50,7 @@ def _runs(mask, minlen):
 
 def faces(ink, minlen):
     """Horizontal faces [[y, x0, x1]] of an ink mask (apply to ink.T for vertical faces)."""
-    k = cv2.getStructuringElement(cv2.MORPH_RECT, (minlen, 1))
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (minlen | 1, 1))   # odd: an even kernel shifts the opening by 1 px
     bars = cv2.morphologyEx(ink, cv2.MORPH_OPEN, k)            # runs of at least minlen along x
     up = np.zeros_like(bars)
     up[1:] = bars[:-1]
