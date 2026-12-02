@@ -1,0 +1,15 @@
+node_modules/
+.next/
+src/generated/
+.env
+.env.*
+!.env.example
+public/viewer/
+public/basis/
+public/draco/
+.storage/
+test-results/
+playwright-report/
+next-env.d.ts
+*.tsbuildinfo
+.storage-test/
