@@ -205,8 +205,9 @@ export class LayoutRules {
     return tuck(a, b) || tuck(b, a);
   }
 
-  /** Can piece `id` stand at pose p, with the other pieces at `poses` (Map id -> pose)? { ok, reason } */
-  check(id, p, poses) {
+  /** Can piece `id` stand at pose p, with the other pieces at `poses` (Map id -> pose)? { ok, reason }
+   *  opts.path = false skips the 0.68 m path rule (the cheap checks, used for live feedback while dragging) */
+  check(id, p, poses, opts = {}) {
     const f = this.byId.get(id);
     if (!f || !isMovable(f)) return { ok: false, reason: 'This piece is fixed' };
     const r = footprint(f, p), name = f.type.replace(/_/g, ' ');
@@ -231,7 +232,7 @@ export class LayoutRules {
         return { ok: false, reason: `The ${name} would hit the ${g.type.replace(/_/g, ' ')}` };
       }
     }
-    if (solid(f)) {
+    if (solid(f) && opts.path !== false) {
       const next = new Map(poses); next.set(id, p);
       const res = pathCheck(this.plan, next, PATH_WIDTH, this.base);
       const cut = Object.keys(res).filter((k) => !res[k]);

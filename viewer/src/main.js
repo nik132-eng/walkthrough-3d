@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Nav } from './nav.js';
 import { planTour } from './tour.js';
+import { Rearrange } from './rearrange.js';
 
 const $ = (id) => document.getElementById(id);
 // the web app sets data-asset-base on the viewer wrapper (per house, per version); the standalone viewer keeps /house/
@@ -76,6 +77,7 @@ const lm = {};                   // lm[mode][group] = texture
 let path = null, pathStuck = 0, autoYaw = false, controls = null, pendingOrbit = null, saved = null;
 let autoTour = null, tourPlan = null;   // the tour that is running, and its planned path (planned once, when first started)
 let measureOn = false;
+let RA = null, raDrag = false;      // Rearrange mode (src/rearrange.js), created once the house has loaded; raDrag: a piece is being dragged
 const mpts = [];
 const keys = new Set();
 let dirty = true;
@@ -185,6 +187,7 @@ function applyMode() {
     if (m.isMeshStandardMaterial) m.envMapIntensity = M.env;
   }
   $('mode').textContent = M.icon;
+  if (RA) RA.sync();
   dirty = true;
 }
 
@@ -209,6 +212,7 @@ function applyStyle() {
     }
   }
   set('rug_accent', v.accent);
+  if (RA) RA.sync();
   dirty = true;
 }
 
@@ -244,6 +248,12 @@ async function boot() {
   if (pendingOrbit) enterOrbit(pendingOrbit);
   window.__tour.ready = true;
   setTimeout(() => $('hint').classList.add('off'), 6000);
+  // the client's own furniture layout loads after the house is on screen
+  RA = new Rearrange({
+    scene, camera, canvas, house, plan, base: BASE, assets, lmInfo, mode: () => S.mode, dirty: () => { dirty = true; }, toast,
+    onLayout: layoutChanged, onDrag: (on) => { raDrag = on; if (on) { ptrs.clear(); canvas.classList.remove('drag'); } },
+  });
+  RA.load().then((n) => { if (n) toast(`Your furniture layout (${n} moved)`); }).catch((e) => console.warn('layout', e)).finally(() => { window.__tour.layoutReady = true; });
   loadLightmaps(S.mode, 'hi').then(() => {           // then full quality, then (desktop only) the other time of day
     if (MOBILE) return null;
     const other = S.mode === 'day' ? 'evening' : 'day';
@@ -296,6 +306,12 @@ function buildUI() {
   }
   $('orbit').onclick = () => (S.orbit ? exitOrbit(true) : enterOrbit());
   $('tour').onclick = (e) => { if (autoTour) stopTour(); else startTour(); e.currentTarget.blur(); };   // blur: a later key press must not press the button again
+  $('rearrange').onclick = (e) => { if (RA && RA.on) exitRearrange(); else enterRearrange(); e.currentTarget.blur(); };
+  $('rmove').onclick = () => raMode('translate');
+  $('rturn').onclick = () => raMode('rotate');
+  $('r15').onclick = () => { if (!RA || !RA.sel) toast('Tap a piece first'); else RA.turnBy(Math.PI / 12); };
+  $('rreset').onclick = () => { if (RA) RA.reset(); };
+  $('rdone').onclick = () => exitRearrange();
   $('mode').onclick = () => { S.mode = S.mode === 'day' ? 'evening' : 'day'; applyMode(); ensureMode(S.mode); toast(S.mode === 'day' ? 'Daylight' : 'Evening lights'); writeHash(); };
   $('style').onclick = () => { S.style = (S.style + 1) % plan.style.variants.length; applyStyle(); toast(`Finishes: ${plan.style.variants[S.style].name}`); writeHash(); };
   $('measure').onclick = () => {
@@ -462,7 +478,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (S.orbit) return;
   const p = ptrs.get(e.pointerId);
-  if (!p) return;
+  if (!p || raDrag) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   if (ptrs.size === 1) {
@@ -486,6 +502,7 @@ function up(e) {
   if (moved <= 6 && performance.now() - downAt < 450) {
     const hit = pick(e.clientX, e.clientY);
     if (!hit) return;
+    if (RA && RA.on && RA.tap(hit)) return;
     if (measureOn) measureTap(hit); else walkTo(hit);
   } else writeHashSoon();
 }
@@ -503,6 +520,7 @@ const ORBIT_HOME = { pos: [31, 3.4, -6.5], target: [6.5, 1.2, 5.6] };   // the e
 function enterOrbit(pose) {
   if (S.orbit) return;
   stopTour();
+  exitRearrange();
   saved = { x: S.x, y: S.y, level: S.level, onStair: S.onStair, h: S.h, yaw: S.yaw, pitch: S.pitch, fov: S.fov };
   S.orbit = true; path = null; marker.visible = false;
   if (measureOn) $('measure').onclick();
@@ -535,6 +553,7 @@ function exitOrbit(restore) {
 // Any tap, key press or mouse wheel ends it where it stands and gives the controls back.
 function startTour() {
   if (!house || autoTour) return;
+  exitRearrange();
   if (!tourPlan) { try { tourPlan = planTour(plan, nav); } catch (e) { console.warn('tour', e); } }
   if (!tourPlan) { toast('The tour is not available for this house'); return; }
   const run = (autoTour = { t: 0, ready: false, room: null });
@@ -577,6 +596,32 @@ function tourStep(raw) {
 }
 // a tap spent on stopping the tour does not also walk to the spot; taps on buttons still do their job (the tour button itself toggles)
 document.addEventListener('pointerdown', (e) => { if (autoTour && !(e.target.closest && e.target.closest('#tour'))) { stopTour(); if (e.target === canvas) e.stopPropagation(); } }, true);
+
+// ---------------------------------------------------------------- rearrange furniture (src/rearrange.js)
+function enterRearrange() {
+  if (!RA || RA.on) return;
+  stopTour();
+  if (S.orbit) exitOrbit(false);
+  if (measureOn) $('measure').onclick();
+  path = null; marker.visible = false;
+  RA.enter(); raMode('translate');
+  document.body.classList.add('rearrange'); $('rearrange').classList.add('on');
+  toast('Tap a piece of furniture to move it');
+}
+function exitRearrange() {
+  if (!RA || !RA.on) return;
+  RA.exit(); raDrag = false;
+  document.body.classList.remove('rearrange'); $('rearrange').classList.remove('on');
+  dirty = true;
+}
+function raMode(m) { if (!RA) return; RA.setMode(m); $('rmove').classList.toggle('on', m === 'translate'); $('rturn').classList.toggle('on', m === 'rotate'); }
+// a moved piece changes where the walker can go: rebuild collision and paths from the plan with the layout applied
+function layoutChanged(p) {
+  nav = new Nav(p);
+  tourPlan = null;
+  if (!nav.free(S.x, S.y, S.level)) { const f = nav.nearestFree(S.x, S.y, 2, S.level); if (f) { S.x = f[0]; S.y = f[1]; } }
+  path = null; marker.visible = false; dirty = true;
+}
 
 // ---------------------------------------------------------------- frame loop
 function step(dt, raw) {
@@ -663,6 +708,17 @@ window.__tour = {
   },
   info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; },
   force() { dirty = true; },
+  // rearrange mode (M5)
+  rearrange(on) { if (on) enterRearrange(); else exitRearrange(); return !!(RA && RA.on); },
+  raSelect(id) { return RA && RA.on ? !!RA.select(id) : false; },
+  raHandle(name) { return RA ? RA.handle(name) : null; },
+  raDrop(id, x, z, rotationY = 0) { if (!RA || !RA.on) return null; RA.select(id); RA.before = RA.poseOf(RA.sel); return RA.drop({ x, z, rotationY }); },
+  raPose(id) { const pc = RA && RA.pieces.get(id); return pc && pc.obj.visible ? { ...RA.poseOf(pc), moved: pc.moved, red: pc.meshes.some((m) => m.material.color && m.material.color.getHex() === 0xd2452f) } : null; },
+  raState() { return RA ? { on: RA.on, sel: RA.sel ? RA.sel.id : null, items: RA.items(), status: RA.status, store: RA.store.kind, prepMs: RA.prepMs || 0, pieces: [...RA.pieces.values()].filter((p) => p.obj.visible).map((p) => ({ id: p.id, meshes: p.meshes.length, placeholder: !!p.meshes[0].userData.placeholder })) } : null; },
+  raMaterials(id) { const pc = RA && RA.pieces.get(id); return pc ? pc.meshes.map((m, k) => ({ orig: pc.orig[k].name, type: pc.orig[k].type, c: pc.orig[k].color.getHexString(), map: !!pc.orig[k].map, now: m.material.name, nc: m.material.color.getHexString() })) : null; },
+  raReset() { return RA ? RA.reset() : null; },
+  aim(yaw, pitch) { S.yaw = yaw; S.pitch = pitch; dirty = true; },
+  project(x, y, z) { camera.position.set(S.x, plan.meta.eye + S.h, S.y); camera.rotation.set(S.pitch, S.yaw, 0); camera.updateMatrixWorld(); const v = new THREE.Vector3(x, y, z).project(camera); const r = canvas.getBoundingClientRect(); return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, z: v.z }; },
   pickAt(cx, cy) { const h = pick(cx, cy); return h ? { name: h.object.name, group: h.object.userData.group, mat: h.object.material.name, point: h.point.toArray(), uv1: h.uv1 ? h.uv1.toArray() : null } : null; },
   grid(x0, y0, x1, y1, level = 'g') { const rows = []; for (let y = y0; y < y1; y += 0.1) { let r = ''; for (let x = x0; x < x1; x += 0.1) r += nav.free(x, y, level) ? '.' : '#'; rows.push(r); } return rows.join('\n'); },
   exposure(v) { renderer.toneMappingExposure = v; dirty = true; },

@@ -71,3 +71,12 @@ body.orbit #map, body.orbit #hint { display: none; }
 body.touring #tourbar { display: flex; }
 body.touring #rooms { visibility: hidden; }
 body.touring #hint { display: none; }
+
+/* rearrange furniture: the tool bar takes the place of the room chips */
+#rbar { position: fixed; left: 0; right: 0; bottom: calc(10px + var(--sab)); display: none; gap: 8px; justify-content: center; padding: 0 12px; }
+#rbar button { flex: none; height: 44px; min-width: 44px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper);
+  color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+#rbar button.on { background: var(--ink); color: #f1eadf; }
+#rbar #rdone { background: var(--accent); color: #fff; border-color: transparent; }
+body.rearrange #rbar { display: flex; }
+body.rearrange #rooms, body.rearrange #hint { visibility: hidden; }
