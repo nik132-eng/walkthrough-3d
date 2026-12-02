@@ -117,8 +117,16 @@ jobs:
         run: npm run typecheck
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: Access tests (login, per-house access, versions, rate limit, layout API)
+      # M3: tests/retrace.spec.ts builds plan.json from the editor's export with tools/build_plan.py and checks it
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python for the re-trace check
+        run: pip install --no-cache-dir pillow numpy scipy opencv-python-headless
+      - name: Access, layout and trace tests (login, per-house access, versions, rate limit, layout API, trace editor + API, re-trace within 5 cm)
         run: npm test
+        env:
+          PYTHON: python
       - name: Install viewer test tools
         working-directory: tools
         run: |
