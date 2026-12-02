@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { LayoutRules, pathCheck, isMovable, footprint } from '../viewer/src/layout_rules.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PY = path.join(ROOT, '.venv/bin/python');
+const PY = process.env.PYTHON || (fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3');
 const files = process.argv.slice(2).length ? process.argv.slice(2) : ['data/plan.json', 'viewer/public/house/plan.json'];
 let bad = 0;
 const ok = (cond, msg) => { if (!cond) bad++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); };
