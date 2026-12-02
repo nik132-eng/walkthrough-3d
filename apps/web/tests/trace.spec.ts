@@ -55,7 +55,26 @@ test("trace a tiny plan at 390 px with taps: scale, walls, door, room, export", 
   await page.getByLabel(/Snap lines/).setInputFiles(path.join(FIX, "tiny-plan.lines.json"));
   await expect(page.getByTestId("status")).toContainText("Snap lines stored: 5 horizontal, 8 vertical");
 
-  const tap = async (x: number, y: number) => { const p = await at(page, x, y); await page.touchscreen.tap(p.x, p.y); };
+  // A tap is sent only once the canvas has stopped moving (a scroll or layout shift after fill() or a status change
+  // would put it off the canvas on a slow CI runner), and it is confirmed by the "last point" line changing; a lost
+  // tap is sent again, because a lost first corner turns the second corner into the first.
+  const lastLine = page.getByTestId("last");
+  const tap = async (x: number, y: number) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const before = await lastLine.textContent();
+      let p = await at(page, x, y);
+      for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(50);
+        const q = await at(page, x, y);
+        const still = Math.abs(q.x - p.x) < 0.01 && Math.abs(q.y - p.y) < 0.01;
+        p = q;
+        if (still) break;
+      }
+      await page.touchscreen.tap(p.x, p.y);
+      try { await expect(lastLine).not.toHaveText(before ?? "", { timeout: 1500 }); return; } catch { /* lost: try again */ }
+    }
+    throw new Error(`tap at ${x},${y} was not registered by the editor`);
+  };
   // scale: the drawn dimension line is 320 px for 3.20 m; taps land a pixel or two off and snap onto the wall faces
   await expect(page.getByRole("button", { name: "Scale", exact: true })).toHaveAttribute("aria-pressed", "true");
   await tap(41.5, 45); await tap(358.6, 45);
