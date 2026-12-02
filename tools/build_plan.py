@@ -137,14 +137,11 @@ def build():
     site["plot"] = [S.SITE["plot"][0], plan["basement"]["ramp"]["rect"][1], S.SITE["plot"][2], S.SITE["plot"][3]]
     site["road_z"], site["ground_z"] = plan["basement"]["ramp"]["z_north"], plan["meta"]["ground_z"]
     plan["site"] = site
-    try:
-        import design_src as D
-        plan["style"] = D.STYLE
-        plan["furniture"] = D.furniture(mx, my, S.PX_PER_M)
-        plan["lights"] = D.lights(mx, my)
-        plan["views"] = D.views(mx, my)
-    except ImportError:
-        plan["furniture"] = []
+    import design_src as D              # furniture is placed from the geometry built above (tools/furnish.py)
+    plan["style"] = D.STYLE
+    plan["furniture"] = D.furniture(plan)
+    plan["lights"] = D.lights(mx, my)
+    plan["views"] = D.views(mx, my)
     plan["collision"] = collision(plan)
     if "furniture_b" in dir(D):
         plan["basement"]["furniture"] = D.furniture_b(bmx, bmy, S.B_FLOOR_Z)
