@@ -1,0 +1,23 @@
+{
+  "house": {"name": "Home 1", "slug": "house-1"},
+  "levels": [
+    {"id": "ground", "plan": "plan/floor-plan.png", "note": "plinth 0.6 m above ground"},
+    {"id": "basement", "plan": "plan/basement-plan.png", "note": "road is 2.1 m below the plot; ramp to the road"}
+  ],
+  "terrace": {"use": "open", "note": "owner correction 2026-12-01: no room or stair on the terrace"},
+  "rooms": [
+    {"id": "living", "name": "Living Room"}, {"id": "pooja", "name": "Pooja"}, {"id": "lobby", "name": "Lobby"},
+    {"id": "bedroom", "name": "Bedroom"}, {"id": "ctoilet", "name": "Common Toilet"}, {"id": "toilet", "name": "Toilet"},
+    {"id": "mbed", "name": "Master Bedroom"}, {"id": "kitchen", "name": "Kitchen / Dining"},
+    {"id": "verandah", "name": "Verandah"}, {"id": "wash", "name": "Wash Area"}
+  ],
+  "fixedItems": [
+    {"type": "fridge", "room": "kitchen", "note": "doors face the kitchen"},
+    {"type": "rainwater tank", "room": "basement", "note": "under a flush cover; not a bedroom"},
+    {"type": "car", "room": "basement", "note": "parked in the car bay"}
+  ],
+  "stylePreset": "warm",
+  "exteriorPhoto": "plan/exterior-reference.webp",
+  "signedOff": "",
+  "signedOffBy": ""
+}

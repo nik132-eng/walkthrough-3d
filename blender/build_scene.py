@@ -7,7 +7,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import bpy  # noqa: E402
 
-from lib import OUT, Builder, make_objects  # noqa: E402
+from lib import OUT, Builder, make_objects, require_signoff  # noqa: E402
 from materials import MATS, TEX_SCALE, build_materials  # noqa: E402
 import furniture  # noqa: E402
 import shell  # noqa: E402
@@ -53,6 +53,7 @@ def shade_flora(ob):
 
 
 def main():
+    require_signoff()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = build_materials()
     B = Builder()

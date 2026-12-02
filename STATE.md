@@ -1,17 +1,21 @@
 # Project State
 
-Current milestone: M0 (foundation files + CI committed on `m0-ci-deploy`; awaiting CI run, Vercel Git/LFS, phone check)
+Current milestone: M2 (intake, rule checks, cheaper critic) on branch `m2-intake-rules`, PR open. M0 merged (PR #2).
 
 ## Done
-- Phase 1 & Phase 2 baseline live at https://walkthrough-3d.vercel.app (10 rooms + basement + exterior + site + orbit view).
-- M0 files added: `AGENTS.md` (54 lines), `CLAUDE.md`, `GEMINI.md`, `.github/workflows/ci.yml`, `STATE.md`, Linux/CI WebGL support in `tools/test_viewer.mjs`.
-- Local M0 checks passed: `check_paths.py` (0.68 m clear), `check_basement.py` (ALL PASS), `audit_nav.mjs` (PASS), `viewer` build, `test_viewer.mjs` (23/23 checks at 390 px, 15.02 MB, 0 errors).
+- Phase 1 and 2 baseline live at https://walkthrough-3d.vercel.app (10 rooms, basement, exterior, site, orbit view), deployed by hand with the Vercel CLI.
+- M0 merged: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `STATE.md`, CI (`.github/workflows/ci.yml`), CI WebGL support in `tools/test_viewer.mjs`.
+- M2 (this PR):
+  - `tools/check_rules.py`: path width 0.68 m, door swing, windows not blocked, furniture inside its room, 0.6 m in front of beds and sofas, no seat under a stair, a light in every room, payload under 30 MB and no LFS pointers. Waivers in `data/rule_waivers.json` (2 baseline items at door D2, not owner-reviewed). Self-test: `tools/test_check_rules.py`.
+  - `data/intake.json` + `schemas/intake.schema.json` + `tools/intake.py`: owner facts; `blender/build_scene.py`, `bake.py` and `render_rooms.py` stop until `signedOff` is a date.
+  - `tools/critic_pack.py`: one render and one plan crop per room at most 768 px, plus `docs/critic-checklist.md`; `--evening` adds the evening render. Skill `finish-walkthrough` updated (smaller critic model, 2 taste rounds max).
 
 ## Next
-- Push `m0-ci-deploy` -> open PR -> verify GitHub Actions CI passes.
-- Connect Vercel to GitHub with Git LFS enabled -> verify preview `.ktx2` size & Nord CE2 Lite test.
-- Proceed through M2 (intake + `check_rules.py` + `critic_pack.py`), M1 (multi-house Next.js + Prisma + Blob), M3, M4, M5, M6.
+- Owner: read `data/intake.json`, correct it, set `signedOff` to the date. Until then Blender steps stay blocked.
+- M1 (multi-house app with accounts) needs the Neon database and Vercel Blob store from the owner.
+- M3 trace editor, M4 furniture templates, M5 movable furniture, M6 auto Tour.
 
-## Owner actions needed (M0)
-1. Connect Vercel project to `nik132-eng/walkthrough-3d` and enable Git LFS in Vercel project settings.
-2. Confirm PR preview URL on OnePlus Nord CE2 Lite (load, walk, basement, outside view, day/evening switch).
+## Open
+- Vercel is not building previews from Git (no preview appeared on PR #2). Owner skipped it on 2026-12-02. Needed for the Git-deploy and phone-check parts of M0.
+- Nord CE2 Lite check of the live site: not done.
+- Rule thresholds (0.6 m front clearance, window blocked when more than 25% of the glass is hidden, plants and low pieces exempt) are the lead's choices, not owner decisions.

@@ -9,7 +9,7 @@ import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 import lighting  # noqa: E402
-from lib import OUT, PLAN, ROOT  # noqa: E402
+from lib import OUT, PLAN, ROOT, require_signoff  # noqa: E402
 
 S = PLAN["meta"]["px_per_m"]
 OX, OY = PLAN["meta"]["px_origin"]
@@ -76,6 +76,7 @@ def m(px, py):
 
 
 def main():
+    require_signoff()
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", default="day")
     ap.add_argument("--samples", type=int, default=64)

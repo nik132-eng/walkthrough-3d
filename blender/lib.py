@@ -18,6 +18,15 @@ OUT = ROOT / "blender" / "out"
 PLAN = json.loads((ROOT / "data" / "plan.json").read_text())
 
 
+def require_signoff():
+    """Stop before any Blender step until the owner has signed off data/intake.json (docs/intake-template.md)."""
+    import re
+    f = ROOT / "data" / "intake.json"
+    ok = f.is_file() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", json.loads(f.read_text()).get("signedOff", ""))
+    if not ok:
+        raise SystemExit("Blocked: data/intake.json is missing or not signed off. The owner approves the intake and plan overlay, then signedOff is set to the date (YYYY-MM-DD).")
+
+
 class Builder:
     def __init__(self):
         self.groups = {}

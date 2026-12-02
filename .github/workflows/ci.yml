@@ -31,6 +31,10 @@ jobs:
         run: |
           python tools/check_paths.py
           python tools/check_basement.py
+          python tools/check_rules.py
+          python tools/test_check_rules.py
+          python tools/intake.py
+          python tools/test_intake.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 
       - name: Set up Node 20

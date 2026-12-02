@@ -8,6 +8,7 @@ Read `STATE.md` first in every new session before reading logs or code.
 ## File map
 - `STATE.md` — current milestone status, what is done, what is next, open questions (< 60 lines)
 - `plan/` — input floor plans and exterior reference
+- `data/intake.json` — owner facts and sign-off (`schemas/intake.schema.json`, `docs/critic-checklist.md`); Blender scripts refuse to run while `signedOff` is empty
 - `data/plan.json` — generated geometry, rooms, furniture, lights, views, collision
 - `tools/` — `build_plan.py`, `plan_src.py`, `design_src.py`, `check_paths.py`, `check_basement.py`, `check_coplanar.py`, `audit_nav.mjs`, `pack_assets.mjs`, `test_viewer.mjs`, `critic_pack.py`
 - `blender/` — `textures.py`, `build_scene.py`, `furniture.py`, `shell.py`, `materials.py`, `lighting.py`, `render_rooms.py`, `bake.py`, `denoise.py`
@@ -20,6 +21,8 @@ Read `STATE.md` first in every new session before reading logs or code.
 # 1. Plan -> data/plan.json + docs/overlay.png, then path & basement checks
 .venv/bin/python tools/build_plan.py && .venv/bin/python tools/check_paths.py
 .venv/bin/python tools/check_basement.py
+.venv/bin/python tools/check_rules.py      # all design rules, one summary; waivers in data/rule_waivers.json
+.venv/bin/python tools/intake.py          # intake valid and matches plan.json (add --require-signed before Blender steps)
 node tools/audit_nav.mjs
 
 # 2. Blender build & lighting (skip unless geometry/materials/lights changed)
