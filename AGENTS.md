@@ -10,7 +10,7 @@ Read `STATE.md` first in every new session before reading logs or code.
 - `plan/` — input floor plans and exterior reference
 - `data/intake.json` — owner facts and sign-off (`schemas/intake.schema.json`, `docs/critic-checklist.md`); Blender scripts refuse to run while `signedOff` is empty
 - `data/plan.json` — generated geometry, rooms, furniture, lights, views, collision
-- `tools/` — `build_plan.py`, `plan_src.py`, `design_src.py`, `furnish.py`, `check_paths.py`, `check_basement.py`, `check_coplanar.py`, `audit_nav.mjs`, `pack_assets.mjs`, `test_viewer.mjs`, `critic_pack.py`
+- `tools/` — `build_plan.py`, `plan_src.py`, `design_src.py`, `furnish.py`, `check_paths.py`, `check_basement.py`, `check_coplanar.py`, `audit_nav.mjs`, `pack_assets.mjs`, `test_viewer.mjs`, `test_rearrange.mjs`, `test_layout_rules.mjs`, `list_glb_nodes.mjs`, `critic_pack.py`
 - `blender/` — `textures.py`, `build_scene.py`, `furniture.py`, `shell.py`, `materials.py`, `lighting.py`, `render_rooms.py`, `bake.py`, `denoise.py`
 - `apps/web/` — multi-house app (Next.js + Prisma + PostgreSQL, own login, per-house access). Own `package.json`; see STATE.md. `cd apps/web && npm ci && npm run build && npm test` (needs Postgres; see `playwright.config.ts`)
 - `viewer/` — Vite + three.js 0.170 phone-first viewer (`viewer/public/house/` holds packed GLB + Git LFS `.ktx2` files)
@@ -45,6 +45,7 @@ node tools/pack_assets.mjs
 # 5. Build viewer & phone-width test (390 px)
 (cd viewer && npm ci && npm run build)
 node tools/test_viewer.mjs http://localhost:5199/
+node tools/test_rearrange.mjs http://localhost:5199/   # M5 rearrange checks; node tools/test_layout_rules.mjs for the rules alone
 ```
 
 ## Rules
