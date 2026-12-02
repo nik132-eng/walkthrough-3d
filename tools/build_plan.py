@@ -358,6 +358,9 @@ def main(argv):
     out = pathlib.Path(a.out) if a.out else ROOT / "data/plan.json"
     out.parent.mkdir(exist_ok=True, parents=True)
     out.write_text(json.dumps(plan, indent=1))
+    if not a.src and not a.out:              # keep the JSON copy of plan_src.py in step (CI: plan_src_to_json.py --check)
+        import plan_src_to_json
+        (ROOT / "data/plan_src.json").write_text(plan_src_to_json.text())
     if GEOMETRY_ONLY:
         print(f"wrote {out} (geometry only: {len(plan['walls'])} walls, {len(plan['doors'])} doors, {len(plan['windows'])} windows, {len(plan['rooms'])} rooms)")
         return
