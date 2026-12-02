@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plan_src.schema.json",
+  "title": "plan_src.json: a floor-plan trace in image pixels (alternative to tools/plan_src.py)",
+  "description": "Coordinates are pixels of the plan image (x right, y down); rect = [x0, y0, x1, y1] with x0 <= x1, y0 <= y1 (inclusive pixel edges, as in plan_src.py). Heights (z0, z1, sill, head, ceiling) are metres. px_per_m and origin (the outer NW corner of the house) turn pixels into plan.json metres. Written by tools/plan_src_to_json.py and by the editor at /admin/trace/<houseId>; read by tools/build_plan.py --src. The editor writes only the trace keys (walls, headers, windows, doors, rooms); build_plan.py --base fills the rest from a full document.",
+  "type": "object",
+  "required": ["format", "px_per_m", "origin", "walls", "windows", "doors", "rooms"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "maxLength": 200 },
+    "format": { "const": "plan_src/1" },
+    "image": { "type": "string", "maxLength": 200 },
+    "px_per_m": { "type": "number", "exclusiveMinimum": 1, "maximum": 10000 },
+    "origin": { "$ref": "#/$defs/point" },
+    "slab": { "type": "number", "minimum": 1.5, "maximum": 10 },
+    "slab_t": { "type": "number", "minimum": 0, "maximum": 1 },
+    "door_head": { "type": "number", "minimum": 1, "maximum": 5 },
+    "ground_z": { "type": "number", "minimum": -5, "maximum": 0 },
+    "riser": { "type": "number", "minimum": 0.05, "maximum": 0.3 },
+    "walls": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/wall" } },
+    "headers": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/header" } },
+    "windows": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/window" } },
+    "doors": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/door" } },
+    "rooms": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/room" } },
+    "floor_slabs": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/rect" } },
+    "roof_slabs": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/rect" } },
+    "columns": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/rect" } },
+    "stair": { "type": ["object", "null"] },
+    "verandah": { "type": ["object", "null"] },
+    "ext_stair": { "type": ["object", "null"] },
+    "basement": { "type": ["object", "null"] },
+    "site": { "type": ["object", "null"] },
+    "merged_from": { "type": "object" },
+    "editor": { "type": "object", "description": "Editor-only state (scale points); build_plan.py ignores it." }
+  },
+  "$defs": {
+    "num": { "type": "number", "minimum": -100000, "maximum": 100000 },
+    "z": { "type": "number", "minimum": -20, "maximum": 30 },
+    "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$" },
+    "point": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/num" } },
+    "rect": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "#/$defs/num" } },
+    "wall": {
+      "type": "object", "required": ["id", "rect"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "rect": { "$ref": "#/$defs/rect" }, "z0": { "$ref": "#/$defs/z" }, "z1": { "$ref": "#/$defs/z" } }
+    },
+    "header": {
+      "type": "object", "required": ["id", "rect", "z0", "z1"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "rect": { "$ref": "#/$defs/rect" }, "z0": { "$ref": "#/$defs/z" }, "z1": { "$ref": "#/$defs/z" } }
+    },
+    "window": {
+      "type": "object", "required": ["id", "tag", "rect", "sill", "head"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "tag": { "type": "string", "maxLength": 16 }, "rect": { "$ref": "#/$defs/rect" },
+                      "sill": { "$ref": "#/$defs/z" }, "head": { "$ref": "#/$defs/z" } }
+    },
+    "door": {
+      "type": "object", "required": ["id", "tag", "rect", "head", "state", "hinge", "leaf_end"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "tag": { "type": "string", "maxLength": 16 }, "rect": { "$ref": "#/$defs/rect" },
+                      "head": { "$ref": "#/$defs/z" }, "state": { "enum": ["open", "closed"] },
+                      "hinge": { "$ref": "#/$defs/point" }, "leaf_end": { "$ref": "#/$defs/point" } }
+    },
+    "room": {
+      "type": "object", "required": ["id", "name", "rects", "ceiling", "floor", "label"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "name": { "type": "string", "maxLength": 80 }, "written_size": { "type": "string", "maxLength": 40 },
+                      "rects": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "#/$defs/rect" } },
+                      "ceiling": { "$ref": "#/$defs/z" }, "floor": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+                      "label": { "$ref": "#/$defs/point" } }
+    }
+  }
+}
