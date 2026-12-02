@@ -2,7 +2,8 @@
 usage: check_rules.py [plan.json]   (default data/plan.json; waivers in data/rule_waivers.json)
 
 Rules: path width, door swing clear, windows not blocked, furniture inside its room,
-front clearance of beds and sofas, no seat under a stair, a light in every room, payload size."""
+front clearance of beds and sofas, no seat under a stair, a light in every room, payload size,
+trace overlay (data/plan_src.json within 3 px of the plan's ink on at least 95% of the wall outline)."""
 import json
 import math
 import pathlib
@@ -144,6 +145,23 @@ def run(plan, root=ROOT):
     size = payload_bytes(root)
     if size > PAYLOAD_MAX:
         out.append(f"payload: {size / 1e6:.1f} MB over the {PAYLOAD_MAX / 1e6:.0f} MB budget")
+    out += trace_rules(root)
+    return out
+
+
+def trace_rules(root=ROOT):
+    """M3: data/plan_src.json matches tools/plan_src.py, and the trace sits on the plan's ink (check_overlay.py)."""
+    src = root / "data/plan_src.json"
+    if not src.exists():
+        return ["trace: data/plan_src.json missing (run tools/plan_src_to_json.py)"]
+    import check_overlay
+    import plan_src_to_json
+    out = []
+    if src.read_text() != plan_src_to_json.text():
+        out.append("trace: data/plan_src.json is stale (run tools/plan_src_to_json.py)")
+    score = check_overlay.measure(json.loads(src.read_text()))[0] * 100
+    if score < check_overlay.MIN:
+        out.append(f"overlay: {score:.1f}% of the traced wall outline within 3 px of plan ink, under {check_overlay.MIN:.0f}%")
     return out
 
 

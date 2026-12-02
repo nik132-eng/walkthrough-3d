@@ -25,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Python check dependencies
-        run: pip install --no-cache-dir pillow numpy scipy
+        run: pip install --no-cache-dir pillow numpy scipy opencv-python-headless
 
       - name: Run Python plan and geometry checks
         run: |
@@ -37,6 +37,10 @@ jobs:
           python tools/test_furnish.py
           python tools/intake.py
           python tools/test_intake.py
+          # M3: trace as JSON, overlay gate, snap lines, JSON route == plan_src.py route
+          python tools/plan_src_to_json.py --check
+          python tools/check_overlay.py
+          python tools/test_plan_src_json.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 
       - name: Set up Node 20

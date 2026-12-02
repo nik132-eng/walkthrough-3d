@@ -100,4 +100,24 @@ broken = [
 for name, d in broken:
     assert P.validate(d), name
 ok(f"schema refuses {len(broken)} broken documents")
+
+# 7. overlay check: the current trace scores 95.9% (build_plan.py's number); walls moved 8 px off the ink fail
+import check_overlay  # noqa: E402
+sc = check_overlay.measure(doc)[0] * 100
+assert abs(sc - 95.93) < 0.01, sc
+off = copy.deepcopy(doc)
+for w in off["walls"]:
+    w["rect"] = [w["rect"][0] + 8, w["rect"][1] + 8, w["rect"][2] + 8, w["rect"][3] + 8]
+sc_off = check_overlay.measure(off)[0] * 100
+assert sc_off < 95, sc_off
+ok(f"check_overlay: current trace {sc:.2f}%, walls 8 px off {sc_off:.1f}% (fails the 95% gate)")
+
+# 8. snap lines: plan/floor-plan.lines.json is what scan_lines.py gives today, and its lines sit under the trace
+import scan_lines  # noqa: E402
+lines = scan_lines.scan(ROOT / "plan/floor-plan.png")
+stored = json.loads((ROOT / "plan/floor-plan.lines.json").read_text())
+assert stored["h"] == lines["h"] and stored["v"] == lines["v"], "plan/floor-plan.lines.json is stale: run tools/scan_lines.py"
+share, _ = scan_lines.score(doc, lines)
+assert share >= 0.7, share
+ok(f"scan_lines: {len(lines['h'])} + {len(lines['v'])} lines, {share * 100:.1f}% of traced wall faces on a line (the rest are joins)")
 print("test_plan_src_json: ALL PASS")
