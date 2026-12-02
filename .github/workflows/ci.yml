@@ -70,3 +70,63 @@ jobs:
           done
           curl -fsS http://127.0.0.1:5199/ >/dev/null
           node tools/test_viewer.mjs http://127.0.0.1:5199/ /tmp/ci-live
+
+  web:
+    name: web (multi-house app)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: wt_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_test
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_e2e
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build (viewer + Next.js)
+        run: npm run build
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_test
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Access tests (login, per-house access, versions, rate limit)
+        run: npm test
+      - name: Install viewer test tools
+        working-directory: tools
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Real house behind login (23 viewer checks at 390 px)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_e2e
+          STORAGE_DRIVER: local
+          STORAGE_DIR: /tmp/wt-e2e-storage
+          ADMIN_USERNAME: owner
+          ADMIN_PASSWORD: correct-horse-battery
+          HOUSE_SLUG: house-1
+          HOUSE_NAME: Home 1
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "create database wt_e2e"
+          npx prisma migrate deploy
+          npx tsx scripts/seed.ts
+          npx next start --port 3100 >/tmp/web.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3100/login >/dev/null && break; sleep 1; done
+          npx tsx scripts/upload-house.ts http://127.0.0.1:3100 house-1 1 ../../viewer/public/house
+          cd ../.. && WT_USER=owner WT_PASS=correct-horse-battery node tools/test_viewer.mjs http://127.0.0.1:3100/h/house-1 /tmp/ci-web

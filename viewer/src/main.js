@@ -7,7 +7,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Nav } from './nav.js';
 
 const $ = (id) => document.getElementById(id);
-const BASE = '/house/';
+// the web app sets data-asset-base on the viewer wrapper (per house, per version); the standalone viewer keeps /house/
+const BASE = document.querySelector('[data-asset-base]')?.dataset.assetBase || '/house/';
 const GROUPS = ['fc', 'walls', 'bsmt', 'furn', 'site', 'flora', 'land', 'emit', 'glass'];   // flora and land carry no lightmap
 const MODES = {
   day: { sky: 0xcfe2f3, top: 0x5f9be8, horizon: 0xdfeaf7, ground: 0x7d8a6a, exposure: 1.6, emit: 1.0, env: 0.55, flora: 1.0, land: 0.95, icon: '☀' },

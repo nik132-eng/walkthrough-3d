@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  VIEWER
+}
+
+enum HouseStatus {
+  DRAFT
+  BUILDING
+  READY
+  ARCHIVED
+}
+
+model User {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  passwordHash String
+  role         Role          @default(VIEWER)
+  access       HouseAccess[]
+  sessions     Session[]
+  createdAt    DateTime      @default(now())
+}
+
+model House {
+  id            String      @id @default(cuid())
+  slug          String      @unique
+  name          String
+  activeVersion Int         @default(0)
+  versions      HouseVersion[]
+  status        HouseStatus @default(DRAFT)
+  access        HouseAccess[]
+  createdAt     DateTime    @default(now())
+}
+
+/// A version is writable until committed; after that its files never change (so browsers may cache them forever).
+model HouseVersion {
+  houseId     String
+  n           Int
+  committedAt DateTime?
+  house       House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@id([houseId, n])
+}
+
+model HouseAccess {
+  userId    String
+  houseId   String
+  expiresAt DateTime?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  house     House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@id([userId, houseId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model LoginAttempt {
+  id        String   @id @default(cuid())
+  key       String
+  at        DateTime @default(now())
+
+  @@index([key, at])
+}
+
+model AuditLog {
+  id      String   @id @default(cuid())
+  userId  String?
+  houseId String?
+  action  String
+  at      DateTime @default(now())
+
+  @@index([houseId, at])
+}

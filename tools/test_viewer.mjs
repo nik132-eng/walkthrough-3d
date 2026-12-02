@@ -1,5 +1,5 @@
 // Headless check of the viewer at phone width: load time, screenshots, collision, stairs, routes.
-// usage: node tools/test_viewer.mjs URL [outPrefix]
+// usage: node tools/test_viewer.mjs URL [outPrefix]   (behind a login: WT_USER=... WT_PASS=... node tools/test_viewer.mjs http://host/h/house-1)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,15 @@ const browser = await chromium.launch(
 );
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
   userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' });
+// optional login for the multi-house app: WT_USER and WT_PASS sign in once and reuse the session cookie
+if (process.env.WT_USER) {
+  const o = new URL(url).origin;
+  const r = await fetch(`${o}/api/login`, { method: 'POST', redirect: 'manual', headers: { Origin: o },
+    body: new URLSearchParams({ username: process.env.WT_USER, password: process.env.WT_PASS || '', next: '/' }) });
+  const c = r.headers.getSetCookie().map((x) => x.split(';')[0]).find((x) => x.startsWith('wt_session='));
+  if (!c) throw new Error(`login failed (${r.status})`);
+  await ctx.addCookies([{ name: 'wt_session', value: c.slice('wt_session='.length), url: o }]);
+}
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));

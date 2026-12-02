@@ -12,6 +12,7 @@ Read `STATE.md` first in every new session before reading logs or code.
 - `data/plan.json` — generated geometry, rooms, furniture, lights, views, collision
 - `tools/` — `build_plan.py`, `plan_src.py`, `design_src.py`, `check_paths.py`, `check_basement.py`, `check_coplanar.py`, `audit_nav.mjs`, `pack_assets.mjs`, `test_viewer.mjs`, `critic_pack.py`
 - `blender/` — `textures.py`, `build_scene.py`, `furniture.py`, `shell.py`, `materials.py`, `lighting.py`, `render_rooms.py`, `bake.py`, `denoise.py`
+- `apps/web/` — multi-house app (Next.js + Prisma + PostgreSQL, own login, per-house access). Own `package.json`; see STATE.md. `cd apps/web && npm ci && npm run build && npm test` (needs Postgres; see `playwright.config.ts`)
 - `viewer/` — Vite + three.js 0.170 phone-first viewer (`viewer/public/house/` holds packed GLB + Git LFS `.ktx2` files)
 - `renders/` — critic packs and `renders/contact-sheet.png`
 - `docs/` — `overlay.png`, `assumptions.md`, `human-check.md`, `critic-log.md`, `remaining-work.md`
