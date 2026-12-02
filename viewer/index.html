@@ -27,11 +27,13 @@
     <button id="style" title="Change finishes" aria-label="Change finishes">◐</button>
     <button id="measure" title="Measure between two points" aria-label="Measure">↔</button>
     <button id="orbit" title="Outside view: orbit the house" aria-label="Outside view">⌂</button>
+    <button id="tour" title="Auto tour of every room" aria-label="Start the auto tour">&#9654;&#xFE0E;</button>
     <button id="share" title="Share this view" aria-label="Share this view">⤴</button>
   </div>
 
   <canvas id="map" width="320" height="320" aria-label="Floor plan. Tap a room to jump there."></canvas>
   <div id="rooms" role="navigation" aria-label="Jump to a room"></div>
+  <div id="tourbar" aria-live="polite"><b id="tourname"></b><i id="tourprog"></i></div>
 
   <div id="hint">Drag to look · Tap the floor to walk · Pinch to zoom</div>
   <div id="mlabel"></div>

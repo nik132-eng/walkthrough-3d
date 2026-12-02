@@ -62,3 +62,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 
 /* outside (orbit) view: the minimap and walking hint do not apply */
 body.orbit #map, body.orbit #hint { display: none; }
+
+/* auto tour: the room name takes the place of the room chips, with a thin progress line along its bottom edge */
+#tourbar { position: fixed; left: 50%; bottom: calc(10px + var(--sab)); transform: translateX(-50%); display: none; align-items: center; justify-content: center;
+  min-width: 190px; max-width: calc(100vw - 24px); height: 44px; padding: 0 22px; overflow: hidden; white-space: nowrap; font-size: 18px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 999px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); pointer-events: none; }
+#tourbar i { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--accent); }
+body.touring #tourbar { display: flex; }
+body.touring #rooms, body.touring #hint { display: none; }
