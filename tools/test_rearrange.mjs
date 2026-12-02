@@ -112,8 +112,12 @@ const door = plan.doors.find((d) => d.id === 'd_bed');
 const before = await T('raPose', chair.id);
 const r1 = await T('raDrop', chair.id, (door.rect[0] + door.rect[2]) / 2, (door.rect[1] + door.rect[3]) / 2, 0);
 const red = await T('raPose', chair.id);
-await page.waitForTimeout(700);
-const back = await T('raPose', chair.id);
+// the snap-back is animated per frame; on a slow software-WebGL runner 700 ms is not always enough, so poll
+let back = await T('raPose', chair.id);
+for (let i = 0; i < 40 && (Math.abs(back.x - before.x) > 1e-6 || Math.abs(back.z - before.z) > 1e-6 || back.red); i++) {
+  await page.waitForTimeout(250);
+  back = await T('raPose', chair.id);
+}
 check('a drop into the bedroom doorway is refused: red, then back where it was', !r1.ok && /door/.test(r1.reason) && red.red && Math.abs(back.x - before.x) < 1e-6 && Math.abs(back.z - before.z) < 1e-6 && !back.red, { reason: r1.reason, red: red.red, back: [back.x, back.z] });
 const toast = await page.locator('#toast').textContent();
 const big = plan.furniture.find((f) => f.id === 'liv_sofa') || plan.furniture.find((f) => f.type === 'sofa');

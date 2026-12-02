@@ -70,6 +70,14 @@ test("trace a tiny plan at 390 px with taps: scale, walls, door, room, export", 
         p = q;
         if (still) break;
       }
+      // a point below the fold is not tappable: scroll it into the middle of the viewport first (CI fonts and
+      // wrapping make the page taller than on a laptop)
+      const vh = page.viewportSize()!.height;
+      if (p.y < 8 || p.y > vh - 8) {
+        await page.evaluate((dy) => window.scrollBy(0, dy), p.y - vh / 2);
+        await page.waitForTimeout(100);
+        p = await at(page, x, y);
+      }
       await page.touchscreen.tap(p.x, p.y);
       try { await expect(lastLine).not.toHaveText(before ?? "", { timeout: 1500 }); return; } catch { /* lost: try again */ }
     }
