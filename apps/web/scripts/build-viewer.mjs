@@ -19,4 +19,13 @@ const m = html.match(/<body>([\s\S]*?)<script type="module"/);
 if (!m) throw new Error("viewer/index.html: body markup not found");
 mkdirSync(path.join(web, "src/generated"), { recursive: true });
 writeFileSync(path.join(web, "src/generated/viewer-body.ts"), `export default ${JSON.stringify(m[1].trim())};\n`);
+// the layout API checks saved layouts with the viewer's own rules (one source: viewer/src/layout_rules.js, no imports)
+writeFileSync(path.join(web, "src/generated/layout-rules.js"), readFileSync(path.join(viewer, "src/layout_rules.js"), "utf8"));
+writeFileSync(path.join(web, "src/generated/layout-rules.d.ts"), [
+  "export type Pose = { x: number; z: number; rotationY: number };",
+  "export type Plan = { furniture: Array<{ id: string; type: string; movable?: boolean; z0?: number }>; site: { plot: number[] } } & Record<string, unknown>;",
+  "export function cleanLayout(plan: Plan, items: unknown): Map<string, Pose>;",
+  "export function isMovable(f: { type: string; movable?: boolean; z0?: number }): boolean;",
+  "",
+].join("\n"));
 console.log("viewer built for the web app");
