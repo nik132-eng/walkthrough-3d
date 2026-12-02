@@ -741,9 +741,37 @@ GEN = dict(curtain_rod=curtain_rod, fan=fan, ac=ac, hood=hood, kerb=kerb, drain=
            wash_platform=wash_platform, drying_rack=drying_rack, wall_light=wall_light)
 
 
+# M5: keep equal to viewer/src/layout_rules.js (MOVABLE_TYPES, CARRIED_TYPES, carriedBy) and tools/furnish.py (MOVABLE)
+MOVABLE = {"bed", "sofa", "armchair", "chair", "coffee_table", "side_table", "dining_table", "bedside", "pouf", "bench",
+           "plant", "floor_lamp", "dresser", "tv_unit", "console", "clothes_rack"}
+CARRIED = {"table_lamp", "floor_lamp"}
+
+
+def is_movable(f):
+    return f["movable"] if isinstance(f.get("movable"), bool) else (f["type"] in MOVABLE and f.get("z0", 0) == 0)
+
+
+def movable_owner(items):
+    """item id -> the movable piece it is exported with: itself, or the piece a lamp stands on. Fixed items are absent."""
+    out = {f["id"]: f["id"] for f in items if is_movable(f)}
+    for p in items:
+        if not is_movable(p):
+            continue
+        x0, y0, x1, y1 = p["x"] - p["w"] / 2, p["y"] - p["d"] / 2, p["x"] + p["w"] / 2, p["y"] + p["d"] / 2
+        top = p.get("z0", 0) + p["h"]
+        for f in items:
+            if f is not p and not is_movable(f) and f["type"] in CARRIED and f.get("z0", 0) > 0 \
+                    and abs(f.get("z0", 0) - top) < 0.12 and x0 < f["x"] < x1 and y0 < f["y"] < y1:
+                out[f["id"]] = p["id"]
+    return out
+
+
 def build_furniture(B):
+    owner = movable_owner(PLAN["furniture"])          # ground floor only: the basement pieces stay fixed
     for f in PLAN["furniture"] + PLAN["basement"].get("furniture", []):
+        B.item = owner.get(f["id"], "")
         GEN[f["type"]](Piece(B, f))
+    B.item = ""
 
 
 def build_fixtures(B):

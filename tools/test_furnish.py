@@ -123,6 +123,8 @@ for k in range(4):
 js = (ROOT / "viewer/src/layout_rules.js").read_text()
 jl = set(re.findall(r"'([a-z_]+)'", re.search(r"MOVABLE_TYPES = \[([^\]]*)\]", js).group(1)))
 assert jl == F.MOVABLE, (jl ^ F.MOVABLE)
+bl = (ROOT / "blender/furniture.py").read_text()        # the Blender export's copy (bpy is not needed to read it)
+assert set(re.findall(r'"([a-z_]+)"', re.search(r"MOVABLE = \{([^}]*)\}", bl).group(1))) == F.MOVABLE
 plan = json.loads((ROOT / "data/plan.json").read_text())
 assert all(isinstance(f.get("movable"), bool) for f in plan["furniture"])
 assert all(f["movable"] == F.movable(f["type"], f["z0"]) for f in plan["furniture"])
