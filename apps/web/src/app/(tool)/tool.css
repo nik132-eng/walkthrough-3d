@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --ink: #1c1a18; --paper: #f1eadf; --accent: #b9603a; --line: #8886; }
+body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: var(--paper); color: var(--ink); }
+@media (prefers-color-scheme: dark) { body { background: #1c1a18; color: #f1eadf; } }
+.tool { padding: 8px 16px 48px; max-width: 1600px; margin: 0 auto; }
+.tool a { color: var(--accent); }
+.tool h1 { font-size: 1.15rem; margin: 4px 0 8px; }
+.tool h2 { font-size: 1rem; margin: 16px 0 6px; }
+.tool .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin: 6px 0; }
+.tool label { display: grid; gap: 2px; font-size: .8rem; }
+.tool input, .tool select, .tool button { font: inherit; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; min-height: 40px; box-sizing: border-box; }
+.tool input[type=number] { width: 6.5em; }
+.tool input[type=file] { max-width: 100%; }
+.tool button { cursor: pointer; }
+.tool button.primary { background: var(--accent); color: #fff; border: 0; }
+.tool button[aria-pressed=true] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tool .tools button { min-width: 44px; }
+.tool .muted { opacity: .75; font-size: .82rem; }
+.tool .err { color: #c0392b; }
+.tool .stage { position: relative; height: min(68vh, 900px); min-height: 320px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.tool .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.tool .preview { height: min(60vh, 700px); min-height: 300px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #dfe7ee; }
+.tool .preview canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.tool .panel { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+.tool .cols { display: grid; gap: 8px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .tool .cols { grid-template-columns: 1fr 300px; } }
+.tool pre { white-space: pre-wrap; font-size: .75rem; max-height: 12em; overflow: auto; }
