@@ -19,7 +19,7 @@ import numpy as np  # noqa: E402
 
 import denoise  # noqa: E402
 import lighting  # noqa: E402
-from lib import OUT  # noqa: E402
+from lib import OUT, require_signoff  # noqa: E402
 
 GROUPS = {"fc": 2048, "walls": 2048, "bsmt": 2048, "furn": 2048, "site": 2048}
 EXPORT = ["fc", "walls", "bsmt", "furn", "site", "flora", "land", "emit", "glass"]   # flora and land are not baked
@@ -155,6 +155,7 @@ def encode():
 
 
 if __name__ == "__main__":
+    require_signoff()
     cmd = sys.argv[1]
     if cmd == "unwrap":
         unwrap()

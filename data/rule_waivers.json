@@ -1,0 +1,4 @@
+{
+  "door swing: liv_console at (5.31, 1.25) is in the swing of d_north": "Baseline at M2 (2026-12-02): console corner overlaps the open leaf of D2 by about 10 cm. Not reviewed by the owner; revisit in the next design pass.",
+  "door swing: liv_plant2 at (6.46, 0.50) is in the swing of d_north": "Baseline at M2 (2026-12-02): plant sits where D2 sweeps when closing; the door is modelled open. Not reviewed by the owner; revisit in the next design pass."
+}
