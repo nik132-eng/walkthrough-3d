@@ -39,6 +39,7 @@ model House {
   status        HouseStatus @default(DRAFT)
   access        HouseAccess[]
   layouts       Layout[]
+  traces        Trace[]
   createdAt     DateTime    @default(now())
 }
 
@@ -103,4 +104,20 @@ model Layout {
 
   @@unique([userId, houseId, version])
   @@index([houseId])
+}
+
+/// M3: the click-to-trace editor's work for one version of a house (/admin/trace/<houseId>). data is a plan_src.json
+/// (schemas/plan_src.schema.json) as the editor holds it; lines is tools/scan_lines.py output for the plan image; the
+/// image itself lives in storage under traces/<houseId>/v<version>/plan.<ext>. Frozen once that house version is committed.
+model Trace {
+  houseId     String
+  version     Int
+  data        Json
+  lines       Json?
+  imageKey    String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  house       House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@id([houseId, version])
 }

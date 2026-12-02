@@ -28,4 +28,6 @@ writeFileSync(path.join(web, "src/generated/layout-rules.d.ts"), [
   "export function isMovable(f: { type: string; movable?: boolean; z0?: number }): boolean;",
   "",
 ].join("\n"));
+// the trace API and editor validate plan_src.json with the same schema as tools/plan_src_json.py (one source: schemas/)
+writeFileSync(path.join(web, "src/generated/plan-src.schema.json"), readFileSync(path.resolve(web, "../../schemas/plan_src.schema.json"), "utf8"));
 console.log("viewer built for the web app");
