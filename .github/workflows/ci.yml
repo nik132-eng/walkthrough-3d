@@ -116,7 +116,7 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Real house behind login (23 viewer checks at 390 px)
+      - name: Real house behind login (viewer checks at 390 px, tour included)
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_e2e
           STORAGE_DRIVER: local
