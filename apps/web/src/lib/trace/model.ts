@@ -5,7 +5,7 @@
  * with inclusive pixel edges (a wall drawn on rows 208..229 is [.., 208, .., 229]), heights in metres. The editor keeps
  * its own extras under `editor` (scale points); build_plan.py ignores them. exportDoc() adds what the pipeline expects
  * and the editor does not ask for: origin at the outer NW corner, a header over every door, walls split under doors. */
-import schema from "@/generated/plan-src.schema.json";
+import schema from "@/generated/plan-src.schema.json" with { type: "json" };
 
 export type Rect = [number, number, number, number];
 export type Pt = [number, number];
@@ -145,54 +145,37 @@ export const allIds = (d: PlanSrc) => new Set([...d.walls, ...(d.headers ?? []),
 export type SnapCtx = { doc: PlanSrc; lines: Lines | null; r: number; useLines: boolean; useGrid: boolean };
 export type Snapped = { p: Pt; how: string };
 
-/** Rect corners of everything traced so far (walls, beams, doors, windows, rooms). */
-export function vertices(d: PlanSrc): Pt[] {
-  const out: Pt[] = [];
-  const add = (r: Rect) => out.push([r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]);
-  for (const w of d.walls) add(w.rect);
-  for (const w of d.headers ?? []) add(w.rect);
-  for (const w of d.windows) add(w.rect);
-  for (const w of d.doors) add(w.rect);
-  for (const r of d.rooms) r.rects.forEach(add);
-  return out;
-}
-
-/** Snap a point (image px): to a traced corner; else each axis to a detected line or a traced edge; else to the 5 cm grid. */
+/** Snap a point (image px), each axis on its own: to the nearest edge of something already traced or detected plan line
+ *  within c.r (so a tap near a corner lands on both of its lines), else to the 5 cm grid from the first wall corner. */
 export function snap(p: Pt, c: SnapCtx): Snapped {
-  let best: Pt | null = null, bd = c.r;
-  for (const v of vertices(c.doc)) {
-    const d = Math.hypot(v[0] - p[0], v[1] - p[1]);
-    if (d <= bd) { bd = d; best = v; }
+  const V: [number, number, number, number][] = [], H: [number, number, number, number][] = [];   // [pos, from, to, rank]
+  const add = (r: Rect) => { V.push([r[0], r[1], r[3], 0], [r[2], r[1], r[3], 0]); H.push([r[1], r[0], r[2], 0], [r[3], r[0], r[2], 0]); };
+  for (const w of [...c.doc.walls, ...(c.doc.headers ?? []), ...c.doc.windows, ...c.doc.doors]) add(w.rect);
+  for (const r of c.doc.rooms) r.rects.forEach(add);
+  if (c.useLines && c.lines) {
+    for (const [pos, a, b] of c.lines.v) V.push([pos, a, b, 1]);
+    for (const [pos, a, b] of c.lines.h) H.push([pos, a, b, 1]);
   }
-  if (best) return { p: [best[0], best[1]], how: "corner" };
-  const edgesV: [number, number, number][] = [], edgesH: [number, number, number][] = [];
-  for (const w of [...c.doc.walls, ...(c.doc.headers ?? [])]) {
-    const r = w.rect;
-    edgesV.push([r[0], r[1], r[3]], [r[2], r[1], r[3]]);
-    edgesH.push([r[1], r[0], r[2]], [r[3], r[0], r[2]]);
-  }
-  const axis = (pos: number, along: number, ls: [number, number, number][]) => {
-    let hit: number | null = null, d0 = c.r;
+  const axis = (pos: number, along: number, ls: [number, number, number, number][]) => {
+    let hit: [number, number] | null = null, d0 = c.r + 1e-9;
     for (const l of ls) {
       const d = Math.abs(l[0] - pos);
-      if (d <= d0 && along >= l[1] - c.r && along <= l[2] + c.r) { d0 = d; hit = l[0]; }
+      if (along < l[1] - c.r || along > l[2] + c.r) continue;
+      if (d < d0 - 1e-9 || (hit && Math.abs(d - d0) < 1e-9 && l[3] < hit[1])) { d0 = d; hit = [l[0], l[3]]; }
     }
     return hit;
   };
-  let x: number | null = axis(p[0], p[1], edgesV), y: number | null = axis(p[1], p[0], edgesH);
-  let how = [x !== null ? "edge x" : "", y !== null ? "edge y" : ""];
-  if (c.useLines && c.lines) {
-    if (x === null) { x = axis(p[0], p[1], c.lines.v); if (x !== null) how[0] = "line x"; }
-    if (y === null) { y = axis(p[1], p[0], c.lines.h); if (y !== null) how[1] = "line y"; }
-  }
+  const hx = axis(p[0], p[1], V), hy = axis(p[1], p[0], H);
+  let x = hx ? hx[0] : null, y = hy ? hy[0] : null;
+  const how = [hx ? (hx[1] ? "line x" : "edge x") : "", hy ? (hy[1] ? "line y" : "edge y") : ""];
   const sc = c.doc.editor?.scale, g = c.doc.editor?.grid;
   if (c.useGrid && sc && g) {
     const step = 0.05 * c.doc.px_per_m;                    // 5 cm in px, from the grid origin (first wall corner)
-    if (x === null) { x = g[0] + Math.round((p[0] - g[0]) / step) * step; how[0] = "5 cm"; }
-    if (y === null) { y = g[1] + Math.round((p[1] - g[1]) / step) * step; how[1] = "5 cm"; }
+    if (x === null) { x = g[0] + Math.round((p[0] - g[0]) / step) * step; how[0] = "5 cm x"; }
+    if (y === null) { y = g[1] + Math.round((p[1] - g[1]) / step) * step; how[1] = "5 cm y"; }
   }
-  how = how.filter(Boolean);
-  return { p: [r2(x ?? p[0]), r2(y ?? p[1])], how: how.length ? [...new Set(how)].join(", ") : "free" };
+  const h = how.filter(Boolean);
+  return { p: [r2(x ?? p[0]), r2(y ?? p[1])], how: h.length ? h.join(", ") : "free" };
 }
 
 /** The wall a door or window click lands on, when it is inside the wall and not at one of its ends. */

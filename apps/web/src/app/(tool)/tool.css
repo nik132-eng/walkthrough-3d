@@ -1,7 +1,7 @@
 :root { color-scheme: light dark; --ink: #1c1a18; --paper: #f1eadf; --accent: #b9603a; --line: #8886; }
 body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: var(--paper); color: var(--ink); }
 @media (prefers-color-scheme: dark) { body { background: #1c1a18; color: #f1eadf; } }
-.tool { padding: 8px 16px 48px; max-width: 1600px; margin: 0 auto; }
+.tool { padding: 8px 16px 48px; margin: 0 auto; }
 .tool a { color: var(--accent); }
 .tool h1 { font-size: 1.15rem; margin: 4px 0 8px; }
 .tool h2 { font-size: 1rem; margin: 16px 0 6px; }
@@ -16,7 +16,7 @@ body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: var(--paper)
 .tool .tools button { min-width: 44px; }
 .tool .muted { opacity: .75; font-size: .82rem; }
 .tool .err { color: #c0392b; }
-.tool .stage { position: relative; height: min(68vh, 900px); min-height: 320px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.tool .stage { position: relative; height: 68vh; min-height: 320px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
 .tool .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .tool .preview { height: min(60vh, 700px); min-height: 300px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #dfe7ee; }
 .tool .preview canvas { display: block; width: 100%; height: 100%; touch-action: none; }

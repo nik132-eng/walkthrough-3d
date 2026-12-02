@@ -24,7 +24,7 @@ const TOOLS: [Tool, string, string][] = [
 ];
 type Sel = { kind: Kind; id: string } | null;
 type View = { zoom: number; tx: number; ty: number };
-const SNAP_PX = 10;   // screen pixels
+const SNAP_PX = 8;    // screen pixels: zoom in for walls thinner than this
 
 export default function TraceEditor(props: { houseId: string; houseName: string; slug: string; version: number; traced: number[]; frozen: boolean }) {
   const { houseId, version, frozen } = props;
@@ -168,7 +168,11 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
   }, [draw]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------------------------------------------------------------- input */
-  const snapCtx = () => ({ doc: st.current.doc, lines: st.current.lines, r: SNAP_PX / view.current.zoom, useLines, useGrid });
+  // never snap further than 5 cm once the scale is known: a snap must not cost more than the 5 cm the plan is checked to
+  const snapCtx = () => {
+    const d = st.current.doc, r = SNAP_PX / view.current.zoom;
+    return { doc: d, lines: st.current.lines, r: d.editor?.scale ? Math.min(r, 0.05 * d.px_per_m) : r, useLines, useGrid };
+  };
   const local = (e: React.PointerEvent) => { const b = canvas.current!.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
 
   function onDown(e: React.PointerEvent) {
@@ -215,6 +219,17 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
     const t = st.current.tool, d = st.current.doc;
     if (t === "select") { setSel(hit(d, raw)); return; }
     const s = snap(raw, snapCtx());
+    const first = st.current.pending[0];
+    if (first && t !== "scale") {
+      // a second corner that snapped onto the first one's line (a thin wall drawn with one face line) keeps the tap's
+      // own position on that axis, on the 5 cm grid: two taps a few pixels apart mean a thickness, not zero
+      for (const ax of [0, 1] as const) {
+        if (Math.abs(s.p[ax] - first[ax]) < 0.5 && Math.abs(raw[ax] - first[ax]) > 2) {
+          s.p[ax] = snap(raw, { ...snapCtx(), useLines: false, r: 0 }).p[ax];
+          s.how += ` (kept the tap's ${"xy"[ax]})`;
+        }
+      }
+    }
     hover.current = s.p;
     setLast(`(${r2(s.p[0])}, ${r2(s.p[1])}) px · ${s.how}`);
     const pend = st.current.pending;

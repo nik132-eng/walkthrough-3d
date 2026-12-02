@@ -60,7 +60,8 @@ export default function Preview3D({ doc }: { doc: PlanSrc }) {
       scene.add(group);
       const cx = (minX + maxX) / 2, cz = (minY + maxY) / 2, size = Math.max(maxX - minX, maxY - minY, 4);
       const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
-      camera.position.set(cx + size * 0.35, size * 1.05, cz + size * 0.95);
+      const dist = size * 1.5 + 4;                   // dollhouse: from the south-east, 50 degrees down
+      camera.position.set(cx + dist * 0.38, dist * 0.77, cz + dist * 0.66);
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.target.set(cx, 0.8, cz);
       controls.maxPolarAngle = Math.PI * 0.49;      // stay above the ground
