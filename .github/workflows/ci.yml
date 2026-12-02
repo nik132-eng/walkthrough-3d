@@ -98,12 +98,13 @@ jobs:
           node-version: '20'
       - name: Install
         run: npm ci
-      - name: Typecheck
-        run: npm run typecheck
       - name: Build (viewer + Next.js)
         run: npm run build
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_test
+      # typecheck needs src/generated/*, which the build creates, so it runs after it
+      - name: Typecheck
+        run: npm run typecheck
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Access tests (login, per-house access, versions, rate limit)
