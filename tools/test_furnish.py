@@ -118,4 +118,12 @@ for k in range(4):
     hx, hy = F.centre(door["rect"])
     assert (bed["x"] - hx) ** 2 + (bed["y"] - hy) ** 2 > 4.0, "the bed is far from the door"
     mini = turn(mini)
+
+# M5: the viewer's fallback list of movable types equals furnish.MOVABLE, and every item carries the flag
+js = (ROOT / "viewer/src/layout_rules.js").read_text()
+jl = set(re.findall(r"'([a-z_]+)'", re.search(r"MOVABLE_TYPES = \[([^\]]*)\]", js).group(1)))
+assert jl == F.MOVABLE, (jl ^ F.MOVABLE)
+plan = json.loads((ROOT / "data/plan.json").read_text())
+assert all(isinstance(f.get("movable"), bool) for f in plan["furniture"])
+assert all(f["movable"] == F.movable(f["type"], f["z0"]) for f in plan["furniture"])
 print("test_furnish: ALL PASS")
