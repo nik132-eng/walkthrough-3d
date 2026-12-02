@@ -28,6 +28,16 @@ AISLE = 0.6          # m clear beside a bed, both sides
 FOOT = 0.9           # m of room wanted beyond the foot of a bed
 LANDING = 0.99       # m kept clear in front of an outside door
 OPP = dict(n="s", s="n", e="w", w="e")      # opposite side; also the way a piece with its back to a wall looks
+# M5: loose pieces standing on the floor that a client may move in the viewer's Rearrange mode. Everything else (kitchen
+# counters, wardrobes, sanitary ware, the mandir, wall-mounted and ceiling pieces, rugs, curtains) stays fixed.
+# viewer/src/rearrange.js holds the same list as a fallback for bundles packed before the flag existed (keep them equal;
+# tools/test_furnish.py checks it).
+MOVABLE = {"bed", "sofa", "armchair", "chair", "coffee_table", "side_table", "dining_table", "bedside", "pouf", "bench",
+           "plant", "floor_lamp", "dresser", "tv_unit", "console", "clothes_rack"}
+
+
+def movable(typ, z0):
+    return typ in MOVABLE and z0 == 0
 Span = namedtuple("Span", "lo hi kind ref")  # kind: wall | window | door | open
 
 BEDS = {   # W across, D head to foot, rug (along the bed, across it); the bedroom's wide headboard spans both bedsides
@@ -320,7 +330,7 @@ class Room:
         if solid_ is None:
             solid_ = z0 < 1.7 and z0 + h > 0.3         # same default as design_src.F: reaches below 1.7 m and above 0.3 m
         x0, y0, x1, y1 = rect
-        it = Item(id=iid, room=self.id, type=typ, h=h, face=face, z0=z0, solid=solid_)
+        it = Item(id=iid, room=self.id, type=typ, h=h, face=face, z0=z0, solid=solid_, movable=movable(typ, z0))
         it.update(extra)
         it.update(x=round((x0 + x1) / 2, 3), y=round((y0 + y1) / 2, 3), w=round(x1 - x0, 3), d=round(y1 - y0, 3))
         patch = self.ov.pop(iid, None)
@@ -332,6 +342,8 @@ class Room:
                 patch.update(x=round((x0 + x1) / 2, 3), y=round((y0 + y1) / 2, 3), w=round(x1 - x0, 3), d=round(y1 - y0, 3))
             skip = patch.pop("skip", False)
             it.update(patch)
+            if "movable" not in patch:
+                it["movable"] = movable(it["type"], it["z0"])
         self.by_id[iid] = it
         if not skip:
             self.items.append(it)
