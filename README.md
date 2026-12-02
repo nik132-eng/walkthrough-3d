@@ -25,6 +25,7 @@ three.js viewer displays it with baked lighting.
 - **Contact sheet.** `renders/contact-sheet.png`, one final render per room.
 - **Deployed** on Vercel at https://walkthrough-3d.vercel.app. The 390 px test (`node tools/test_viewer.mjs https://walkthrough-3d.vercel.app/`) passes all 23 checks against the live site, including the outside, basement and orbit-view checks.
 - **Docs.** `docs/assumptions.md`, `docs/human-check.md`, `docs/critic-log.md`.
+- **Click-to-trace editor (M3).** `apps/web` page `/admin/trace/<houseId>` (admins only): plan image as background, scale from two taps and a typed length (`9.83`, `983 cm` or `32'3"`), wall corners snapped to traced edges, to OpenCV-detected plan lines (`tools/scan_lines.py`, uploaded as JSON) and to a 5 cm grid, doors and windows on walls, beams, named rooms, a three.js dollhouse preview for the owner's sign-off, export to `plan_src.json` (`schemas/plan_src.schema.json`). `tools/build_plan.py --src` reads it instead of `tools/plan_src.py`; `tools/diff_plan.py` compares plans (5 cm), `tools/check_overlay.py` scores a trace on the drawing (95.9% today, gate 95% in `check_rules.py`).
 
 ### Phase 2 (basement, exterior, site, trees)
 - **Fridge** moved so its doors face the kitchen, built in with a side panel and loft.
@@ -60,7 +61,7 @@ Needs Python 3.11 with `uv`, and Node.
 
 ```bash
 # one-time setup
-python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy
+python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy opencv-python-headless
 uv venv --python 3.11 .venv-bpy && uv pip install --python .venv-bpy/bin/python bpy numpy
 (cd tools && npm install)
 (cd viewer && npm install)
@@ -96,16 +97,29 @@ Blender runs as the `bpy` Python module (5.0), so no Blender app install is need
 | Folder | Contents |
 |---|---|
 | `plan/` | input floor plan and exterior reference |
-| `data/` | `plan.json`: walls, openings, rooms, stairs, furniture boxes, lights, jump points |
+| `data/` | `plan.json`: walls, openings, rooms, stairs, furniture boxes, lights, jump points; `plan_src.json`: the trace as JSON |
 | `tools/` | plan tracing, path check, asset packing, viewer test, critic packaging |
 | `blender/` | Blender Python: shell, furniture, materials, textures, lighting, bake, renders |
 | `viewer/` | three.js app (this is what gets deployed) |
 | `renders/` | critic inputs per round; contact sheet when finished |
 | `docs/` | overlay, assumptions, critic log, human-check |
 
+## Trace a plan in the editor (M3)
+
+```bash
+.venv/bin/python tools/scan_lines.py plan/floor-plan.png lines.json     # snap lines, upload with the image
+# /admin -> house -> "Trace plan": upload image + lines, Scale, Wall, Door, Window, Beam, Room, Save, Export
+.venv/bin/python tools/build_plan.py --src plan_src.json --base data/plan_src.json --out /tmp/plan.json --no-overlay
+.venv/bin/python tools/diff_plan.py /tmp/plan.json data/plan.json         # walls, doors, windows within 5 cm
+.venv/bin/python tools/check_overlay.py plan_src.json --base data/plan_src.json   # >= 95% on the drawing
+```
+`--base` keeps what the editor does not trace (stairs, verandah, basement, site, slabs). Without it, a new house builds
+with `--geometry-only` (no furniture, lights or views). `data/plan_src.json` is `tools/plan_src.py` as JSON
+(`tools/plan_src_to_json.py`; `--check` in CI); building from it gives a byte-identical `data/plan.json`.
+
 ## Where to change things
 
-- Wall, door or window positions: `tools/plan_src.py` (pixel coordinates on the plan image).
+- Wall, door or window positions: `tools/plan_src.py` (pixel coordinates on the plan image), then `tools/plan_src_to_json.py`.
 - Furniture: the room templates in `tools/furnish.py`; which template runs where, and the exceptions by item id, in `tools/design_src.py`. Lights and finishes: `tools/design_src.py`.
 - How a piece of furniture looks: its generator in `blender/furniture.py`.
 - Colours and materials: `blender/materials.py`.
