@@ -33,6 +33,8 @@ jobs:
           python tools/check_basement.py
           python tools/check_rules.py
           python tools/test_check_rules.py
+          python tools/furnish.py
+          python tools/test_furnish.py
           python tools/intake.py
           python tools/test_intake.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
