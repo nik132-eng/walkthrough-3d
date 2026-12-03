@@ -1,4 +1,4 @@
-// Headless check of the viewer at phone width: load time, screenshots, collision, stairs, routes.
+// Headless check of the viewer at phone width: load time, screenshots, collision, stairs, routes, outside view, auto tour.
 // usage: node tools/test_viewer.mjs URL [outPrefix]   (behind a login: WT_USER=... WT_PASS=... node tools/test_viewer.mjs http://host/h/house-1)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -172,6 +172,68 @@ const groups = ['fc', 'walls', 'bsmt', 'furn', 'site'];
 const want = ['day', 'evening'].flatMap((m) => groups.map((g) => `${g}_${m}.ktx2`));
 const got = new Set(lmResp.filter((r) => r.status === 200).map((r) => r.url));
 check('day and evening lightmaps all load (HTTP 200)', want.every((f) => got.has(f)) && lmResp.every((r) => r.status === 200), { missing: want.filter((f) => !got.has(f)), bad: lmResp.filter((r) => r.status !== 200) });
+
+// 10c. auto tour: the Tour button flies from the main door through the rooms in views order; the room label at the bottom changes
+// at least 5 times, every point passed is a walkable cell, and a tap, a key press or the button stops it and gives the controls back
+const md = plan.doors.find((d) => d.id === 'd_main').rect, doorX = (md[0] + md[2]) / 2, doorY = (md[1] + md[3]) / 2;
+const walker = () => page.evaluate(() => ({ x: window.__tour.state.x, y: window.__tour.state.y, yaw: window.__tour.state.yaw }));
+const tourOn = () => page.evaluate(() => window.__tour.tourInfo().on);
+const barShown = () => page.evaluate(() => getComputedStyle(document.getElementById('tourbar')).display !== 'none' && document.body.classList.contains('touring') && document.getElementById('tour').classList.contains('on'));
+const startTour = async () => {
+  await page.evaluate(() => window.__tour.tourStop());             // a failed check above must not leave a tour running that this tap would stop
+  await page.tap('#tour');
+  await page.waitForFunction(() => window.__tour.tourInfo().ready && document.getElementById('tourname').textContent, null, { timeout: 15000 });
+};
+await T('teleport', plan.views.living.pos[0], plan.views.living.pos[1], 0.7);
+await startTour();
+const ti = await page.evaluate(() => { const b = document.getElementById('tourbar').getBoundingClientRect(); return { ...window.__tour.tourInfo(), x: window.__tour.state.x, y: window.__tour.state.y, barTop: b.top, height: window.innerHeight }; });
+const fromDoor = Math.hypot(ti.x - doorX, ti.y - doorY);
+check('tour: starts at the main door, about 30 s, room label at the bottom', fromDoor <= 0.1 + 3.5 * ti.t && ti.t < 3 && Math.abs(ti.duration - 30) < 2 && ti.strict === true && ti.barTop > ti.height * 0.8 && (await barShown()), { fromDoor: +fromDoor.toFixed(2), tourSeconds: +ti.t.toFixed(2), duration: +ti.duration.toFixed(1), strict: ti.strict, barTop: Math.round(ti.barTop), viewport: ti.height });
+const labels = [await page.textContent('#tourname')], off = [];
+let nSamples = 0;
+for (const t0 = Date.now(); labels.length < 8 && Date.now() - t0 < 90000 && (await tourOn());) {
+  const s = await page.evaluate(() => ({ x: window.__tour.state.x, y: window.__tour.state.y, label: document.getElementById('tourname').textContent, ok: window.__tour.walkable(window.__tour.state.x, window.__tour.state.y) }));
+  nSamples++;
+  if (!s.ok) off.push([+s.x.toFixed(2), +s.y.toFixed(2)]);
+  if (s.label !== labels[labels.length - 1]) labels.push(s.label);
+  await page.waitForTimeout(150);
+}
+await page.screenshot({ path: `${prefix}-phone-tour.png` });
+check('tour: the room label changes at least 5 times', labels.length - 1 >= 5, { changes: labels.length - 1, labels });
+check('tour: every point it passes is a walkable cell', nSamples > 0 && off.length === 0, { samples: nSamples, off });
+// a tap on the floor (it would start a walk) only stops the tour; the walker stays where the tour left it, the controls work again
+await page.touchscreen.tap(195, 700);
+await page.waitForTimeout(300);
+const stopped = await walker();
+await page.waitForTimeout(700);
+const held = await walker();
+await page.keyboard.down('ArrowLeft'); await page.waitForTimeout(600); await page.keyboard.up('ArrowLeft');
+const turned = await walker();
+const lv = plan.views.living;                                      // control: the same tap in the open living room does start a walk
+await T('teleport', lv.pos[0], lv.pos[1], Math.atan2(-(lv.look[0] - lv.pos[0]), -(lv.look[1] - lv.pos[1])));
+await page.touchscreen.tap(195, 700);
+await page.waitForTimeout(900);
+const walkedTo = await walker(), walkedAgain = Math.hypot(walkedTo.x - lv.pos[0], walkedTo.y - lv.pos[1]);
+check('tour: a tap stops it, the walker stays, the controls work again', !(await tourOn()) && !(await barShown()) && Math.hypot(held.x - stopped.x, held.y - stopped.y) < 1e-6 && Math.abs(turned.yaw - held.yaw) > 0.1 && walkedAgain > 0.05, { moved: +Math.hypot(held.x - stopped.x, held.y - stopped.y).toFixed(4), turned: +(turned.yaw - held.yaw).toFixed(2), tapWalksAfter: +walkedAgain.toFixed(2) });
+await startTour();
+await page.waitForTimeout(1500);
+await page.keyboard.press('KeyW');
+await page.waitForTimeout(300);
+const keyStopped = await walker();
+await page.waitForTimeout(700);
+const keyHeld = await walker();
+check('tour: a key press stops it (and only stops it)', !(await tourOn()) && !(await barShown()) && Math.hypot(keyHeld.x - keyStopped.x, keyHeld.y - keyStopped.y) < 1e-6, { moved: +Math.hypot(keyHeld.x - keyStopped.x, keyHeld.y - keyStopped.y).toFixed(4) });
+await startTour();
+await page.waitForTimeout(800);
+await page.tap('#tour');
+await page.waitForTimeout(700);
+check('tour: the Tour button stops it and does not start it again', !(await tourOn()) && !(await barShown()), {});
+await startTour();
+const total = await page.evaluate(() => window.__tour.tourInfo().duration);
+await page.evaluate((d) => window.__tour.tourSeek(d - 1.0), total);
+await page.waitForFunction(() => !window.__tour.tourInfo().on, null, { timeout: 15000 });
+const lastRoom = Object.keys(plan.views).pop();
+check('tour: ends in the last room and gives the controls back', (await T('room')) === lastRoom && !(await barShown()), { room: await T('room'), want: lastRoom });
 
 // 11. views + rough frame rate (desktop GPU in headless Chrome, so only indicative)
 await page.evaluate(() => { location.hash = ''; });

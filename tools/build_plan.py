@@ -3,7 +3,15 @@ draw docs/overlay.png and measure how well the traced walls sit on the drawn lin
 
 Overlap metric: every pixel on the outline of the traced wall mass (walls incl. windows,
 door gaps left open) counts as matched when plan linework lies within TOL px of it.
+
+usage: build_plan.py                                  plan_src.py -> data/plan.json + docs/overlay*.png
+       build_plan.py --src T.json [--base B.json] [--out P.json] [--no-overlay] [--geometry-only]
+         --src: read a plan_src.json (schemas/plan_src.schema.json) instead of plan_src.py
+         --base: fill the sections the trace lacks (stairs, basement, site...) from a full plan_src.json
+         --geometry-only: walls, doors, windows, rooms, slabs only (no furniture, lights, views: design_src.py is
+           written for the current house)
 """
+import argparse
 import json
 import math
 import pathlib
@@ -14,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-import plan_src as S  # noqa: E402
+import plan_src as S  # noqa: E402  (replaced by a plan_src.json namespace under --src)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOL = 3
@@ -114,16 +122,15 @@ def build():
         })
     plan["floor_slabs"] = [rect_m(q) for q in S.FLOOR_SLABS]
     plan["roof_slabs"] = [rect_m(q) for q in S.ROOF_SLABS]
-    st = S.STAIR
-    plan["stairs"] = [{
-        "id": st["id"], "riser": S.RISER,
-        "runs": [{"id": r["id"], "rect": rect_m(r["rect"]), "from": r["from"], "h0": round(r["h0"], 3),
-                  "h1": round(r["h1"], 3), "treads": r["treads"]} for r in st["runs"]],
-        "entry": [[mx(st["entry"][0][0]), my(st["entry"][0][1])], [mx(st["entry"][1][0]), my(st["entry"][1][1])]],
-        "well": rect_m(st["well"]),
-        "headroom_block_from_y": my(st["headroom_block_from_y"]),
-        "shaft": {"z1": st["shaft"]["z1"], "rect": rect_m(st["shaft"]["rect"])},
-    }]
+    if GEOMETRY_ONLY:
+        plan["stairs"] = []
+        if S.STAIR:
+            plan["stairs"] = [stair()]
+        plan["columns"] = [rect_m(c) for c in S.COLUMNS]
+        plan["furniture"], plan["lights"], plan["views"] = [], [], {}
+        plan["collision"] = collision(plan)
+        return plan
+    plan["stairs"] = [stair()]
     v = S.VERANDAH
     plan["verandah"] = {
         "columns": [rect_m(c) for c in v["columns"]],
@@ -137,18 +144,28 @@ def build():
     site["plot"] = [S.SITE["plot"][0], plan["basement"]["ramp"]["rect"][1], S.SITE["plot"][2], S.SITE["plot"][3]]
     site["road_z"], site["ground_z"] = plan["basement"]["ramp"]["z_north"], plan["meta"]["ground_z"]
     plan["site"] = site
-    try:
-        import design_src as D
-        plan["style"] = D.STYLE
-        plan["furniture"] = D.furniture(mx, my, S.PX_PER_M)
-        plan["lights"] = D.lights(mx, my)
-        plan["views"] = D.views(mx, my)
-    except ImportError:
-        plan["furniture"] = []
+    import design_src as D              # furniture is placed from the geometry built above (tools/furnish.py)
+    plan["style"] = D.STYLE
+    plan["furniture"] = D.furniture(plan)
+    plan["lights"] = D.lights(mx, my)
+    plan["views"] = D.views(mx, my)
     plan["collision"] = collision(plan)
     if "furniture_b" in dir(D):
         plan["basement"]["furniture"] = D.furniture_b(bmx, bmy, S.B_FLOOR_Z)
     return plan
+
+
+def stair():
+    st = S.STAIR
+    return {
+        "id": st["id"], "riser": S.RISER,
+        "runs": [{"id": r["id"], "rect": rect_m(r["rect"]), "from": r["from"], "h0": round(r["h0"], 3),
+                  "h1": round(r["h1"], 3), "treads": r["treads"]} for r in st["runs"]],
+        "entry": [[mx(st["entry"][0][0]), my(st["entry"][0][1])], [mx(st["entry"][1][0]), my(st["entry"][1][1])]],
+        "well": rect_m(st["well"]),
+        "headroom_block_from_y": my(st["headroom_block_from_y"]),
+        "shaft": {"z1": st["shaft"]["z1"], "rect": rect_m(st["shaft"]["rect"])},
+    }
 
 
 def rect_segments(r):
@@ -167,14 +184,41 @@ def collision(plan):
             segs += rect_segments(d["rect"])
         else:
             segs.append(d["hinge"] + d["leaf_end"])
-    for c in plan["verandah"]["columns"]:
-        segs += rect_segments(c)
-    for p in plan["verandah"]["parapets"]:
-        segs += rect_segments(p["rect"])
-    # verandah steps are not walkable: close the gap at the top of the steps
-    s = plan["verandah"]["steps"]["rect"]
-    segs.append([s[0], s[1] - 0.25, s[0], s[3] + 0.05])
+    if "verandah" in plan:
+        for c in plan["verandah"]["columns"]:
+            segs += rect_segments(c)
+        for p in plan["verandah"]["parapets"]:
+            segs += rect_segments(p["rect"])
+        # verandah steps are not walkable: close the gap at the top of the steps
+        s = plan["verandah"]["steps"]["rect"]
+        segs.append([s[0], s[1] - 0.25, s[0], s[3] + 0.05])
     return {"segments": [[round(v, 3) for v in s_] for s_ in segs]}
+
+
+def ink(path):
+    """Plan ink of any colour (walls are black, yard walls purple, columns hatched red)."""
+    arr = np.array(Image.open(path).convert("RGBA")).astype(int)
+    return (arr[..., :3].min(axis=2) < 170) & (arr[..., 3] > 128)
+
+
+def outline_score(walls, line, tol=TOL):
+    """Share of the traced wall mass's outline within tol px of plan ink; also per wall, the outline and the ink zone.
+    walls: [(id, (x0, y0, x1, y1))] in image pixels (inclusive edges, rounded to whole pixels)."""
+    H, W = line.shape
+    rs = [(k, [int(round(v)) for v in r]) for k, r in walls]
+    mask = np.zeros((H, W), bool)
+    for _, r in rs:
+        mask[max(0, r[1]):r[3] + 1, max(0, r[0]):r[2] + 1] = True
+    edge = mask & ~ndimage.binary_erosion(mask)
+    near = ndimage.binary_dilation(line, iterations=tol)
+    score = float((edge & near).sum() / max(1, edge.sum()))
+    per = {}                                    # per wall score helps find bad traces
+    for k, r in rs:
+        m = np.zeros((H, W), bool)
+        m[max(0, r[1]):r[3] + 1, max(0, r[0]):r[2] + 1] = True
+        e = edge & m
+        per[k] = round(float((e & near).sum() / max(1, e.sum())), 3)
+    return score, per, edge, near
 
 
 def overlay(plan):
@@ -184,21 +228,7 @@ def overlay(plan):
     # plan ink of any colour (walls are black, yard walls purple, columns hatched red)
     line = (arr[..., :3].min(axis=2) < 170) & (arr[..., 3] > 128)
 
-    mask = np.zeros((H, W), bool)
-    for w in S.WALLS:
-        mask[w[2]:w[4] + 1, w[1]:w[3] + 1] = True
-    edge = mask & ~ndimage.binary_erosion(mask)
-    near = ndimage.binary_dilation(line, iterations=TOL)
-    matched = edge & near
-    score = matched.sum() / edge.sum()
-
-    # per wall score helps find bad traces
-    per = {}
-    for w in S.WALLS:
-        m = np.zeros((H, W), bool)
-        m[w[2]:w[4] + 1, w[1]:w[3] + 1] = True
-        e = edge & m
-        per[w[0]] = round(float((e & near).sum() / max(1, e.sum())), 3)
+    score, per, edge, near = outline_score([(w[0], w[1:5]) for w in S.WALLS], line)
 
     ov = Image.new("RGBA", src.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
@@ -298,10 +328,45 @@ def overlay_basement(plan):
     return score, per
 
 
-if __name__ == "__main__":
+GEOMETRY_ONLY = False
+
+
+def use_json(src, base=None):
+    """Point this module (and design_src.py, which imports plan_src) at a plan_src.json instead of plan_src.py."""
+    global S
+    import plan_src_json as P
+    S = P.namespace(P.load(src, base))
+    sys.modules["plan_src"] = S
+    return S
+
+
+def main(argv):
+    global GEOMETRY_ONLY
+    ap = argparse.ArgumentParser(description="plan_src -> plan.json")
+    ap.add_argument("--src", help="plan_src.json to read instead of tools/plan_src.py")
+    ap.add_argument("--base", help="full plan_src.json that fills the sections --src lacks")
+    ap.add_argument("--out", help="plan.json to write (default data/plan.json)")
+    ap.add_argument("--no-overlay", action="store_true", help="skip docs/overlay*.png")
+    ap.add_argument("--geometry-only", action="store_true", help="no furniture, lights, views, basement or site")
+    a = ap.parse_args(argv)
+    if a.base and not a.src:
+        ap.error("--base needs --src")
+    if a.src:
+        use_json(a.src, a.base)
+    GEOMETRY_ONLY = a.geometry_only or not (S.STAIR and S.VERANDAH and S.EXT_STAIR and S.SITE and getattr(S, "HAS_BASEMENT", True))
     plan = build()
-    (ROOT / "data").mkdir(exist_ok=True)
-    (ROOT / "data/plan.json").write_text(json.dumps(plan, indent=1))
+    out = pathlib.Path(a.out) if a.out else ROOT / "data/plan.json"
+    out.parent.mkdir(exist_ok=True, parents=True)
+    out.write_text(json.dumps(plan, indent=1))
+    if not a.src and not a.out:              # keep the JSON copy of plan_src.py in step (CI: plan_src_to_json.py --check)
+        import plan_src_to_json
+        (ROOT / "data/plan_src.json").write_text(plan_src_to_json.text())
+    if GEOMETRY_ONLY:
+        print(f"wrote {out} (geometry only: {len(plan['walls'])} walls, {len(plan['doors'])} doors, {len(plan['windows'])} windows, {len(plan['rooms'])} rooms)")
+        return
+    if a.no_overlay:
+        print(f"wrote {out}", "rooms:", {r['id']: r['area_m2'] for r in plan['rooms']}, "furniture:", len(plan["furniture"]))
+        return
     score, per = overlay(plan)
     print(f"overlap {score * 100:.2f}%")
     print("low walls:", {k: v for k, v in per.items() if v < 0.93})
@@ -311,3 +376,7 @@ if __name__ == "__main__":
     b = plan["basement"]
     print(f"basement overlap {bscore * 100:.2f}%", "low:", {k: v for k, v in bper.items() if v < 0.93})
     print("basement rooms:", {r['id']: r['area_m2'] for r in b['rooms']}, "stair platform z", b["stair"]["platform_z"], "clear h", b["clear_h"])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -20,7 +20,8 @@ export default async function HousePage({ params }: { params: Promise<{ slug: st
     <>
       <link rel="stylesheet" href="/viewer/viewer.css" precedence="default" />
       {/* the viewer script builds its own DOM inside this markup, so React must not diff it */}
-      <div data-asset-base={`/api/h/${slug}/asset/${house.activeVersion}/`} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: body }} />
+      <div data-asset-base={`/api/h/${slug}/asset/${house.activeVersion}/`} data-layout-url={`/api/h/${slug}/layout`} data-layout-version={house.activeVersion}
+        suppressHydrationWarning dangerouslySetInnerHTML={{ __html: body }} />
       <script type="module" src="/viewer/viewer.js" />
     </>
   );

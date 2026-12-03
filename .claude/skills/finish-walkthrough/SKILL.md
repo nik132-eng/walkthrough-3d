@@ -9,7 +9,7 @@ Goal: every box in `docs/remaining-work.md` ticked, every room a critic "yes", s
 
 ## Loop (one item at a time, never batch rooms)
 1. Open `docs/remaining-work.md`, take the first unticked item.
-2. Fix it in the source (`tools/design_src.py` for furniture/lights, `blender/furniture.py` for how a piece looks, `blender/shell.py` for shell/site). Never edit `data/plan.json` by hand.
+2. Fix it in the source (`tools/furnish.py` for a furniture template, or an override by item id in `tools/design_src.py` for a one-off; `tools/design_src.py` for lights, `blender/furniture.py` for how a piece looks, `blender/shell.py` for shell/site). Never edit `data/plan.json` by hand.
 3. Rebuild: `.venv/bin/python tools/build_plan.py && .venv/bin/python tools/check_paths.py && .venv/bin/python tools/check_rules.py` then `.venv-bpy/bin/python blender/build_scene.py` (Blender steps refuse to run until `data/intake.json` is signed off). A failing path check at 0.68 m or any failing rule is a blocker; no critic sees a room until `check_rules.py` passes.
 4. Render only the touched rooms: `.venv-bpy/bin/python blender/render_rooms.py --cpu --samples 48 --size 1080x720 <views>` (GPU crashes in restricted shells). Look at each image yourself.
 5. Critic round: pack with `.venv/bin/python tools/critic_pack.py rN <room>` (one render and one plan crop per room, each at most 768 px, plus `CHECKLIST.md`). Give each fresh subagent on a smaller, cheaper model than the builder the EXACT file names (`render_<view>_day.jpg`, `plan_crop.png`, `CHECKLIST.md`) plus, for the exterior, `plan/exterior-reference.webp`. Check every critic claim against `data/plan.json` before acting; critics misread plans. Maximum 2 rounds that fail on taste alone; then the owner decides.

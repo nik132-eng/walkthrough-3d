@@ -2,8 +2,11 @@
 //  1. ground floor: flood-fill from the living-room start; per room isolated free pockets, corner reach, door reach on both sides.
 //  2. named spots on the ground level (verandah steps, forecourt, plot corners) and the basement level (hall, stair, ramp, road).
 //  3. routes between levels, walked step by step the way the viewer does: arrival, no stuck, no height jump over 0.25 m.
+//  4. the auto tour (viewer/src/tour.js): starts at the main door, visits the views in order, ~30 s, every centimetre on walkable
+//     cells and 0.34 m (half of the 0.68 m rule) from every collision segment, and Nav.move never pushes the walker back.
 import fs from 'fs';
 import { Nav } from '../viewer/src/nav.js';
+import { planTour, clearance, TOUR } from '../viewer/src/tour.js';
 const plan = JSON.parse(fs.readFileSync(process.argv[2] || new URL('../data/plan.json', import.meta.url)));
 const nav = new Nav(plan);
 let bad = 0;
@@ -75,5 +78,64 @@ go([3.0, 8.0, 'b'], { x: living[0], y: living[1], level: 'g' }, 'basement hall -
 go([3.0, 8.0, 'b'], { x: 8.2, y: -4.2, level: 'b' }, 'hall -> ramp -> road');
 go([8.2, -4.2, 'b'], { x: 5.0, y: -0.45, level: 'b' }, 'road -> platform (via hall, stair)');
 go([15.3, 5.0, 'g'], { x: 8.2, y: -4.2, level: 'b' }, 'forecourt -> road (through the house)');
+
+// ---- the auto tour
+{
+  const tour = planTour(plan, nav);
+  if (!tour) fail('tour: no route through the rooms');
+  else {
+    const ids = Object.keys(plan.views), door = plan.doors.find((d) => d.id === 'd_main').rect, cx = (door[0] + door[2]) / 2, cy = (door[1] + door[3]) / 2;
+    const st = tour.stops;
+    console.log(`tour ${st.length - 1} rooms, ${tour.length.toFixed(1)} m in ${tour.duration.toFixed(1)} s, cruise ${tour.speed.toFixed(2)} m/s: ${st.map((s) => `${s.id} ${s.t.toFixed(1)}s`).join(', ')}`);
+    if (tour.skipped.length) fail(`tour: cannot reach the view of ${tour.skipped.join(', ')}`);
+    if (!tour.strict) fail('tour: the relaxed path was refused, the plain route is flown');
+    if (Math.hypot(st[0].x - cx, st[0].y - cy) > 0.1) fail(`tour: starts ${Math.hypot(st[0].x - cx, st[0].y - cy).toFixed(2)} m from the main door`);
+    if (st.slice(1).map((s) => s.id).join() !== ids.join()) fail(`tour: rooms ${st.slice(1).map((s) => s.id).join()} are not the views in order ${ids.join()}`);
+    for (const s of st.slice(1)) {
+      const v = plan.views[s.id], off = Math.hypot(s.x - v.pos[0], s.y - v.pos[1]), r = nav.roomAt(s.x, s.y, 'g');
+      if (off > 0.5 || !r || r.id !== s.id) fail(`tour: stop ${s.id} is ${off.toFixed(2)} m from its view, in ${r ? r.id : 'no room'}`);
+    }
+    if (Math.abs(tour.duration - TOUR.seconds) > 2) fail(`tour: lasts ${tour.duration.toFixed(1)} s, not about ${TOUR.seconds} s`);
+    // every centimetre of the path: walkable cell, and the 0.68 m rule with exact distances
+    const P = tour.path;
+    let n = 0, minC = Infinity, at = null, blocked = 0, below = 0;
+    for (let i = 1; i < P.x.length; i++) {
+      const m = Math.max(1, Math.ceil((P.s[i] - P.s[i - 1]) / 0.01));
+      for (let j = 1; j <= m; j++) {
+        const x = P.x[i - 1] + ((P.x[i] - P.x[i - 1]) * j) / m, y = P.y[i - 1] + ((P.y[i] - P.y[i - 1]) * j) / m, c = clearance(nav, x, y);
+        n++;
+        if (c < minC) { minC = c; at = [x, y]; }
+        if (c < TOUR.rule) below++;
+        if (!nav.free(x, y)) blocked++;
+      }
+    }
+    console.log(`tour path ${n} points at 1 cm: ${blocked} off the walkable cells, ${below} closer than ${TOUR.rule} m to a wall or furniture, nearest ${minC.toFixed(3)} m at (${at[0].toFixed(2)}, ${at[1].toFixed(2)})`);
+    if (blocked) fail(`tour: ${blocked} points are not on walkable cells`);
+    if (below) fail(`tour: ${below} points break the 0.68 m rule, nearest ${minC.toFixed(3)} m`);
+    // flown the viewer's way: the camera at 25 ms steps, each one a Nav.move from the last; a wall or piece of furniture would push the walker back
+    const w = { x: st[0].x, y: st[0].y, level: 'g', onStair: false };
+    let dev = 0, vmax = 0, turn = 0, prev = tour.at(0), labels = [], last = null;
+    for (let t = 0.025; t < tour.duration + 0.025; t += 0.025) {
+      const c = tour.at(Math.min(t, tour.duration));
+      nav.move(w, c.x - w.x, c.y - w.y);
+      dev = Math.max(dev, Math.hypot(w.x - c.x, w.y - c.y));
+      vmax = Math.max(vmax, Math.hypot(c.x - prev.x, c.y - prev.y) / 0.025);
+      turn = Math.max(turn, Math.abs(Math.atan2(Math.sin(c.yaw - prev.yaw), Math.cos(c.yaw - prev.yaw))) / 0.025);
+      const r = nav.roomAt(c.x, c.y, 'g');
+      if (r && r.id !== last) { last = r.id; labels.push(r.id); }
+      prev = c;
+    }
+    console.log(`tour walk (Nav.move, 25 ms steps): pushed back by at most ${dev.toFixed(4)} m, level ${w.level}, peak speed ${vmax.toFixed(2)} m/s, fastest turn ${turn.toFixed(1)} rad/s, ${labels.length} room labels: ${labels.join(' > ')}`);
+    if (dev > 1e-6 || w.level !== 'g' || w.onStair) fail(`tour: the walker was pushed back by ${dev.toFixed(4)} m or left the ground floor`);
+    if (vmax > TOUR.vmax + 0.05) fail(`tour: peak speed ${vmax.toFixed(2)} m/s is over ${TOUR.vmax}`);
+    if (turn > TOUR.turn + 0.1) fail(`tour: the camera turns ${turn.toFixed(1)} rad/s, over ${TOUR.turn}`);
+    for (const s of st) {                                            // resting in a stop, the camera looks along the stop's view
+      const c = tour.at(Math.min(tour.duration, s.t + TOUR.pause / 2)), e = Math.abs(Math.atan2(Math.sin(c.yaw - s.yaw), Math.cos(c.yaw - s.yaw)));
+      if (e > 0.2) fail(`tour: in ${s.id} the camera is ${(e * 57.3).toFixed(0)} degrees off its view`);
+    }
+    if (labels.length < 5) fail(`tour: the room label changes only ${labels.length} times`);
+    if (last !== st[st.length - 1].id) fail(`tour: ends in ${last}, not in ${st[st.length - 1].id}`);
+  }
+}
 console.log(bad ? `FAIL ${bad}` : 'PASS');
 process.exit(bad ? 1 : 0);

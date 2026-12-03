@@ -20,7 +20,7 @@ export default async function Admin() {
         <tbody>
           {houses.map((h) => (
             <tr key={h.id}>
-              <td><a href={`/h/${h.slug}`}>{h.name}</a><div className="muted">{h.slug} · {h.status}</div></td>
+              <td><a href={`/h/${h.slug}`}>{h.name}</a><div className="muted">{h.slug} · {h.status} · <a href={`/admin/trace/${h.id}`}>Trace plan</a></div></td>
               <td>
                 v{h.activeVersion || "-"}
                 {h.versions.filter((v) => v.n !== h.activeVersion).map((v) => (

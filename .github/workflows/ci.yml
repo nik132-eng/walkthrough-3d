@@ -25,7 +25,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install Python check dependencies
-        run: pip install --no-cache-dir pillow numpy scipy
+        run: pip install --no-cache-dir pillow numpy scipy opencv-python-headless
 
       - name: Run Python plan and geometry checks
         run: |
@@ -33,8 +33,14 @@ jobs:
           python tools/check_basement.py
           python tools/check_rules.py
           python tools/test_check_rules.py
+          python tools/furnish.py
+          python tools/test_furnish.py
           python tools/intake.py
           python tools/test_intake.py
+          # M3: trace as JSON, overlay gate, snap lines, JSON route == plan_src.py route
+          python tools/plan_src_to_json.py --check
+          python tools/check_overlay.py
+          python tools/test_plan_src_json.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 
       - name: Set up Node 20
@@ -57,6 +63,9 @@ jobs:
       - name: Audit navigation graph
         run: node tools/audit_nav.mjs
 
+      - name: Layout rules (movable furniture, JS port of the 0.68 m path rule vs check_paths.py)
+        run: node tools/test_layout_rules.mjs
+
       - name: Run 390 px viewer checks against vite preview
         run: |
           (cd viewer && npx vite preview --host 127.0.0.1 --port 5199 --strictPort) >/tmp/vite-preview.log 2>&1 &
@@ -70,6 +79,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:5199/ >/dev/null
           node tools/test_viewer.mjs http://127.0.0.1:5199/ /tmp/ci-live
+          node tools/test_rearrange.mjs http://127.0.0.1:5199/ /tmp/ci-rearrange
 
   web:
     name: web (multi-house app)
@@ -107,14 +117,22 @@ jobs:
         run: npm run typecheck
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: Access tests (login, per-house access, versions, rate limit)
+      # M3: tests/retrace.spec.ts builds plan.json from the editor's export with tools/build_plan.py and checks it
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python for the re-trace check
+        run: pip install --no-cache-dir pillow numpy scipy opencv-python-headless
+      - name: Access, layout and trace tests (login, per-house access, versions, rate limit, layout API, trace editor + API, re-trace within 5 cm)
         run: npm test
+        env:
+          PYTHON: python
       - name: Install viewer test tools
         working-directory: tools
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Real house behind login (23 viewer checks at 390 px)
+      - name: Real house behind login (viewer checks at 390 px, tour and rearrange included)
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_e2e
           STORAGE_DRIVER: local
@@ -131,3 +149,4 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3100/login >/dev/null && break; sleep 1; done
           npx tsx scripts/upload-house.ts http://127.0.0.1:3100 house-1 1 ../../viewer/public/house
           cd ../.. && WT_USER=owner WT_PASS=correct-horse-battery node tools/test_viewer.mjs http://127.0.0.1:3100/h/house-1 /tmp/ci-web
+          WT_USER=owner WT_PASS=correct-horse-battery node tools/test_rearrange.mjs http://127.0.0.1:3100/h/house-1 /tmp/ci-web-rearrange

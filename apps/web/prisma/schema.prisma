@@ -26,6 +26,7 @@ model User {
   role         Role          @default(VIEWER)
   access       HouseAccess[]
   sessions     Session[]
+  layouts      Layout[]
   createdAt    DateTime      @default(now())
 }
 
@@ -37,6 +38,8 @@ model House {
   versions      HouseVersion[]
   status        HouseStatus @default(DRAFT)
   access        HouseAccess[]
+  layouts       Layout[]
+  traces        Trace[]
   createdAt     DateTime    @default(now())
 }
 
@@ -85,4 +88,36 @@ model AuditLog {
   at      DateTime @default(now())
 
   @@index([houseId, at])
+}
+
+/// A viewer's own furniture layout for one version of a house (M5): items = [{ id, x, z, rotationY }], plan.json ids
+/// of movable pieces only. Saved by PUT /api/h/<slug>/layout; one row per user, house and version.
+model Layout {
+  id        String   @id @default(cuid())
+  userId    String
+  houseId   String
+  version   Int
+  items     Json
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  house     House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, houseId, version])
+  @@index([houseId])
+}
+
+/// M3: the click-to-trace editor's work for one version of a house (/admin/trace/<houseId>). data is a plan_src.json
+/// (schemas/plan_src.schema.json) as the editor holds it; lines is tools/scan_lines.py output for the plan image; the
+/// image itself lives in storage under traces/<houseId>/v<version>/plan.<ext>. Frozen once that house version is committed.
+model Trace {
+  houseId     String
+  version     Int
+  data        Json
+  lines       Json?
+  imageKey    String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  house       House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@id([houseId, version])
 }

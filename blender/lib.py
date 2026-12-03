@@ -30,9 +30,10 @@ def require_signoff():
 class Builder:
     def __init__(self):
         self.groups = {}
+        self.item = ""        # M5: plan.json id of the movable piece being built ("" = fixed); stored per face
 
     def g(self, name):
-        return self.groups.setdefault(name, {"v": [], "f": [], "m": [], "s": []})
+        return self.groups.setdefault(name, {"v": [], "f": [], "m": [], "s": [], "i": []})
 
     def add_bm(self, bm, mat, group="furn", smooth=False):
         g = self.g(group)
@@ -45,6 +46,7 @@ class Builder:
             g["f"].append([base + v.index for v in f.verts])
             g["m"].append(mat)
             g["s"].append(smooth)
+            g["i"].append(self.item)
         bm.free()
 
     # ---- primitives (plan coordinates) ----
@@ -175,6 +177,11 @@ def make_objects(B, mats, tex_scale):
             me.materials.append(mats[n])
         me.polygons.foreach_set("material_index", [idx[m] for m in g["m"]])
         me.polygons.foreach_set("use_smooth", g["s"])
+        # M5: face -> movable piece, as an int attribute indexing the id list kept on the object ("" = fixed)
+        ids = [""] + sorted({i for i in g.get("i", []) if i})
+        if len(ids) > 1:
+            at = me.attributes.new("item", 'INT', 'FACE')
+            at.data.foreach_set("value", [ids.index(i) for i in g["i"]])
         me.validate()
         me.update()
         uv = me.uv_layers.new(name="uv0")
@@ -198,6 +205,8 @@ def make_objects(B, mats, tex_scale):
         me.uv_layers.new(name="lm")
         me.set_sharp_from_angle(angle=math.radians(40))
         ob = bpy.data.objects.new(name, me)
+        if len(ids) > 1:
+            ob["items"] = json.dumps(ids)
         bpy.context.scene.collection.objects.link(ob)
         objs[name] = ob
     return objs

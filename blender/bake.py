@@ -50,16 +50,59 @@ def unwrap():
         me.uv_layers["uv0"].active_render = True
         print(f"unwrapped {name} in {time.time() - t:.1f}s")
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "scene.blend"))
+    # the bake reads scene.blend with furn whole; only the exported copy has the movable pieces split out
+    movable = split_movable()
     import addon_utils
     addon_utils.enable("io_scene_gltf2")
     for o in bpy.context.view_layer.objects:
-        o.select_set(o.name in EXPORT)
+        o.select_set(o.name in EXPORT or o.name in movable)
     bpy.data.objects["glass"].hide_render = False
     bpy.ops.export_scene.gltf(filepath=str(OUT / "house_raw.glb"), export_format='GLB', use_selection=True,
                               export_image_format='NONE', export_texcoords=True, export_normals=True,
                               export_apply=True, export_yup=True, export_cameras=False, export_lights=False,
                               export_extras=False, export_animations=False, export_vertex_color='ACTIVE')
     print("exported", OUT / "house_raw.glb", (OUT / "house_raw.glb").stat().st_size // 1024, "KB")
+
+
+def split_movable():
+    """M5: move the faces of each movable piece (plan.json `movable`, plus the lamp standing on it) out of `furn` into an
+    object `mv_<id>` with its origin at the centre of the piece's footprint on the floor, so the viewer can move and turn it.
+    The faces keep their `lm` UVs, which point into the furn atlas, so the pieces still use the furn lightmap (the viewer
+    treats any node it does not know as group furn). Runs after the unwrap and after scene.blend is saved.
+    UNVERIFIED: written without bpy at hand (M5 session); run `bake.py unwrap` and `node tools/list_glb_nodes.mjs` to check."""
+    from mathutils import Matrix, Vector
+    from lib import PLAN
+    furn = bpy.data.objects["furn"]
+    ids = json.loads(furn.get("items", '[""]'))
+    if len(ids) < 2 or "item" not in furn.data.attributes:
+        print("split_movable: furn has no per-piece faces (rebuild with build_scene.py first)")
+        return []
+    by_id = {f["id"]: f for f in PLAN["furniture"]}
+    vals = [0] * len(furn.data.polygons)
+    furn.data.attributes["item"].data.foreach_get("value", vals)
+    names = []
+    for k, iid in enumerate(ids):
+        if not iid or k not in vals:
+            continue
+        only(furn)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='DESELECT')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        sel = [v == k for v in vals]
+        furn.data.polygons.foreach_set("select", sel)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.separate(type='SELECTED')
+        bpy.ops.object.mode_set(mode='OBJECT')
+        new = [o for o in bpy.context.selected_objects if o is not furn][0]
+        new.name = new.data.name = f"mv_{iid}"
+        f = by_id[iid]
+        c = Vector((f["x"], -f["y"], 0.0))                    # plan (x, y) -> Blender (x, -y); floor level
+        new.data.transform(Matrix.Translation(-c))
+        new.location = c
+        furn.data.attributes["item"].data.foreach_get("value", vals := [0] * len(furn.data.polygons))
+        names.append(new.name)
+    print(f"split_movable: {len(names)} movable pieces exported as separate nodes")
+    return names
 
 
 def bake(mode, names, samples, gpu=True):
