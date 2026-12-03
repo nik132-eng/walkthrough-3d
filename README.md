@@ -8,6 +8,133 @@ three.js viewer displays it with baked lighting.
 
 **Live:** https://walkthrough-3d.vercel.app
 
+**New here? Read the [User guide](#user-guide):** what the live site does, tour, rearranging furniture, login and creating a home.
+
+## User guide
+
+### What you see today, and why there is no login or "new home"
+
+There are two separate programs in this repo. It is easy to mix them up:
+
+| | Standalone viewer (`viewer/`) | Multi-house web app (`apps/web/`) |
+|---|---|---|
+| What it is | The walkthrough of **one** home | Login, an admin page, many homes, per-user access, plan trace editor |
+| Where it runs | **Live** at https://walkthrough-3d.vercel.app | **Not live yet.** It needs a database and file storage that only the owner can create (see "Put the web app online") |
+| Login | None. Anyone with the link sees the home | Yes, own username and password, per-house access |
+| Create a new home | No | Yes, for an admin (name, link, plan, files) |
+
+If you open the link on your phone and see only the old home with no login and no "new home" button, that is **expected**: you are on the standalone viewer. The login, the admin page and the plan editor exist in the code and pass their tests, but they are not deployed. Section 4 lists what the owner has to create to turn them on.
+
+**What is not built:** a "give photos or a plan and get a 3D home" button for ordinary users. A new home needs a plan trace (section 5) and a Blender build and light bake, which run on a computer, not on a phone. Self-serve upload, a job queue and GPU workers are deliberately out of scope for now.
+
+### 1. Walking around (live site and web app)
+
+Open the link in Chrome on the phone. The house loads (about 20 MB the first time).
+
+| Do this | What happens |
+|---|---|
+| Drag on the screen | Look around |
+| Tap the floor | Walk there (walls and furniture block you; the stair is a ramp) |
+| Pinch | Zoom |
+| Tap a room name at the bottom, or the small floor plan | Jump to that room |
+| Computer: WASD or arrow keys | Walk |
+
+Buttons on the right, top to bottom:
+
+| Button | Does |
+|---|---|
+| ☀ | Day or evening lighting |
+| ◐ | Change finishes (three styles) |
+| ↔ | Measure: tap two points, the distance shows |
+| ⌂ | Outside view: drag to orbit the house, 8 to 35 m away; tap again to come back |
+| ▶ | Auto tour (see below) |
+| ✥ | Rearrange furniture (see below) |
+| ⤴ | Share: copies a link to this exact spot, direction, level, lighting and finish |
+
+### 2. Auto tour (new)
+
+Tap **▶**. The camera starts at the main door and flies through every room in order, about 30 seconds in total. The room name and a thin progress line show at the bottom. **Any tap, key press or scroll stops it** and you keep control from where it stopped. Tap ▶ again while it runs to stop it too.
+
+The 30 s is fast (about 2.9 m/s). To slow it down, change `seconds` in `TOUR` at the top of `viewer/src/tour.js` (45 s is about 1.7 m/s).
+
+### 3. Rearrange furniture (new)
+
+Tap **✥**. The bottom bar shows **Move, Turn, ↻, Reset, Done**.
+
+1. Walk close to a movable piece and **tap it** (chairs, sofas, tables, plants and similar: 28 pieces; counters, wardrobes, toilets and other fixtures are fixed).
+2. **Move**: drag the arrows on the floor. It snaps to 5 cm. **Turn**: drag the ring, snaps to 15 degrees. **↻** turns it 15 degrees.
+3. Let go. If the spot is legal the piece stays and the layout is saved. If not, the piece **turns red**, a message says why, and it slides back. Refused spots are: outside its room, inside a wall, in a doorway or a door's swing, on top of another piece, in front of a window (for solid pieces), or anywhere that leaves less than **0.68 m** to walk.
+4. **Reset** puts every piece back to the designer layout. **Done** leaves the mode.
+
+Where it is saved: **per user** on the web app (each person has their own layout of each house version). On the standalone viewer it is saved **in this browser only** and is not shared.
+
+A moved piece loses its baked shadow and gets a soft contact shadow instead. The old spot keeps its baked shadow until the house is re-baked. This is a known limit.
+
+### 4. Put the web app online (owner, once)
+
+This is what turns on login, the admin page and "new house". You need to create these accounts; the code cannot do it for you. Keep every value out of Git and out of chat; put them in the Vercel project's Environment Variables.
+
+1. **Neon** (free Postgres): create a project and copy its connection string into `DATABASE_URL`.
+2. **Vercel Blob**: in the Vercel project, Storage, create a **private** Blob store. It gives `BLOB_READ_WRITE_TOKEN`. Also set `STORAGE_DRIVER=blob`.
+3. Choose the **admin username and password** and set `ADMIN_USERNAME` and `ADMIN_PASSWORD` (10+ characters). Names only are listed in `apps/web/.env.example`.
+4. In the Vercel project settings, **Root Directory** is currently `viewer` (the standalone viewer). To run the web app, make a second Vercel project from this repo with Root Directory `apps/web`, or switch this one. Keep the viewer project if you want the old public link to stay up.
+5. After the first deploy, run once from a computer (with the same env vars set):
+   ```bash
+   cd apps/web
+   npm ci
+   npx prisma migrate deploy      # creates the tables
+   npm run seed                   # creates the admin user from ADMIN_USERNAME / ADMIN_PASSWORD
+   npm run upload-house -- https://YOUR-APP.vercel.app house-1 1 ../../viewer/public/house
+   ```
+   The last command uploads the current home as house `house-1`, version 1.
+6. Open `https://YOUR-APP.vercel.app/login` on your phone and sign in as the admin.
+
+Run it on your own computer first if you prefer: `cd apps/web && npm ci && npm run dev`, with a local Postgres and `STORAGE_DRIVER=local` (see `playwright.config.ts` for the test setup).
+
+### 5. Using the web app
+
+**Admin page** (`/admin`, admins only):
+
+| Section | What you do |
+|---|---|
+| **New house** | Give a name and a link name (slug: lower-case letters, digits, dashes, e.g. `sharma-house`). The house is then at `/h/sharma-house`. It is empty until you upload a version. |
+| **Upload a version** | Choose a house folder (the output of `node tools/pack_assets.mjs`, like `viewer/public/house/`). It uploads file by file and commits the version. A committed version never changes. |
+| **Versions** | Switch the **active version** at any time. Rolling back is just switching to an older version. |
+| **New user** | Username (3 to 40 of a-z 0-9 . _ -), password (10+ characters), role Viewer or Admin. |
+| **Give access** | Pick user and house, optionally an expiry date. **Revoke** removes it. A user sees only the houses they were given. |
+
+**Viewers** go to `/login`, sign in, and open their house from the list or the link `/h/<slug>`. A user without access gets "no access", the same message as for a house that does not exist. Five wrong passwords for one username from one address lock login for 15 minutes. Sessions last 14 days.
+
+**Share links** keep working: `/h/<slug>#p=...`. The person opening it must also have access.
+
+### 6. Creating a new home (admin and a computer)
+
+A new home is built, not uploaded as photos. The steps:
+
+1. **Trace the plan** in the editor: `/admin/trace/<houseId>?v=1` (from the admin page, "Trace plan").
+   - Upload the plan image (PNG, JPEG or WebP, 4 MB at most). Optionally upload snap lines made by `.venv/bin/python tools/scan_lines.py plan.png lines.json`.
+   - **Scale**: tap two points on a known length, then type it (`9.83`, `983 cm` or `32'3"`).
+   - **Wall**: tap two opposite corners. **Door / Window**: tap on the wall. **Beam**, **Room**: type the room name, tap two corners. Points snap to traced edges, detected lines and a 5 cm grid. Pinch to zoom, one finger to pan, Undo and Delete are in the bar.
+   - **Save** keeps the trace on the server. **Export** gives `plan_src.json`. The 3D **preview** (dollhouse, no roof) is the screen to check and sign off on.
+2. **Build it** on a computer:
+   ```bash
+   .venv/bin/python tools/build_plan.py --src plan_src.json --base data/plan_src.json --out /tmp/plan.json --no-overlay
+   .venv/bin/python tools/check_overlay.py plan_src.json --base data/plan_src.json   # needs 95% or more
+   ```
+   Furniture comes from room templates (`tools/furnish.py`), then `tools/check_rules.py` checks paths, doors, windows and headroom.
+3. **Sign off** `data/intake.json` (set `signedOff` to a date). The Blender steps refuse to run until it is set.
+4. **Blender build and bake** (about 10 minutes per mode on a laptop), then `node tools/pack_assets.mjs`. See "Rebuild everything from the plan" below.
+5. **Upload** the packed folder as a new version in `/admin`, and give people access.
+
+Steps 2 to 4 need Python, Node and Blender's `bpy`. They cannot run on a phone.
+
+### 7. Check list for the owner
+
+- [ ] Open https://walkthrough-3d.vercel.app on the phone: walk, ▶ tour, ✥ rearrange (drag a chair, try a doorway: it must go red and slide back).
+- [ ] Create Neon and Blob, set the env vars (section 4), deploy `apps/web`, run migrate, seed and upload.
+- [ ] Sign in as admin, create a user, give access, sign in as that user on the phone.
+- [ ] Set `signedOff` in `data/intake.json` before any Blender work.
+
 ## Status
 
 ### Complete
