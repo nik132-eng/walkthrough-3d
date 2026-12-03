@@ -94,6 +94,8 @@ await page.waitForTimeout(500);
 st = await T('raState');
 check('the drop was saved', st.status.saved >= 1 && st.items.some((i) => i.id === chair.id), { store: st.store, saved: st.status.saved, puts: puts.length, items: st.items });
 await T('rearrange', false); await T('teleport', spot.x, spot.y, Math.atan2(-(chair.x - spot.x), -(chair.y - spot.y))); await T('aim', Math.atan2(-(chair.x - spot.x), -(chair.y - spot.y)), -Math.atan((plan.meta.eye - chair.h * 0.55) / Math.hypot(chair.x - spot.x, chair.y - spot.y))); await page.waitForTimeout(200);
+// read the count from a frame drawn after the mode went off (on a slow software-WebGL runner the last frame can still hold the gizmo)
+await T('force'); await page.waitForTimeout(200); await T('force');
 const calls2 = (await T('info')).calls;
 check('draw calls: the moved chair adds only its own meshes and one shadow plane', calls2 - base.calls <= st.pieces.find((p) => p.id === chair.id).meshes + 1, { before: base.calls, selected: calls1, moved: calls2 });
 await page.screenshot({ path: `${prefix}-moved.png` });
@@ -128,8 +130,8 @@ for (const q of room.rects) for (let x = q[0] + 0.3; x < q[2] && !cut; x += 0.25
   if (!r.ok && /0.68 m/.test(r.reason)) cut = { x, z };
 }
 const r2 = cut ? await T('raDrop', big.id, cut.x, cut.z, 0) : null;
-await page.waitForTimeout(700);
-const sofaBack = await T('raPose', big.id);
+let sofaBack = await T('raPose', big.id);
+for (let i = 0; i < 40 && sofaBack && Math.abs(sofaBack.x - big.x) >= 1e-6; i++) { await page.waitForTimeout(250); sofaBack = await T('raPose', big.id); }
 check('a drop that leaves a room without a 0.68 m path is refused', !!r2 && !r2.ok && /0.68 m/.test(r2.reason) && Math.abs(sofaBack.x - big.x) < 1e-6, { at: cut, reason: r2 && r2.reason, toast });
 await T('raSelect', chair.id);
 const p0 = await T('raPose', chair.id);
