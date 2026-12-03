@@ -345,7 +345,7 @@ export class Rearrange {
     tc.addEventListener('change', () => this.dirty());
     tc.addEventListener('dragging-changed', (e) => {
       this.onDrag(e.value);
-      if (e.value) this.before = this.sel ? this.poseOf(this.sel) : null;
+      if (e.value) { this.settle(); this.before = this.sel ? this.poseOf(this.sel) : null; }
       else if (this.sel && this.before) this.drop();
     });
     tc.addEventListener('objectChange', () => {                            // live hint while dragging: footprint rules only
@@ -416,17 +416,26 @@ export class Rearrange {
     return true;
   }
 
+  /** Finish a pending snap-back at once (a refused drop is still red and on its way back): called before the next drag or
+   *  drop, so a late timer can never undo a pose accepted in between and the next drag starts from the real pose. */
+  settle() {
+    clearTimeout(this.backT);
+    const b = this.backFix; this.backFix = null;
+    if (b && this.pieces.get(b.pc.id) === b.pc) { this.place(b.pc, b.from); this.tint(b.pc, false); this.dirty(); }
+  }
+
   /** The drag ended: accept the new pose, or turn red and snap back. */
   drop(p) {
     const pc = this.sel; if (!pc) return { ok: false, reason: 'nothing selected' };
+    this.settle();
     const to = p || this.poseOf(pc), from = this.before || this.poses.get(pc.id) || { x: pc.f.x, z: pc.f.y, rotationY: 0 };
     this.before = null;
     const r = this.rules.check(pc.id, to, this.poses);
     if (!r.ok) {
       this.status.refused++;
       this.place(pc, to); this.tint(pc, true); this.toast(r.reason);
-      clearTimeout(this.backT);
-      this.backT = setTimeout(() => { if (this.pieces.get(pc.id) === pc) { this.place(pc, from); this.dirty(); } }, 450);
+      this.backFix = { pc, from };
+      this.backT = setTimeout(() => this.settle(), 450);
       return r;
     }
     this.place(pc, to);
@@ -438,6 +447,7 @@ export class Rearrange {
 
   turnBy(a) {
     const pc = this.sel; if (!pc) return null;
+    this.settle();
     const p = this.poseOf(pc);
     this.before = p;
     return this.drop({ ...p, rotationY: Math.atan2(Math.sin(p.rotationY + a), Math.cos(p.rotationY + a)) });
