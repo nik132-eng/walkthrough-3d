@@ -8,7 +8,8 @@ const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const viewer = path.resolve(web, "../../viewer");
 const run = (cmd) => execSync(cmd, { cwd: viewer, stdio: "inherit" });
 
-if (!existsSync(path.join(viewer, "node_modules"))) run("npm ci");
+// check for vite itself: a bare node_modules folder (e.g. a build cache) is not an install
+if (!existsSync(path.join(viewer, "node_modules", "vite"))) run("npm ci");
 run("npx vite build --config vite.web.config.js");
 
 // decoders are generic libraries, not house data: they stay public
