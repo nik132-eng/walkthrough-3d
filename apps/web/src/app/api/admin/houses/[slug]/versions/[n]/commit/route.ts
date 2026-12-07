@@ -2,9 +2,7 @@ import { NextResponse } from "next/server";
 import { sameOrigin, SLUG } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { getFile } from "@/lib/storage";
-
-const REQUIRED = ["assets.json", "house.glb", "plan.json", "lightmaps.json", "materials.json"];
+import { commitVersion } from "@/lib/commit";
 
 /** Freezes a version and makes it the one viewers get. Needs the files the viewer loads first. */
 export async function POST(req: Request, { params }: { params: Promise<{ slug: string; n: string }> }) {
@@ -15,19 +13,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (!SLUG.test(slug) || !/^[1-9]\d{0,3}$/.test(n)) return new NextResponse("Bad path", { status: 400 });
   const house = await db.house.findUnique({ where: { slug } });
   if (!house) return new NextResponse("No such house", { status: 404 });
-  const v = await db.houseVersion.findUnique({ where: { houseId_n: { houseId: house.id, n: Number(n) } } });
-  if (!v) return new NextResponse("Nothing uploaded for this version", { status: 404 });
-  if (v.committedAt) return new NextResponse("Already committed", { status: 409 });
-  const missing: string[] = [];
-  for (const f of REQUIRED) {
-    const got = await getFile(`houses/${slug}/v${n}/${f}`);
-    if (!got) missing.push(f);
-    else await got.stream.cancel();
-  }
-  if (missing.length) return NextResponse.json({ error: "Missing files", missing }, { status: 422 });
-  await db.$transaction([
-    db.houseVersion.update({ where: { houseId_n: { houseId: house.id, n: Number(n) } }, data: { committedAt: new Date() } }),
-    db.house.update({ where: { id: house.id }, data: { activeVersion: Number(n), status: "READY" } }),
-  ]);
+  const r = await commitVersion(house, Number(n), true);
+  if (!r.ok) return r.missing ? NextResponse.json({ error: r.error, missing: r.missing }, { status: r.status }) : new NextResponse(r.error, { status: r.status });
   return NextResponse.json({ ok: true, activeVersion: Number(n) });
 }

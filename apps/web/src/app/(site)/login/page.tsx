@@ -13,6 +13,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       </form>
       {error === "1" && <p className="err" role="alert">Wrong username or password.</p>}
       {error === "2" && <p className="err" role="alert">Too many attempts. Wait 15 minutes and try again.</p>}
+      <p>New here? <a href="/signup">Create an account</a></p>
     </>
   );
 }

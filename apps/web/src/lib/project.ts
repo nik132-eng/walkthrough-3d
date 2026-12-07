@@ -1,0 +1,72 @@
+import { randomBytes } from "node:crypto";
+import { db } from "./db";
+import { ROOM_TYPES, validateDoc, type PlanSrc, type RoomType } from "./trace/model";
+
+/* SaaS self-serve: projects are houses with an owner (House.ownerId). */
+
+type U = { id: string; role: "ADMIN" | "VIEWER" };
+export const MAX_PROJECTS = 20;                 // per user
+export const ACTIVE: ("QUEUED" | "BUILDING" | "LIGHTING" | "PACKING" | "REVIEW")[] = ["QUEUED", "BUILDING", "LIGHTING", "PACKING", "REVIEW"];
+export const RUNNING: ("BUILDING" | "LIGHTING" | "PACKING")[] = ["BUILDING", "LIGHTING", "PACKING"];
+export const STYLES = ["warm", "cool", "natural"] as const;
+
+/** May this user change this house (trace, upload, intake, build, invite)? Admins, and the house's owner. */
+export const canEdit = (user: U | null, house: { ownerId: string | null } | null) =>
+  Boolean(user && house && (user.role === "ADMIN" || house.ownerId === user.id));
+
+/** "My Home 2!" -> "my-home-2-k3x9": readable, and the random tail keeps slugs from colliding or being guessed. */
+export function slugFor(name: string) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "home";
+  const tail = Array.from(randomBytes(4), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+  return `${base}-${tail}`;
+}
+
+export type Intake = { levels: 1; style: (typeof STYLES)[number]; roomTypes: Record<string, RoomType>; notes?: string };
+
+/** The intake the owner fills in on /projects/<id>, or the list of problems with it. */
+export function validateIntake(x: unknown): { intake: Intake } | { errors: string[] } {
+  const errors: string[] = [];
+  if (!x || typeof x !== "object" || Array.isArray(x)) return { errors: ["intake must be an object"] };
+  const o = x as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (!["levels", "style", "roomTypes", "notes"].includes(k)) errors.push(`unknown key ${k}`);
+  if (o.levels !== 1) errors.push("levels must be 1 (one floor for now)");
+  if (!STYLES.includes(o.style as never)) errors.push(`style must be one of ${STYLES.join(", ")}`);
+  const rt = o.roomTypes ?? {};
+  if (!rt || typeof rt !== "object" || Array.isArray(rt)) errors.push("roomTypes must be an object");
+  else {
+    const entries = Object.entries(rt as Record<string, unknown>);
+    if (entries.length > 500) errors.push("too many rooms");
+    for (const [id, t] of entries) {
+      if (!/^[a-z][a-z0-9_]{0,39}$/.test(id)) errors.push(`bad room id ${id.slice(0, 40)}`);
+      if (!ROOM_TYPES.includes(t as RoomType)) errors.push(`room ${id.slice(0, 40)}: type must be one of ${ROOM_TYPES.join(", ")}`);
+    }
+  }
+  if (o.notes !== undefined && (typeof o.notes !== "string" || o.notes.length > 1000)) errors.push("notes: text up to 1000 characters");
+  if (errors.length) return { errors: errors.slice(0, 10) };
+  return { intake: { levels: 1, style: o.style as Intake["style"], roomTypes: (rt ?? {}) as Record<string, RoomType>, ...(typeof o.notes === "string" ? { notes: o.notes } : {}) } };
+}
+
+/** Why this trace cannot be built yet (empty = buildable): schema-valid, a scale, at least one room and one wall. */
+export function buildProblems(data: unknown): string[] {
+  if (!data) return ["Nothing traced yet"];
+  const errs = validateDoc(data);
+  if (errs.length) return errs.slice(0, 5);
+  const d = data as PlanSrc;
+  const out: string[] = [];
+  if (!d.editor?.scale) out.push("Set the scale in the trace editor (Scale tool)");
+  if (!d.walls.length) out.push("Trace at least one wall");
+  if (!d.rooms.length) out.push("Name at least one room (Room tool)");
+  return out;
+}
+
+/** The trace a worker gets: room types from the intake written into the rooms (the worker infers missing ones). */
+export function traceWithTypes(data: PlanSrc, intake: Intake | null): PlanSrc {
+  const types = intake?.roomTypes ?? {};
+  return { ...data, rooms: data.rooms.map((r) => (types[r.id] ? { ...r, type: types[r.id] } : r)) };
+}
+
+/** The version the owner is working on: the newest trace (v1 for a new project). */
+export async function workingVersion(houseId: string) {
+  const t = await db.trace.findFirst({ where: { houseId }, orderBy: { version: "desc" }, select: { version: true } });
+  return t?.version ?? 1;
+}
