@@ -114,7 +114,7 @@ function relax(nav, F, need, X, Y, fixed, iters) {
 //   at(t):  { x, y, yaw, pitch, s, progress } where the camera is, and looks, t seconds into the tour
 export function planTour(plan, nav, opts = {}) {
   const o = { ...TOUR, ...opts }, need = o.rule + o.margin;
-  const door = plan.doors.find((d) => d.id === 'd_main') || plan.doors[0], dr = door.rect;
+  const door = plan.doors.find((d) => d.id === ((plan.meta && plan.meta.entry_door) || 'd_main')) || plan.doors[0], dr = door.rect;
   const want = [{ id: 'door', name: 'Main door', pos: [(dr[0] + dr[2]) / 2, (dr[1] + dr[3]) / 2], look: null }];
   for (const [id, v] of Object.entries(plan.views || {})) want.push({ id, name: (plan.rooms.find((r) => r.id === id) || { name: id }).name, pos: v.pos, look: v.look });
   if (want.length < 2) return null;

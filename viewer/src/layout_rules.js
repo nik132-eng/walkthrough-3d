@@ -67,7 +67,16 @@ export function swingHits(door, r) {
 }
 
 // ---------------------------------------------------------------- the 0.68 m path rule (tools/check_paths.py)
-const CELL = 0.05, OX = -1.0, OY = -1.0, GW = Math.round(16.5 / CELL), GH = Math.round(14.5 / CELL);
+const CELL = 0.05;
+let OX = -1.0, OY = -1.0, GW = Math.round(16.5 / CELL), GH = Math.round(14.5 / CELL), START = [9.1, 2.55];
+/** The grid: this repo's house as check_paths.py; a SaaS plan (meta.entry) gets bounds from its walls, as check_paths.py. */
+function setup(plan) {
+  const e = plan.meta && plan.meta.entry;
+  if (!e) { OX = -1.0; OY = -1.0; GW = Math.round(16.5 / CELL); GH = Math.round(14.5 / CELL); START = [9.1, 2.55]; return; }
+  const xs = plan.walls.flatMap((w) => [w.rect[0], w.rect[2]]), ys = plan.walls.flatMap((w) => [w.rect[1], w.rect[3]]);
+  OX = Math.min(...xs) - 1.0; OY = Math.min(...ys) - 1.0;
+  GW = Math.floor((Math.max(...xs) - OX + 1.0) / CELL); GH = Math.floor((Math.max(...ys) - OY + 1.0) / CELL); START = e;
+}
 const px = (v, o) => (v - o) / CELL;
 
 function fillRect(g, r) {
@@ -113,11 +122,12 @@ function sqDist(blocked) {
 
 /** Static part of the path grid: collision segments, walls at body height, stair runs and every solid piece that cannot move. */
 function baseGrid(plan) {
+  setup(plan);
   const g = new Uint8Array(GW * GH);
   for (const s of plan.collision.segments) line(g, s);   // walls, open door leaves, verandah columns (no furniture)
   for (const w of plan.walls) if (w.z0 <= 1.0 && w.z1 >= 0.5) fillRect(g, w.rect);
   for (const f of plan.furniture) if (solid(f) && !isMovable(f)) fillRect(g, designRect(f));
-  for (const st of plan.stairs) for (const run of st.runs) {
+  for (const st of plan.stairs || []) for (const run of st.runs) {
     const r = run.rect.slice();
     if (run.id === 'upper') r[1] = st.headroom_block_from_y;
     fillRect(g, r);
@@ -127,12 +137,13 @@ function baseGrid(plan) {
 
 /** check_paths.check(width) with the movable pieces at their layout poses: { roomId: reachable }. */
 export function pathCheck(plan, poses, width = PATH_WIDTH, base = baseGrid(plan)) {
+  setup(plan);
   const g = base.slice();
   for (const f of plan.furniture) if (solid(f) && isMovable(f)) fillRect(g, footprint(f, poses.get(f.id)));
   const d2 = sqDist(g), lim = (width / 2 / CELL) ** 2 - 1e-6;
   const free = (k) => d2[k] >= lim;
   const lab = new Int32Array(GW * GH);
-  const start = Math.floor(px(2.55, OY)) * GW + Math.floor(px(9.1, OX));   // just inside the main door
+  const start = Math.floor(px(START[1], OY)) * GW + Math.floor(px(START[0], OX));   // just inside the main door
   const res = {};
   if (free(start)) {
     const q = [start]; lab[start] = 1;
@@ -172,7 +183,7 @@ export function carriedBy(plan) {
 /** Keep only entries that name a movable piece of this plan and carry finite numbers inside the plot. */
 export function cleanLayout(plan, items) {
   const byId = new Map(plan.furniture.map((f) => [f.id, f]));
-  const P = plan.site.plot, out = new Map();
+  const P = plan.site ? plan.site.plot : plan.floor_slabs[0], out = new Map();
   for (const it of Array.isArray(items) ? items : []) {
     const f = it && byId.get(it.id);
     if (!f || !isMovable(f) || ![it.x, it.z, it.rotationY].every(Number.isFinite)) continue;
@@ -189,7 +200,7 @@ export class LayoutRules {
     this.rooms = Object.fromEntries(plan.rooms.map((r) => [r.id, r.rects]));
     this.walls = plan.walls.filter((w) => w.z0 <= 1.0 && w.z1 >= 0.5).map((w) => w.rect).concat(plan.columns || []);
     // the stair runs where they block a person (the low end of the upper flight is open below: the dining table stands there)
-    this.stairs = plan.stairs.flatMap((st) => st.runs.map((r) => (r.id === 'upper' ? [r.rect[0], st.headroom_block_from_y, r.rect[2], r.rect[3]] : r.rect)));
+    this.stairs = (plan.stairs || []).flatMap((st) => st.runs.map((r) => (r.id === 'upper' ? [r.rect[0], st.headroom_block_from_y, r.rect[2], r.rect[3]] : r.rect)));
     this.base = baseGrid(plan);
     // pairs that already overlap in the designer layout stay allowed (chairs drawn close together)
     this.allowed = new Set();

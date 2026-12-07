@@ -112,14 +112,15 @@ export class Nav {
     this.plan = plan;
     this.R = plan.meta.radius;
     this.buildGround();
-    this.buildBasement();
+    if (plan.basement) this.buildBasement();                  // a SaaS house (tools/generic_plan.py) has one level only
   }
 
   inRect(x, y, r, pad = 0) { return inR(x, y, r, pad); }
-  onStairArea(x, y) { const s = this.st; return inR(x, y, s.lo) || inR(x, y, s.la) || inR(x, y, s.up); }
+  onStairArea(x, y) { const s = this.st; return !!s && (inR(x, y, s.lo) || inR(x, y, s.la) || inR(x, y, s.up)); }
 
   // ---------------------------------------------------------------- ground level
   buildGround() {
+    if (!this.plan.basement) { this.buildGroundGeneric(); return; }
     const plan = this.plan;
     const segs = plan.collision.segments.map((s) => s.slice());
     // the collision list closes the top of the verandah steps; the viewer walks down them
@@ -191,6 +192,41 @@ export class Nav {
     G.keepConnected(8.0, 3.2);                                                         // keep only what connects to the living room
   }
 
+  // a single-floor SaaS house: walls, door leaves and solid furniture; walkable only inside the house (outside is 0.45 m or
+  // more below the floor, with no steps), connected to the entry. No stair, basement, verandah or plot.
+  buildGroundGeneric() {
+    const plan = this.plan, segs = plan.collision.segments.map((s) => s.slice());
+    for (const f of plan.furniture) if (f.solid) segs.push(...rectSegs([f.x - f.w / 2, f.y - f.d / 2, f.x + f.w / 2, f.y + f.d / 2]));
+    const H = plan.floor_slabs[0];
+    segs.push(...rectSegs(H));                                  // outside doors close at the slab edge: no stepping off the plinth
+    this.ground = segs;
+    this.st = null; this.stair = []; this.steps = null;
+    this.plot = H;
+    const c = 0.1, ox = H[0] - 0.25, oy = H[1] - 0.25;
+    const G = (this.G = new Grid(ox, oy, Math.ceil((H[2] - H[0] + 0.5) / c), Math.ceil((H[3] - H[1] + 0.5) / c), c));
+    const pad = this.R + 0.02;
+    for (const s of segs) {
+      const x0 = Math.floor((Math.min(s[0], s[2]) - pad - ox) / c), x1 = Math.ceil((Math.max(s[0], s[2]) + pad - ox) / c);
+      const y0 = Math.floor((Math.min(s[1], s[3]) - pad - oy) / c), y1 = Math.ceil((Math.max(s[1], s[3]) + pad - oy) / c);
+      const dx = s[2] - s[0], dy = s[3] - s[1], len2 = dx * dx + dy * dy;
+      for (let j = Math.max(0, y0); j <= Math.min(G.gh - 1, y1); j++) {
+        for (let i = Math.max(0, x0); i <= Math.min(G.gw - 1, x1); i++) {
+          const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
+          let t = len2 > 0 ? ((px - s[0]) * dx + (py - s[1]) * dy) / len2 : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const ex = px - (s[0] + dx * t), ey = py - (s[1] + dy * t);
+          if (ex * ex + ey * ey < pad * pad) G.blocked[j * G.gw + i] = 1;
+        }
+      }
+    }
+    for (let j = 0; j < G.gh; j++) for (let i = 0; i < G.gw; i++) {
+      const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
+      if (!this.indoor(px, py) && !plan.doors.some((d) => inR(px, py, d.rect, 0.05))) G.blocked[j * G.gw + i] = 1;
+    }
+    const e = plan.meta.entry || Object.values(plan.views)[0].pos, s0 = G.nearestFree(e[0], e[1], 2.0) || e;
+    G.keepConnected(s0[0], s0[1]);
+  }
+
   // ---------------------------------------------------------------- basement level
   buildBasement() {
     const b = this.plan.basement, R = this.R;
@@ -244,7 +280,8 @@ export class Nav {
       return s.h[0] + (s.h[1] - s.h[0]) * clamp01((s.lo[2] - x) / (s.lo[2] - s.lo[0]));
     }
     const gz = this.plan.meta.ground_z;
-    if (inR(x, y, this.steps)) return gz * clamp01((x - this.steps[0]) / (this.steps[2] - this.steps[0]));
+    if (!this.plan.basement) return inR(x, y, this.plot) ? 0 : gz;                  // SaaS house: one floor on its plinth
+    if (this.steps && inR(x, y, this.steps)) return gz * clamp01((x - this.steps[0]) / (this.steps[2] - this.steps[0]));
     return this.indoor(x, y) ? 0 : gz;
   }
   indoor(x, y) { for (const r of this.plan.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return true; return false; }
@@ -317,6 +354,7 @@ export class Nav {
       this.resolve(p, state.onStair ? this.stair : this.ground);
       state.x = p.x; state.y = p.y;
       const s = this.st;
+      if (!s) continue;
       if (!state.onStair && inR(p.x, p.y, s.lo) && p.x < this.entryX - 0.02) state.onStair = true;
       else if (state.onStair && p.x > this.entryX + 0.02 && !inR(p.x, p.y, s.up) && !inR(p.x, p.y, s.la)) state.onStair = false;
       // down through D2 onto the basement stair platform
@@ -329,7 +367,7 @@ export class Nav {
   }
 
   // ---------------------------------------------------------------- queries on the current level
-  grid(level) { return level === 'b' ? this.B : this.G; }
+  grid(level) { return level === 'b' && this.B ? this.B : this.G; }
   free(x, y, level = 'g') { return this.grid(level).free(x, y); }
   nearestFree(x, y, maxR = 1.5, level = 'g') { return this.grid(level).nearestFree(x, y, maxR); }
   path(from, to, level = 'g') { return this.grid(level).path(from, to); }
@@ -349,6 +387,7 @@ export class Nav {
       return a && b ? a.concat([[px, this.gEnter + 0.04]], b) : null;
     }
     if (lvl === 'b') return this.path([state.x, state.y], [target.x, target.y], 'b');
+    if (!this.st) return this.path([state.x, state.y], [target.x, target.y]);
     const s = this.st, c = this.center, pts = [];
     const here = [state.x, state.y];
     if (state.onStair) {
@@ -376,14 +415,14 @@ export class Nav {
 
   // the room (or pseudo room) under a point on a level; null when nowhere in particular
   roomAt(x, y, level = 'g') {
-    if (level === 'b') {
+    if (level === 'b' && this.plan.basement) {
       for (const r of this.plan.basement.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return r;
       if (inR(x, y, this.ramp, 0.05)) return { id: 'ramp', name: 'Vehicle ramp', written_size: '' };
       if (inR(x, y, this.road)) return { id: 'road', name: 'Road', written_size: '' };
       return null;
     }
     for (const r of this.plan.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return r;
-    if (inR(x, y, this.plot)) return { id: 'outside', name: 'Outside', written_size: '' };
+    if (this.plan.basement && inR(x, y, this.plot)) return { id: 'outside', name: 'Outside', written_size: '' };
     return null;
   }
 }
