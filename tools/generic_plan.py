@@ -89,13 +89,14 @@ def door_sides(d, off):
 
 
 def entry(plan):
-    """Just inside the widest door that has a room on one side only (the front door); else the first room's view."""
+    """Just inside the widest door between a room and the outside or a verandah (the front door); else the first room's view."""
     best = None
     for d in plan["doors"]:
         a, b = door_sides(d, 0.5)
         ra, rb = room_at(plan, *a), room_at(plan, *b)
-        if (ra is None) != (rb is None) and (best is None or d["width"] > best[0]["width"]):
-            best = (d, a if ra else b)
+        out_a, out_b = (ra is None or ra["type"] == "verandah"), (rb is None or rb["type"] == "verandah")   # a porch counts as outside
+        if out_a != out_b and (best is None or d["width"] > best[0]["width"]):
+            best = (d, b if out_a else a)
     if best:
         return best[0]["id"], [round(best[1][0], 3), round(best[1][1], 3)]
     v = plan["views"][plan["rooms"][0]["id"]]

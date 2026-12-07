@@ -10,7 +10,8 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-plan = json.loads((ROOT / (sys.argv[1] if len(sys.argv) > 1 and __name__ == "__main__" else "data/plan.json")).read_text())
+_PLAN = ROOT / (sys.argv[1] if len(sys.argv) > 1 and __name__ == "__main__" else "data/plan.json")
+plan = json.loads(_PLAN.read_text()) if _PLAN.exists() else None     # callers (check_rules) set check_paths.plan themselves
 CELL = 0.05
 OX, OY = -1.0, -1.0
 W, H = int(16.5 / CELL), int(14.5 / CELL)
