@@ -13,7 +13,9 @@ export type Wall = { id: string; rect: Rect; z0?: number; z1?: number };
 export type Header = { id: string; rect: Rect; z0: number; z1: number };
 export type Win = { id: string; tag: string; rect: Rect; sill: number; head: number };
 export type Door = { id: string; tag: string; rect: Rect; head: number; state: "open" | "closed"; hinge: Pt; leaf_end: Pt };
-export type Room = { id: string; name: string; written_size?: string; rects: Rect[]; ceiling: number; floor: string; label: Pt };
+export const ROOM_TYPES = ["bedroom", "living", "kitchen", "dining", "toilet", "pooja", "wash", "lobby", "verandah", "other"] as const;
+export type RoomType = (typeof ROOM_TYPES)[number];
+export type Room = { id: string; name: string; written_size?: string; rects: Rect[]; ceiling: number; floor: string; label: Pt; type?: RoomType };
 export type EditorMeta = { scale?: { a: Pt; b: Pt; m: number }; grid?: Pt; lines_sha256?: string };
 export type PlanSrc = {
   $schema?: string; format: "plan_src/1"; image?: string; px_per_m: number; origin: Pt;

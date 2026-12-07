@@ -63,7 +63,8 @@
       "properties": { "id": { "$ref": "#/$defs/id" }, "name": { "type": "string", "maxLength": 80 }, "written_size": { "type": "string", "maxLength": 40 },
                       "rects": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "#/$defs/rect" } },
                       "ceiling": { "$ref": "#/$defs/z" }, "floor": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
-                      "label": { "$ref": "#/$defs/point" } }
+                      "label": { "$ref": "#/$defs/point" },
+                      "type": { "enum": ["bedroom", "living", "kitchen", "dining", "toilet", "pooja", "wash", "lobby", "verandah", "other"] } }
     }
   }
 }

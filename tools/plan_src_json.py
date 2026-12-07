@@ -22,6 +22,22 @@ DEFAULTS = {"slab": 3.0, "slab_t": 0.15, "door_head": 2.1, "ground_z": -0.6, "ri
 
 L = list
 
+# optional "type" of a room (schemas/plan_src.schema.json); room_type() infers it from the name when missing
+ROOM_TYPES = ("bedroom", "living", "kitchen", "dining", "toilet", "pooja", "wash", "lobby", "verandah", "other")
+_TYPE_WORDS = (("bed", "bedroom"), ("living", "living"), ("hall", "living"), ("lounge", "living"), ("kitchen", "kitchen"),
+               ("dining", "dining"), ("toilet", "toilet"), ("bath", "toilet"), ("wc", "toilet"), ("pooja", "pooja"),
+               ("puja", "pooja"), ("wash", "wash"), ("utility", "wash"), ("lobby", "lobby"), ("passage", "lobby"),
+               ("corridor", "lobby"), ("verandah", "verandah"), ("veranda", "verandah"), ("balcony", "verandah"),
+               ("porch", "verandah"))
+
+
+def room_type(room):
+    """The room's "type", or one inferred from its name by keyword (case-insensitive), else "other"."""
+    if room.get("type") in ROOM_TYPES:
+        return room["type"]
+    name = str(room.get("name", "")).lower()
+    return next((t for w, t in _TYPE_WORDS if w in name), "other")
+
 
 # ------------------------------------------------------------------------------------------------ module -> JSON
 def from_module(S, image="plan/floor-plan.png", basement_image="plan/basement-plan.png"):
@@ -91,6 +107,7 @@ def namespace(doc):
     S.DOORS = [(d["id"], d["tag"], *d["rect"], d["head"], d["state"], T(d["hinge"]), T(d["leaf_end"])) for d in doc["doors"]]
     S.ROOMS = [(r["id"], r["name"], r.get("written_size", ""), [T(q) for q in r["rects"]], r["ceiling"], r["floor"], T(r["label"]))
                for r in doc["rooms"]]
+    S.ROOM_TYPES = {r["id"]: room_type(r) for r in doc["rooms"]}
     S.FLOOR_SLABS = [T(q) for q in doc["floor_slabs"]] if "floor_slabs" in doc else [_bbox(doc["walls"])]
     S.ROOF_SLABS = [T(q) for q in doc["roof_slabs"]] if "roof_slabs" in doc else [_grow(_bbox(doc["walls"]), 0.14 * S.PX_PER_M)]
     S.COLUMNS = [T(q) for q in doc.get("columns", [])]
