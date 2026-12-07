@@ -20,6 +20,7 @@ Current milestone: M3 (click-to-trace editor) on branch `ccr-7688400a-m2plo3`, w
   - Payload: viewer and house bundle untouched (no `viewer/` changes; house 13.8 MB).
 
 - SaaS beta, web half (branch `saas-web`): `/signup`, `/projects`, `/projects/<id>` (plan + exterior upload, intake with room types, preview + walk mode, Build, 5 s status, invite), owner may use the trace editor/API (own newest version only), `BuildJob` + worker API `/api/worker/jobs/*` (Bearer `WORKER_TOKEN`, SKIP LOCKED claim, 3 h requeue, `APPROVAL_REQUIRED`), admin approve/retry. Migration `20261207145642_saas`; `tests/saas.spec.ts` (6) + 18 existing pass.
+- SaaS beta, worker half (branch `saas-worker`): `tools/generic_plan.py` (any single-floor trace -> full plan.json: room types, furniture templates, lights, views), `blender/shell_generic.py` + `WALK_PLAN/WALK_OUT/WALK_INTAKE` job dirs, viewer copes with one level, `worker/run.py --api URL --loop [--fast]` (+ Dockerfile, README, `worker/test_fake_api.py` 17/17). End to end on the real web app (2026-12-07): sign up -> project -> plan + trace -> Build -> worker (79 s, `--fast`, 4 CPU) -> READY -> `/h/<slug>` renders at 390 px, no errors. Not verified: Docker image build, GPU bake, full-quality bake time, real phone.
 
 ## Next
 - Owner (to go live): Neon `DATABASE_URL`, Vercel private Blob token, house slug/name, admin login (Vercel env vars). Vercel Root Directory `apps/web`; then `prisma migrate deploy`, seed, upload-house, phone check.
