@@ -7,6 +7,7 @@ tiling textures) and lm (lightmap atlas, filled in later by the baker).
 """
 import json
 import math
+import os
 import pathlib
 
 import bmesh
@@ -14,17 +15,35 @@ import bpy
 from mathutils import Matrix, Vector
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "blender" / "out"
-PLAN = json.loads((ROOT / "data" / "plan.json").read_text())
+# A SaaS build job (worker/run.py) works in its own folder: WALK_PLAN is its plan.json, WALK_OUT its output folder and
+# WALK_INTAKE its intake.json. Without WALK_PLAN everything is this repo's house, as before.
+JOB = bool(os.environ.get("WALK_PLAN"))
+PLAN_FILE = pathlib.Path(os.environ["WALK_PLAN"]) if JOB else ROOT / "data" / "plan.json"
+OUT = pathlib.Path(os.environ["WALK_OUT"]) if JOB and os.environ.get("WALK_OUT") else ROOT / "blender" / "out"
+TEX = ROOT / "blender" / "out" / "tex"          # procedural textures (textures.py) are the same for every house
+PLAN = json.loads(PLAN_FILE.read_text())
+GENERIC = not PLAN.get("basement")               # a SaaS house: single floor, no basement, site or verandah extras
+
+
+def intake_file():
+    """data/intake.json for this repo's house. A job reads only its own intake (WALK_INTAKE, required with WALK_PLAN), so
+    setting WALK_INTAKE alone never unlocks the house's gate."""
+    if JOB:
+        if PLAN_FILE.resolve() == (ROOT / "data" / "plan.json").resolve():
+            raise SystemExit("Blocked: WALK_PLAN is this repo's data/plan.json; that house is gated by data/intake.json.")
+        if not os.environ.get("WALK_INTAKE"):
+            raise SystemExit("Blocked: WALK_PLAN is set but WALK_INTAKE (the job's intake.json) is not.")
+        return pathlib.Path(os.environ["WALK_INTAKE"])
+    return ROOT / "data" / "intake.json"
 
 
 def require_signoff():
-    """Stop before any Blender step until the owner has signed off data/intake.json (docs/intake-template.md)."""
+    """Stop before any Blender step until the owner has signed off the intake (docs/intake-template.md)."""
     import re
-    f = ROOT / "data" / "intake.json"
+    f = intake_file()
     ok = f.is_file() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", json.loads(f.read_text()).get("signedOff", ""))
     if not ok:
-        raise SystemExit("Blocked: data/intake.json is missing or not signed off. The owner approves the intake and plan overlay, then signedOff is set to the date (YYYY-MM-DD).")
+        raise SystemExit(f"Blocked: {f} is missing or not signed off. The owner approves the intake and plan overlay, then signedOff is set to the date (YYYY-MM-DD).")
 
 
 class Builder:

@@ -4,6 +4,8 @@
 //   lm/*_{mode}.ktx2 lightmaps, UASTC (no mipmaps); lm/*_{mode}_lo.webp 256 px previews
 //   plan.json, materials.json, lightmaps.json, assets.json
 // usage: node tools/pack_assets.mjs [--skip-glb] [--skip-tex]
+// A SaaS build job (worker/run.py) packs its own folders: env PACK_SRC (Blender output), PACK_DST (bundle folder),
+// PACK_PLAN (its plan.json); textures still come from blender/out/tex (PACK_TEX to override); the decoders are not copied.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,11 +17,14 @@ import draco3d from 'draco3dgltf';
 import sharp from 'sharp';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'blender/out');
-const DST = path.join(ROOT, 'viewer/public/house');
+const JOB = !!process.env.PACK_DST;
+const SRC = process.env.PACK_SRC || path.join(ROOT, 'blender/out');
+const DST = process.env.PACK_DST || path.join(ROOT, 'viewer/public/house');
+const TEXSRC = process.env.PACK_TEX || path.join(ROOT, 'blender/out/tex');
+const PLANSRC = process.env.PACK_PLAN || path.join(ROOT, 'data/plan.json');
 const PUB = path.join(ROOT, 'viewer/public');
 const BASISU = path.join(ROOT, 'tools/node_modules/.bin/basisu');
-const TMP = path.join(ROOT, 'renders/tmp/pack');
+const TMP = JOB ? path.join(SRC, 'tmp-pack') : path.join(ROOT, 'renders/tmp/pack');
 const args = new Set(process.argv.slice(2));
 for (const d of [DST, path.join(DST, 'tex'), path.join(DST, 'lm'), TMP]) fs.mkdirSync(d, { recursive: true });
 
@@ -41,8 +46,8 @@ if (!args.has('--skip-glb')) {
 }
 
 if (!args.has('--skip-tex')) {
-  for (const f of fs.readdirSync(path.join(SRC, 'tex')).filter((f) => f.endsWith('.png'))) {
-    basis(path.join(SRC, 'tex', f), path.join(DST, 'tex'), ['-mipmap', '-q', '220']);
+  for (const f of fs.readdirSync(TEXSRC).filter((f) => f.endsWith('.png'))) {
+    basis(path.join(TEXSRC, f), path.join(DST, 'tex'), ['-mipmap', '-q', '220']);
   }
   console.log('textures', fs.readdirSync(path.join(DST, 'tex')).length);
 }
@@ -57,11 +62,18 @@ for (const mode of Object.keys(info)) {
   }
 }
 
-fs.copyFileSync(path.join(ROOT, 'data/plan.json'), path.join(DST, 'plan.json'));
+fs.copyFileSync(PLANSRC, path.join(DST, 'plan.json'));
 fs.copyFileSync(path.join(SRC, 'materials.json'), path.join(DST, 'materials.json'));
 fs.copyFileSync(path.join(SRC, 'lightmaps.json'), path.join(DST, 'lightmaps.json'));
 fs.writeFileSync(path.join(DST, 'assets.json'), JSON.stringify({ glb: 'house.glb', tex: 'ktx2', lm: 'ktx2', lmLo: 'webp' }));
 
+if (JOB) {
+  let n = 0;
+  const walkJ = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walkJ(path.join(d, e.name)) : (n += fs.statSync(path.join(d, e.name)).size)));
+  walkJ(DST);
+  console.log(`bundle total ${(n / 1048576).toFixed(2)} MB`);
+  process.exit(0);
+}
 // decoders the viewer needs at runtime
 const three = path.join(ROOT, 'viewer/node_modules/three/examples/jsm/libs');
 for (const [dir, files] of [['draco', ['gltf/draco_decoder.js', 'gltf/draco_decoder.wasm', 'gltf/draco_wasm_wrapper.js']],

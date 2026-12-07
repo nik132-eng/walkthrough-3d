@@ -768,7 +768,7 @@ def movable_owner(items):
 
 def build_furniture(B):
     owner = movable_owner(PLAN["furniture"])          # ground floor only: the basement pieces stay fixed
-    for f in PLAN["furniture"] + PLAN["basement"].get("furniture", []):
+    for f in PLAN["furniture"] + (PLAN.get("basement") or {}).get("furniture", []):
         B.item = owner.get(f["id"], "")
         GEN[f["type"]](Piece(B, f))
     B.item = ""

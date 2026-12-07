@@ -221,6 +221,12 @@ async function boot() {
   const j = (f) => fetch(BASE + f).then((r) => r.json());
   [plan, matDefs, lmInfo, assets] = await Promise.all([j('plan.json'), j('materials.json'), j('lightmaps.json'), j('assets.json')]);
   nav = new Nav(plan);
+  if (!plan.basement) {                                   // a SaaS house (tools/generic_plan.py): bounds and orbit from its slab
+    const H = plan.floor_slabs[0], cx = (H[0] + H[2]) / 2, cy = (H[1] + H[3]) / 2, r = Math.max(H[2] - H[0], H[3] - H[1]);
+    MAP_HOUSE = [H[0] - 0.4, H[1] - 0.4, H[2] + 0.4, H[3] + 0.4];
+    ORBIT_HOME = { pos: [cx + r * 1.1, 1.2 + r * 0.6, cy + r * 1.3], target: [cx, 1.2, cy] };
+  }
+  if (!lmInfo.evening) $('mode').style.display = 'none';   // fast bakes have the day lightmaps only
   total = 100 + Object.keys(lmInfo.day.maps).length * 2;
   readHash();
   const draco = new DRACOLoader().setDecoderPath('/draco/');
@@ -255,8 +261,8 @@ async function boot() {
   });
   RA.load().then((n) => { if (n) toast(`Your furniture layout (${n} moved)`); }).catch((e) => console.warn('layout', e)).finally(() => { window.__tour.layoutReady = true; });
   loadLightmaps(S.mode, 'hi').then(() => {           // then full quality, then (desktop only) the other time of day
-    if (MOBILE) return null;
     const other = S.mode === 'day' ? 'evening' : 'day';
+    if (MOBILE || !lmInfo[other]) return null;
     return loadLightmaps(other, 'lo').then(() => loadLightmaps(other, 'hi'));
   }).catch((e) => console.warn('lightmap load', e));
 }
@@ -271,7 +277,7 @@ const EXTRA_VIEWS = {
   outside: { level: 'g', pos: [15.2, 3.4], look: [9.5, 3.2] },
 };
 function jump(room) {
-  const v = EXTRA_VIEWS[room] || plan.views[room];
+  const v = (plan.basement && EXTRA_VIEWS[room]) || plan.views[room];
   if (!v) return;
   stopTour();
   if (S.orbit) exitOrbit(false);
@@ -290,14 +296,14 @@ function jump(room) {
 // phones keep one time of day in GPU memory: load the other on demand and free the one just left
 function freeMode(mode) { const g = lm[mode]; if (!g) return; for (const t of Object.values(g)) t.dispose(); delete lm[mode]; }
 async function ensureMode(mode) {
-  if (!MOBILE || lm[mode]) return;
+  if (!MOBILE || lm[mode] || !lmInfo[mode]) return;
   try { await loadLightmaps(mode, 'lo'); } catch (e) { console.warn('lightmaps', e); return; }
   freeMode(mode === 'day' ? 'evening' : 'day');
   loadLightmaps(mode, 'hi').catch((e) => console.warn('lightmap hi', e));
 }
 
 function buildUI() {
-  const chips = [...plan.rooms, { id: 'outside', name: 'Outside' }, ...plan.basement.rooms];
+  const chips = [...plan.rooms, ...(plan.basement ? [{ id: 'outside', name: 'Outside' }, ...plan.basement.rooms] : [])];   // a SaaS house: its rooms only
   for (const r of chips) {
     const b = document.createElement('button');
     b.textContent = r.name; b.dataset.room = r.id;
@@ -334,13 +340,14 @@ function buildUI() {
     const r = map.getBoundingClientRect();
     const [x, y] = mapToPlan((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
     const room = nav.roomAt(x, y, S.level);
-    if (room && (EXTRA_VIEWS[room.id] || plan.views[room.id])) jump(room.id);
+    if (room && ((plan.basement && EXTRA_VIEWS[room.id]) || plan.views[room.id])) jump(room.id);
     e.stopPropagation();
   });
 }
 
 // plan bounds shown on the minimap (x0, y0, x1, y1): the house, the plot when you are outside, the basement and the road below it
-const MAP_HOUSE = [-0.4, -1.3, 12.7, 12.5], MAP_PLOT = [-4.8, -3.0, 17.2, 14.4], MAP_BSMT = [-0.4, -6.4, 10.6, 11.6];
+let MAP_HOUSE = [-0.4, -1.3, 12.7, 12.5];   // a SaaS house: its slab + 0.4 m (set in boot)
+const MAP_PLOT = [-4.8, -3.0, 17.2, 14.4], MAP_BSMT = [-0.4, -6.4, 10.6, 11.6];
 function mapBounds() {
   if (S.level === 'b') return MAP_BSMT;
   const r = nav.roomAt(S.x, S.y, 'g');
@@ -374,8 +381,8 @@ function drawMap() {
     for (const r of plan.rooms) for (const q of r.rects) box(q, hi(r));
     for (const wl of plan.walls) wall(wl.rect);
     g.strokeStyle = 'rgba(28,26,24,0.35)'; g.lineWidth = 1;
-    for (const run of plan.stairs[0].runs) box(run.rect, null, 'rgba(28,26,24,0.35)');
-    box(plan.verandah.steps.rect, null, 'rgba(28,26,24,0.5)');
+    for (const st of plan.stairs || []) for (const run of st.runs) box(run.rect, null, 'rgba(28,26,24,0.35)');
+    if (plan.verandah) box(plan.verandah.steps.rect, null, 'rgba(28,26,24,0.5)');
   }
   if (path && path.length) {
     g.strokeStyle = 'rgba(185,96,58,0.9)'; g.lineWidth = 2; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(X(S.x), Y(S.y));
@@ -411,10 +418,10 @@ function readHash() {
     const f = nav.nearestFree(p[0], p[1], 3, lvl);
     if (f) { S.level = lvl; S.x = f[0]; S.y = f[1]; S.yaw = p[2]; S.pitch = Math.max(-1.2, Math.min(1.2, p[3])); S.h = nav.height(f[0], f[1], S); }
   } else {
-    const v = plan.views.living;
+    const v = plan.views.living || Object.values(plan.views)[0];
     S.x = v.pos[0]; S.y = v.pos[1]; S.yaw = Math.atan2(-(v.look[0] - v.pos[0]), -(v.look[1] - v.pos[1]));
   }
-  if (q.get('m') === 'evening') S.mode = 'evening';
+  if (q.get('m') === 'evening' && lmInfo.evening) S.mode = 'evening';
   const o = (q.get('o') || '').split(',').map(Number);
   if (o.length === 6 && o.every(Number.isFinite)) pendingOrbit = o;
   const i = plan.style.variants.findIndex((v) => v.id === q.get('s'));
@@ -516,7 +523,7 @@ let hashT = 0;
 function writeHashSoon() { clearTimeout(hashT); hashT = setTimeout(() => plan && writeHash(), 400); }
 
 // ---------------------------------------------------------------- outside (orbit) view
-const ORBIT_HOME = { pos: [31, 3.4, -6.5], target: [6.5, 1.2, 5.6] };   // the exterior reference's viewpoint, looking at the house
+let ORBIT_HOME = { pos: [31, 3.4, -6.5], target: [6.5, 1.2, 5.6] };   // the exterior reference's viewpoint, looking at the house (a SaaS house: set in boot)
 function enterOrbit(pose) {
   if (S.orbit) return;
   stopTour();
