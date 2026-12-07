@@ -85,8 +85,9 @@ def payload_bytes(root):
     return sum(p.stat().st_size for p in (root / "viewer/public/house").rglob("*") if p.is_file())
 
 
-def run(plan, root=ROOT):
-    """Return a list of failure strings, each naming the item and where it is."""
+def run(plan, root=ROOT, repo=True):
+    """Return a list of failure strings, each naming the item and where it is. repo=False (a SaaS job's plan): skip the
+    rules about this repo's own files (viewer/public/house payload, data/plan_src.json trace and overlay)."""
     out = []
     furn = plan["furniture"]
     solids = [f for f in furn if solid(f)]
@@ -138,6 +139,8 @@ def run(plan, root=ROOT):
 
     lit = {light["room"] for light in plan["lights"]}
     out += [f"lights: room {r} has no light" for r in rooms if r not in lit]
+    if not repo:
+        return out
 
     ktx = [p for p in (root / "viewer/public/house").rglob("*.ktx2") if p.stat().st_size < 1024]
     if ktx:
@@ -166,11 +169,18 @@ def trace_rules(root=ROOT):
 
 
 def main(argv):
+    job = "--job" in argv                    # a SaaS job's plan.json: no repo payload/trace rules, no house waivers
+    argv = [a for a in argv if a != "--job"]
     path = pathlib.Path(argv[1]) if len(argv) > 1 else ROOT / "data/plan.json"
     plan = json.loads(path.read_text())
     wf = ROOT / "data/rule_waivers.json"
-    waived = json.loads(wf.read_text()) if wf.exists() else {}      # {"failure text": "why the owner accepts it"}
-    fails = run(plan)
+    waived = json.loads(wf.read_text()) if wf.exists() and not job else {}      # {"failure text": "why the owner accepts it"}
+    fails = run(plan, repo=not job)
+    if job:
+        for m in fails:
+            print("FAIL   " + m)
+        print(f"check_rules --job: {len(fails)} failing")
+        return 1 if fails else 0
     bad = [m for m in fails if m not in waived]
     for m in fails:
         print(("WAIVED " if m in waived else "FAIL   ") + m + (f"  [{waived[m]}]" if m in waived else ""))

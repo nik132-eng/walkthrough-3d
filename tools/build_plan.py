@@ -10,6 +10,9 @@ usage: build_plan.py                                  plan_src.py -> data/plan.j
          --base: fill the sections the trace lacks (stairs, basement, site...) from a full plan_src.json
          --geometry-only: walls, doors, windows, rooms, slabs only (no furniture, lights, views: design_src.py is
            written for the current house)
+         --style warm|cool|natural: finish preset put first (generic route only)
+       A --src without stair, verandah, basement and site (an editor export of a new house) takes the generic route
+       (tools/generic_plan.py): room types, template furniture, lights, one view per room, entry, style, collision.
 """
 import argparse
 import json
@@ -348,6 +351,7 @@ def main(argv):
     ap.add_argument("--out", help="plan.json to write (default data/plan.json)")
     ap.add_argument("--no-overlay", action="store_true", help="skip docs/overlay*.png")
     ap.add_argument("--geometry-only", action="store_true", help="no furniture, lights, views, basement or site")
+    ap.add_argument("--style", help="generic route: finish preset first (warm, cool, natural)")
     a = ap.parse_args(argv)
     if a.base and not a.src:
         ap.error("--base needs --src")
@@ -355,6 +359,11 @@ def main(argv):
         use_json(a.src, a.base)
     GEOMETRY_ONLY = a.geometry_only or not (S.STAIR and S.VERANDAH and S.EXT_STAIR and S.SITE and getattr(S, "HAS_BASEMENT", True))
     plan = build()
+    generic = GEOMETRY_ONLY and not a.geometry_only
+    if generic:                              # a new house: derive the design from the geometry (tools/generic_plan.py)
+        import generic_plan
+        generic_plan.complete(plan, S, a.style)
+        GEOMETRY_ONLY = False
     out = pathlib.Path(a.out) if a.out else ROOT / "data/plan.json"
     out.parent.mkdir(exist_ok=True, parents=True)
     out.write_text(json.dumps(plan, indent=1))
@@ -364,7 +373,7 @@ def main(argv):
     if GEOMETRY_ONLY:
         print(f"wrote {out} (geometry only: {len(plan['walls'])} walls, {len(plan['doors'])} doors, {len(plan['windows'])} windows, {len(plan['rooms'])} rooms)")
         return
-    if a.no_overlay:
+    if a.no_overlay or generic:
         print(f"wrote {out}", "rooms:", {r['id']: r['area_m2'] for r in plan['rooms']}, "furniture:", len(plan["furniture"]))
         return
     score, per = overlay(plan)

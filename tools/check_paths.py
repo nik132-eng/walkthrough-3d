@@ -10,10 +10,11 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-plan = json.loads((ROOT / "data/plan.json").read_text())
+plan = json.loads((ROOT / (sys.argv[1] if len(sys.argv) > 1 and __name__ == "__main__" else "data/plan.json")).read_text())
 CELL = 0.05
 OX, OY = -1.0, -1.0
 W, H = int(16.5 / CELL), int(14.5 / CELL)
+HOUSE1 = (OX, OY, W, H)
 
 
 def c(v, o):
@@ -21,6 +22,15 @@ def c(v, o):
 
 
 def check(width):
+    global OX, OY, W, H
+    entry = plan["meta"].get("entry")            # SaaS plans (tools/generic_plan.py): bounds from the walls, start at meta.entry
+    if entry:
+        xs = [v for w in plan["walls"] for v in (w["rect"][0], w["rect"][2])]
+        ys = [v for w in plan["walls"] for v in (w["rect"][1], w["rect"][3])]
+        OX, OY = min(xs) - 1.0, min(ys) - 1.0
+        W, H = int((max(xs) - OX + 1.0) / CELL), int((max(ys) - OY + 1.0) / CELL)
+    else:
+        OX, OY, W, H = HOUSE1
     img = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(img)
     for s in plan["collision"]["segments"]:
@@ -42,7 +52,8 @@ def check(width):
     dist = ndimage.distance_transform_edt(~blocked) * CELL
     free = dist >= width / 2 - 1e-6
     lab, _ = ndimage.label(free)
-    start = lab[int(c(2.55, OY)), int(c(9.1, OX))]   # just inside the main door
+    ex, ey = entry or (9.1, 2.55)                    # just inside the main door
+    start = lab[int(c(ey, OY)), int(c(ex, OX))]
     res = {}
     for room in plan["rooms"]:
         # the room's jump point (plus 0.4 m of slack) must be connected to the entrance

@@ -91,6 +91,7 @@ def namespace(doc):
     S.DOORS = [(d["id"], d["tag"], *d["rect"], d["head"], d["state"], T(d["hinge"]), T(d["leaf_end"])) for d in doc["doors"]]
     S.ROOMS = [(r["id"], r["name"], r.get("written_size", ""), [T(q) for q in r["rects"]], r["ceiling"], r["floor"], T(r["label"]))
                for r in doc["rooms"]]
+    S.ROOM_TYPES = {r["id"]: r["type"] for r in doc["rooms"] if r.get("type")}   # optional (SaaS intake); else inferred
     S.FLOOR_SLABS = [T(q) for q in doc["floor_slabs"]] if "floor_slabs" in doc else [_bbox(doc["walls"])]
     S.ROOF_SLABS = [T(q) for q in doc["roof_slabs"]] if "roof_slabs" in doc else [_grow(_bbox(doc["walls"]), 0.14 * S.PX_PER_M)]
     S.COLUMNS = [T(q) for q in doc.get("columns", [])]
