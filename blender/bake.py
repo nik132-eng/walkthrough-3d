@@ -33,9 +33,14 @@ def only(ob):
     bpy.context.view_layer.objects.active = ob
 
 
+def present(names):
+    """The groups this scene has (a SaaS house has no bsmt or site)."""
+    return [n for n in names if n in bpy.data.objects]
+
+
 def unwrap():
     bpy.ops.wm.open_mainfile(filepath=str(OUT / "scene.blend"))
-    for name in GROUPS:
+    for name in present(GROUPS):
         ob = bpy.data.objects[name]
         me = ob.data
         me.uv_layers.active = me.uv_layers["lm"]
@@ -56,7 +61,8 @@ def unwrap():
     addon_utils.enable("io_scene_gltf2")
     for o in bpy.context.view_layer.objects:
         o.select_set(o.name in EXPORT or o.name in movable)
-    bpy.data.objects["glass"].hide_render = False
+    if "glass" in bpy.data.objects:
+        bpy.data.objects["glass"].hide_render = False
     bpy.ops.export_scene.gltf(filepath=str(OUT / "house_raw.glb"), export_format='GLB', use_selection=True,
                               export_image_format='NONE', export_texcoords=True, export_normals=True,
                               export_apply=True, export_yup=True, export_cameras=False, export_lights=False,
@@ -122,7 +128,7 @@ def bake(mode, names, samples, gpu=True):
         if mat.use_nodes and "Principled BSDF" in mat.node_tree.nodes:
             mat.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.0
     LM.mkdir(parents=True, exist_ok=True)
-    for name in names:
+    for name in present(names):
         ob = bpy.data.objects[name]
         res = GROUPS[name]
         img = bpy.data.images.new(f"lm_{name}", res, res, alpha=False, float_buffer=True)
@@ -209,10 +215,17 @@ if __name__ == "__main__":
         for a in sys.argv[3:]:
             if a == "--cpu":   # Metal shader cache can crash in restricted shells
                 gpu = False
+            elif a.startswith("--res="):
+                pass
             elif a.startswith("--samples="):
                 samples = int(a.split("=")[1])
             else:
                 names.append(a)
+        res = next((int(a.split("=")[1]) for a in sys.argv[3:] if a.startswith("--res=")), None)
+        if res:                                    # fast SaaS bakes: smaller lightmaps
+            for g in GROUPS:
+                GROUPS[g] = res
+        names = [n for n in names if not n.startswith("--res=")]
         bake(mode, names or list(GROUPS), samples, gpu)
         encode()
     elif cmd == "encode":

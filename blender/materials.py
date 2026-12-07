@@ -8,7 +8,7 @@ import pathlib
 
 import bpy
 
-TEX = pathlib.Path(__file__).resolve().parent / "out" / "tex"
+TEX = pathlib.Path(__file__).resolve().parent / "out" / "tex"          # shared by every house (lib.TEX)
 
 WHITE, GREIGE, CHAR, TERRA = "#F1EADF", "#B8AA98", "#38373A", "#B9603A"
 OAK, WALNUT, BRASS = "#C49A63", "#6A4A33", "#B58E55"
