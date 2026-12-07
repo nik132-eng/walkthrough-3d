@@ -15,13 +15,17 @@ export async function POST(req: Request) {
   const name = typeof (r.body as { name?: unknown })?.name === "string" ? (r.body as { name: string }).name.trim().slice(0, 80) : "";
   if (!name) return json({ error: "Name is required" }, 400);
   if ((await db.house.count({ where: { ownerId: user.id } })) >= MAX_PROJECTS) return json({ error: `At most ${MAX_PROJECTS} projects per account` }, 429);
-  const house = await db.house.create({
-    data: {
-      slug: slugFor(name), name, ownerId: user.id,
-      access: { create: { userId: user.id } },
-      traces: { create: { version: 1, data: emptyDoc() as object, updatedById: user.id } },
-    },
-  });
+  let house = null;
+  for (let i = 0; i < 3 && !house; i++) {   // the random slug tail could collide; try another
+    house = await db.house.create({
+      data: {
+        slug: slugFor(name), name, ownerId: user.id,
+        access: { create: { userId: user.id } },
+        traces: { create: { version: 1, data: emptyDoc() as object, updatedById: user.id } },
+      },
+    }).catch((e: { code?: string }) => { if (e?.code === "P2002") return null; throw e; });
+  }
+  if (!house) return json({ error: "Try again" }, 503);
   await db.auditLog.create({ data: { userId: user.id, houseId: house.id, action: "project-create" } });
   return json({ ok: true, id: house.id, slug: house.slug }, 201);
 }

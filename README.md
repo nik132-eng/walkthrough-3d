@@ -128,7 +128,24 @@ A new home is built, not uploaded as photos. The steps:
 
 Steps 2 to 4 need Python, Node and Blender's `bpy`. They cannot run on a phone.
 
-### 7. Check list for the owner
+### 7. Self-serve (SaaS beta)
+
+Anyone can now make their own walkthrough; payments are not in yet.
+
+1. **Sign up** at `/signup` (link on `/` and `/login`): username (3-40 of `a-z 0-9 . _ -`), password (10+ characters), email optional. Five sign-ups per network address per 15 minutes.
+2. **New project** at `/projects`: give it a name. You get a project page `/projects/<id>` and a private link name like `my-home-k3x9`.
+3. **Upload** the floor plan image (PNG, JPEG or WebP, up to 4 MB) and, if you like, a photo of the outside.
+4. **Trace**: "Open the trace editor". Set the scale (two taps + the length), tap the corners of walls, doors and windows, name each room, Save. Back on the project page, "Quick 3D preview" turns the trace around; "Walk inside" puts you at eye height (drag to look, arrows to step).
+5. **Details**: style (warm, cool, natural) and what each room is (bedroom, kitchen, ...; guessed from its name). Save details.
+6. **Build my walkthrough**: the page checks the trace (scale, a wall, a room) and queues the build. The status line updates every 5 seconds: Queued, Building, Lighting, Packing, (Waiting for a final check), Ready, or Failed with the reason.
+7. **Share**: when it is Ready, "Open the walkthrough" goes to `/h/<link name>`. Invite other people by their username (they sign up first); they can walk around and rearrange, not edit. To change the plan later, "start version 2" on the project page and build again.
+
+Owner (admin) steps:
+- `/admin` lists the last 50 build jobs. With `APPROVAL_REQUIRED=1`, finished builds wait in REVIEW: press "Approve" to make them live. A failed build has "Retry".
+- Run a worker (a computer with Blender, the repo and its `.venv`/`.venv-bpy`): set `WORKER_TOKEN` (16+ random characters, e.g. `openssl rand -hex 24`) in Vercel env vars **and** on the worker machine, plus the site URL, then start the worker script (see the worker's own README section). The worker asks `POST /api/worker/jobs/claim` for work with `Authorization: Bearer <WORKER_TOKEN>`, uploads the bundle and reports done or failed. A job a worker claimed but did not finish in 3 hours goes back in the queue (it fails after 3 claims).
+- Env vars (names in `apps/web/.env.example`): `WORKER_TOKEN` (unset = worker API closed), `APPROVAL_REQUIRED` (`1` = review before going live).
+
+### 8. Check list for the owner
 
 - [ ] Open https://walkthrough-3d.vercel.app on the phone: walk, ▶ tour, ✥ rearrange (drag a chair, try a doorway: it must go red and slide back).
 - [ ] Create Neon and Blob, set the env vars (section 4), deploy `apps/web`, run migrate, seed and upload.

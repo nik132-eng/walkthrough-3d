@@ -31,6 +31,11 @@ export async function guard(req: Request, houseId: string, v: string, write: boo
   const house = await db.house.findUnique({ where: { id: houseId } });
   if (!house) return { error: json({ error: "No such house" }, 404) };
   const version = Number(v);
+  if (write && user.role !== "ADMIN") {
+    // an owner writes only the version they work on (the newest trace), so a project cannot fan out to 9999 stored traces
+    const newest = await db.trace.findFirst({ where: { houseId }, orderBy: { version: "desc" }, select: { version: true } });
+    if (version !== (newest?.version ?? 1)) return { error: json({ error: `Trace v${newest?.version ?? 1}; new versions start from the project page` }, 403) };
+  }
   if (write) {
     const hv = await db.houseVersion.findUnique({ where: { houseId_n: { houseId, n: version } } });
     if (hv?.committedAt) return { error: json({ error: `Version ${version} is published; trace a new version number` }, 409) };

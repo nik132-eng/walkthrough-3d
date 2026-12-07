@@ -19,6 +19,8 @@ Current milestone: M3 (click-to-trace editor) on branch `ccr-7688400a-m2plo3`, w
   - Tests: `tools/test_plan_src_json.py` (converter, namespace, byte-identical build, diff 4 cm pass / 6 cm fail, editor-style trace at 80% scale merged within 5 cm, schema, overlay, snap lines). Playwright (18 in all, 9 new): model units; tiny synthetic plan traced with taps at 390 px (scale, 6 walls, door, room, export JSON checked, reload, preview turns); API guards; real ground floor re-traced through the UI (clicks off by up to 1.2 px) -> export -> `build_plan.py --src --base` -> `diff_plan.py` PASS (walls 3.8 cm, doors 3.2 cm, windows 3.3 cm worst) and overlay 95.86%.
   - Payload: viewer and house bundle untouched (no `viewer/` changes; house 13.8 MB).
 
+- SaaS beta, web half (branch `saas-web`): `/signup`, `/projects`, `/projects/<id>` (plan + exterior upload, intake with room types, preview + walk mode, Build, 5 s status, invite), owner may use the trace editor/API (own newest version only), `BuildJob` + worker API `/api/worker/jobs/*` (Bearer `WORKER_TOKEN`, SKIP LOCKED claim, 3 h requeue, `APPROVAL_REQUIRED`), admin approve/retry. Migration `20261207145642_saas`; `tests/saas.spec.ts` (6) + 18 existing pass.
+
 ## Next
 - Owner (to go live): Neon `DATABASE_URL`, Vercel private Blob token, house slug/name, admin login (Vercel env vars). Vercel Root Directory `apps/web`; then `prisma migrate deploy`, seed, upload-house, phone check.
 - Owner, M3: open `/admin/trace/<id>` on the Nord CE2 Lite: trace a wall and a door with taps, open the 3D preview (turn, pinch). A human re-trace of the ground floor from scratch (the automated one replays the hand trace's corners).
