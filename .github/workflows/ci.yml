@@ -41,6 +41,9 @@ jobs:
           python tools/plan_src_to_json.py --check
           python tools/check_overlay.py
           python tools/test_plan_src_json.py
+          # SaaS: generic plan route on the fixtures; worker HTTP contract against a stub web app (stand-in build)
+          python tools/test_generic_plan.py
+          python worker/test_fake_api.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 
       - name: Set up Node 20

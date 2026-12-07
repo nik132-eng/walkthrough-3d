@@ -23,7 +23,9 @@ model User {
   id           String        @id @default(cuid())
   username     String        @unique
   passwordHash String
+  email        String?
   role         Role          @default(VIEWER)
+  owned        House[]       @relation("HouseOwner")
   access       HouseAccess[]
   sessions     Session[]
   layouts      Layout[]
@@ -40,7 +42,17 @@ model House {
   access        HouseAccess[]
   layouts       Layout[]
   traces        Trace[]
+  jobs          BuildJob[]
+  /// SaaS: the user who created this house in /projects (null for houses made by an admin). The owner may trace and build it.
+  ownerId       String?
+  owner         User?       @relation("HouseOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  /// SaaS intake: { levels, style, roomTypes: { roomId: type }, notes } (src/lib/project.ts validateIntake)
+  intake        Json?
+  /// optional exterior photo, storage key projects/<houseId>/exterior.<ext>
+  exteriorImageKey String?
   createdAt     DateTime    @default(now())
+
+  @@index([ownerId])
 }
 
 /// A version is writable until committed; after that its files never change (so browsers may cache them forever).
@@ -120,4 +132,32 @@ model Trace {
   house       House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
 
   @@id([houseId, version])
+}
+
+enum JobStatus {
+  QUEUED
+  BUILDING
+  LIGHTING
+  PACKING
+  REVIEW
+  READY
+  FAILED
+}
+
+/// SaaS: one request to build a house version from its trace. A worker claims QUEUED jobs over /api/worker/jobs/*.
+model BuildJob {
+  id          String    @id @default(cuid())
+  houseId     String
+  version     Int
+  status      JobStatus @default(QUEUED)
+  message     String?
+  attempts    Int       @default(0)
+  claimedAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  house       House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([houseId])
 }

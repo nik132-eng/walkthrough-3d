@@ -1,0 +1,289 @@
+{
+ "$schema": "../../schemas/plan_src.schema.json",
+ "format": "plan_src/1",
+ "image": "synth_house.png",
+ "px_per_m": 100,
+ "origin": [
+  50,
+  50
+ ],
+ "slab": 3.0,
+ "slab_t": 0.15,
+ "door_head": 2.1,
+ "ground_z": -0.45,
+ "walls": [
+  {
+   "id": "w_n",
+   "rect": [
+    50,
+    50,
+    850,
+    73
+   ]
+  },
+  {
+   "id": "w_w",
+   "rect": [
+    50,
+    50,
+    73,
+    750
+   ]
+  },
+  {
+   "id": "w_e",
+   "rect": [
+    827,
+    50,
+    850,
+    750
+   ]
+  },
+  {
+   "id": "w_s_a",
+   "rect": [
+    50,
+    727,
+    200,
+    750
+   ]
+  },
+  {
+   "id": "w_s_b",
+   "rect": [
+    300,
+    727,
+    850,
+    750
+   ]
+  },
+  {
+   "id": "w_m_a",
+   "rect": [
+    450,
+    73,
+    473,
+    150
+   ]
+  },
+  {
+   "id": "w_m_b",
+   "rect": [
+    450,
+    240,
+    473,
+    520
+   ]
+  },
+  {
+   "id": "w_m_c",
+   "rect": [
+    450,
+    610,
+    473,
+    727
+   ]
+  },
+  {
+   "id": "w_bk",
+   "rect": [
+    473,
+    420,
+    827,
+    443
+   ]
+  }
+ ],
+ "headers": [
+  {
+   "id": "hd_main",
+   "rect": [
+    200,
+    727,
+    300,
+    750
+   ],
+   "z0": 2.1,
+   "z1": 3.0
+  },
+  {
+   "id": "hd_bed",
+   "rect": [
+    450,
+    150,
+    473,
+    240
+   ],
+   "z0": 2.1,
+   "z1": 3.0
+  },
+  {
+   "id": "hd_kit",
+   "rect": [
+    450,
+    520,
+    473,
+    610
+   ],
+   "z0": 2.1,
+   "z1": 3.0
+  }
+ ],
+ "windows": [
+  {
+   "id": "win_liv_w",
+   "tag": "W1",
+   "rect": [
+    50,
+    250,
+    73,
+    420
+   ],
+   "sill": 0.9,
+   "head": 2.1
+  },
+  {
+   "id": "win_bed_n",
+   "tag": "W1",
+   "rect": [
+    560,
+    50,
+    720,
+    73
+   ],
+   "sill": 0.9,
+   "head": 2.1
+  },
+  {
+   "id": "win_kit_e",
+   "tag": "W2",
+   "rect": [
+    827,
+    560,
+    850,
+    670
+   ],
+   "sill": 1.1,
+   "head": 2.1
+  }
+ ],
+ "doors": [
+  {
+   "id": "d_main",
+   "tag": "D1",
+   "rect": [
+    200,
+    727,
+    300,
+    750
+   ],
+   "head": 2.1,
+   "state": "open",
+   "hinge": [
+    202,
+    725
+   ],
+   "leaf_end": [
+    202,
+    627
+   ]
+  },
+  {
+   "id": "d_bed",
+   "tag": "D2",
+   "rect": [
+    450,
+    150,
+    473,
+    240
+   ],
+   "head": 2.1,
+   "state": "open",
+   "hinge": [
+    475,
+    152
+   ],
+   "leaf_end": [
+    565,
+    152
+   ]
+  },
+  {
+   "id": "d_kit",
+   "tag": "D2",
+   "rect": [
+    450,
+    520,
+    473,
+    610
+   ],
+   "head": 2.1,
+   "state": "open",
+   "hinge": [
+    475,
+    608
+   ],
+   "leaf_end": [
+    565,
+    608
+   ]
+  }
+ ],
+ "rooms": [
+  {
+   "id": "living",
+   "name": "Living Room",
+   "rects": [
+    [
+     73,
+     73,
+     450,
+     727
+    ]
+   ],
+   "ceiling": 3.0,
+   "floor": "floor_main",
+   "label": [
+    261,
+    400
+   ]
+  },
+  {
+   "id": "bedroom",
+   "name": "Bedroom",
+   "rects": [
+    [
+     473,
+     73,
+     827,
+     420
+    ]
+   ],
+   "ceiling": 3.0,
+   "floor": "floor_bed",
+   "label": [
+    650,
+    246
+   ],
+   "type": "bedroom"
+  },
+  {
+   "id": "kitchen",
+   "name": "Kitchen",
+   "rects": [
+    [
+     473,
+     443,
+     827,
+     727
+    ]
+   ],
+   "ceiling": 3.0,
+   "floor": "floor_main",
+   "label": [
+    650,
+    585
+   ]
+  }
+ ]
+}

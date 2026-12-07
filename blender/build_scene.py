@@ -7,10 +7,13 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import bpy  # noqa: E402
 
-from lib import OUT, Builder, make_objects, require_signoff  # noqa: E402
+from lib import GENERIC, OUT, Builder, make_objects, require_signoff  # noqa: E402
 from materials import MATS, TEX_SCALE, build_materials  # noqa: E402
 import furniture  # noqa: E402
-import shell  # noqa: E402
+if GENERIC:          # a SaaS house (no basement, site or verandah): blender/shell_generic.py; this house keeps shell.py
+    import shell_generic as shell  # noqa: E402
+else:
+    import shell  # noqa: E402
 
 
 def split_basement(B, z_cut=-0.1):
@@ -57,7 +60,10 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = build_materials()
     B = Builder()
-    shell.build_shell(B)
+    if GENERIC:
+        shell.build(B)
+    else:
+        shell.build_shell(B)
     furniture.build_furniture(B)
     furniture.build_fixtures(B)
     split_basement(B)
@@ -67,7 +73,8 @@ def main():
     for name, ob in objs.items():
         tris = sum(len(p.vertices) - 2 for p in ob.data.polygons)
         print(f"{name:8s} polys {len(ob.data.polygons):6d} tris {tris:6d} mats {len(ob.data.materials)}")
-    objs["glass"].hide_render = True
+    if "glass" in objs:
+        objs["glass"].hide_render = True
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "materials.json").write_text(json.dumps(MATS, indent=1))
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "scene.blend"))

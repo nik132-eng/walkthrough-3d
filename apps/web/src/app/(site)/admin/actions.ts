@@ -50,3 +50,33 @@ export async function activateVersion(f: FormData) {
   await db.house.update({ where: { id: houseId }, data: { activeVersion: n } });
   done();
 }
+
+/** SaaS: a REVIEW build (committed by the worker with APPROVAL_REQUIRED=1) goes live. */
+export async function approveJob(f: FormData) {
+  const admin = await requireAdmin();
+  const job = await db.buildJob.findUnique({ where: { id: text(f, "jobId") } });
+  if (!job || job.status !== "REVIEW") throw new Error("Only a build waiting for review can be approved");
+  const v = await db.houseVersion.findUnique({ where: { houseId_n: { houseId: job.houseId, n: job.version } } });
+  if (!v?.committedAt) throw new Error("That version is not committed");
+  await db.$transaction([
+    db.buildJob.update({ where: { id: job.id }, data: { status: "READY", message: null } }),
+    db.house.update({ where: { id: job.houseId }, data: { activeVersion: job.version, status: "READY" } }),
+    db.auditLog.create({ data: { userId: admin.id, houseId: job.houseId, action: `job-approve v${job.version} ${job.id}` } }),
+  ]);
+  done();
+}
+
+/** SaaS: put a FAILED build back in the queue. */
+export async function retryJob(f: FormData) {
+  const admin = await requireAdmin();
+  const job = await db.buildJob.findUnique({ where: { id: text(f, "jobId") } });
+  if (!job || job.status !== "FAILED") throw new Error("Only a failed build can be retried");
+  const v = await db.houseVersion.findUnique({ where: { houseId_n: { houseId: job.houseId, n: job.version } } });
+  if (v?.committedAt) throw new Error("That version is already committed; the owner starts a new version");
+  const r = await db.buildJob.updateMany({ where: { id: job.id, status: "FAILED" }, data: { status: "QUEUED", claimedAt: null, attempts: 0, message: "Retried by an admin" } });
+  if (r.count === 1) {
+    await db.house.update({ where: { id: job.houseId }, data: { status: "BUILDING" } });
+    await db.auditLog.create({ data: { userId: admin.id, houseId: job.houseId, action: `job-retry v${job.version} ${job.id}` } });
+  }
+  done();
+}

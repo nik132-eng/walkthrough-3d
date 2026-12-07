@@ -96,10 +96,17 @@ broken = [
     ("unknown key", dict(trace, evil=1)),
     ("door state", dict(trace, doors=[dict(trace["doors"][0], state="ajar")])),
     ("bad format", dict(trace, format="plan_src/9")),
+    ("room type", dict(trace, rooms=[dict(trace["rooms"][0], type="garage")])),
 ]
 for name, d in broken:
     assert P.validate(d), name
 ok(f"schema refuses {len(broken)} broken documents")
+typed = dict(trace, rooms=[dict(trace["rooms"][0], type="kitchen")] + trace["rooms"][1:])
+assert P.validate(typed) == [], P.validate(typed)
+assert P.namespace(typed).ROOM_TYPES[trace["rooms"][0]["id"]] == "kitchen"
+assert [P.room_type({"name": n}) for n in ("Master Bed Room", "HALL", "W.C.", "Puja", "Sit-out")] == ["bedroom", "living", "other", "pooja", "other"]
+assert P.room_type({"name": "Toilet"}) == "toilet" and P.room_type({"name": "Front Porch"}) == "verandah"
+ok("optional room type accepted, inferred from the name when missing")
 
 # 7. overlay check: the current trace scores 95.9% (build_plan.py's number); walls moved 8 px off the ink fail
 import check_overlay  # noqa: E402

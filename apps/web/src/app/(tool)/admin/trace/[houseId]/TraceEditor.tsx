@@ -26,7 +26,7 @@ type Sel = { kind: Kind; id: string } | null;
 type View = { zoom: number; tx: number; ty: number };
 const SNAP_PX = 8;    // screen pixels: zoom in for walls thinner than this
 
-export default function TraceEditor(props: { houseId: string; houseName: string; slug: string; version: number; traced: number[]; frozen: boolean }) {
+export default function TraceEditor(props: { houseId: string; houseName: string; slug: string; version: number; traced: number[]; frozen: boolean; back?: { href: string; label: string } }) {
   const { houseId, version, frozen } = props;
   const api = `/api/admin/trace/${houseId}/${version}`;
   const [doc, setDocRaw] = useState<PlanSrc>(emptyDoc);
@@ -377,7 +377,7 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
 
   return (
     <>
-      <h1><a href="/admin">Admin</a> · Trace {props.houseName} <span className="muted">({props.slug}) v{version}{frozen ? " · published, read-only" : ""}</span></h1>
+      <h1><a href={props.back?.href ?? "/admin"}>{props.back?.label ?? "Admin"}</a> · Trace {props.houseName} <span className="muted">({props.slug}) v{version}{frozen ? " · published, read-only" : ""}</span></h1>
       <form className="bar" method="get">
         <label>Version<input name="v" type="number" min={1} max={9999} defaultValue={version} /></label>
         <button type="submit">Open</button>

@@ -13,7 +13,9 @@ export type Wall = { id: string; rect: Rect; z0?: number; z1?: number };
 export type Header = { id: string; rect: Rect; z0: number; z1: number };
 export type Win = { id: string; tag: string; rect: Rect; sill: number; head: number };
 export type Door = { id: string; tag: string; rect: Rect; head: number; state: "open" | "closed"; hinge: Pt; leaf_end: Pt };
-export type Room = { id: string; name: string; written_size?: string; rects: Rect[]; ceiling: number; floor: string; label: Pt };
+export const ROOM_TYPES = ["bedroom", "living", "kitchen", "dining", "toilet", "pooja", "wash", "lobby", "verandah", "other"] as const;
+export type RoomType = (typeof ROOM_TYPES)[number];
+export type Room = { id: string; name: string; written_size?: string; rects: Rect[]; ceiling: number; floor: string; label: Pt; type?: RoomType };
 export type EditorMeta = { scale?: { a: Pt; b: Pt; m: number }; grid?: Pt; lines_sha256?: string };
 export type PlanSrc = {
   $schema?: string; format: "plan_src/1"; image?: string; px_per_m: number; origin: Pt;
@@ -294,4 +296,15 @@ export function previewBoxes(src: PlanSrc): Box[] {
   }
   for (const r of d.rooms) for (const q of r.rects) out.push({ kind: "floor", ...m(q), z0: -0.02, z1: 0, room: r.id });
   return out;
+}
+
+/** A room's type when the owner has not picked one: keywords in its name (same list as tools/plan_src_json.py room_type). */
+const TYPE_WORDS: [string, RoomType][] = [["bed", "bedroom"], ["living", "living"], ["hall", "living"], ["lounge", "living"], ["kitchen", "kitchen"],
+  ["dining", "dining"], ["toilet", "toilet"], ["bath", "toilet"], ["wc", "toilet"], ["pooja", "pooja"], ["puja", "pooja"], ["wash", "wash"],
+  ["utility", "wash"], ["lobby", "lobby"], ["passage", "lobby"], ["corridor", "lobby"], ["verandah", "verandah"], ["veranda", "verandah"],
+  ["balcony", "verandah"], ["porch", "verandah"]];
+export function inferRoomType(r: { name: string; type?: string }): RoomType {
+  if (r.type && (ROOM_TYPES as readonly string[]).includes(r.type)) return r.type as RoomType;
+  const n = r.name.toLowerCase();
+  return TYPE_WORDS.find(([w]) => n.includes(w))?.[1] ?? "other";
 }

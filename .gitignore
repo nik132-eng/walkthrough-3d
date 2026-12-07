@@ -1,5 +1,6 @@
 node_modules/
 .venv/
+.venv
 .venv-bpy/
 *.blend1
 renders/tmp/
@@ -10,3 +11,4 @@ dist/
 __pycache__/
 .DS_Store
 blender/out/
+worker/jobs/

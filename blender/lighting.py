@@ -3,6 +3,7 @@ The sun direction is chosen by measurement: run `python blender/lighting.py` to 
 candidate sun positions through every window and door opening and store the best one."""
 import json
 import math
+import os
 import pathlib
 import sys
 
@@ -201,7 +202,7 @@ def cycles(samples=64, gpu=True):
     if gpu:
         try:
             prefs = bpy.context.preferences.addons['cycles'].preferences
-            prefs.compute_device_type = 'METAL'
+            prefs.compute_device_type = os.environ.get('CYCLES_DEVICE', 'METAL')   # CUDA / OPTIX / HIP on a Linux GPU box
             prefs.get_devices()
             for d in prefs.devices:
                 d.use = True
