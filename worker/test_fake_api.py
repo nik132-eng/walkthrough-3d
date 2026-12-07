@@ -159,7 +159,7 @@ def main():
     code, _, _ = W.Api(api, "wrong").req("POST", "/api/worker/jobs/claim", {})
     check("wrong token -> 401", code == 401, code)
     # 2. nothing queued
-    rc = W.main(["--api", api, "--once", "--workdir", work])
+    rc = W.main(["--api", api, "--once", "--fast", "--workdir", work])
     check("empty queue -> 204, exit 0", rc == 0 and STUB.events[-1] == ("claim", None, 204), STUB.events[-1:])
     # 3. a good job
     trace = json.loads((ROOT / "tools/fixtures/synth_house.json").read_text())
@@ -196,7 +196,7 @@ def main():
     bad = dict(trace, rooms=[])
     STUB.add("job2", bad)
     n0 = len(STUB.events)
-    rc = W.main(["--api", api, "--once", "--workdir", work])
+    rc = W.main(["--api", api, "--once", "--fast", "--workdir", work])
     ev = STUB.events[n0:]
     err = STUB.jobs["job2"]["error"] or ""
     check("job2 (no rooms): exit 1, FAILED with the reason", rc == 1 and STUB.jobs["job2"]["status"] == "FAILED" and "no rooms" in err, (rc, err[:200]))
@@ -205,7 +205,7 @@ def main():
     # 5. no plan image (404), done answers 422 missing once: re-upload and retry, then READY
     STUB.add("job3", trace, image=None, miss_once=True)
     n0 = len(STUB.events)
-    rc = W.main(["--api", api, "--once", "--workdir", work])
+    rc = W.main(["--api", api, "--once", "--fast", "--workdir", work])
     ev = STUB.events[n0:]
     check("job3: image 404 is not fatal", ("image", "job3", 404) in ev and rc == 0, ev[:3])
     dones = [e for e in ev if e[0] == "done"]
@@ -217,7 +217,7 @@ def main():
     if not REAL:
         STUB.add("job4", dict(trace, oversize=True))
         n0 = len(STUB.events)
-        rc = W.main(["--api", api, "--once", "--workdir", work])
+        rc = W.main(["--api", api, "--once", "--fast", "--workdir", work])
         ev = STUB.events[n0:]
         err = STUB.jobs["job4"]["error"] or ""
         check("job4: oversize file -> FAILED before uploads", rc == 1 and "upload limit per file" in err and not any(e[0] == "file" for e in ev), err[:200])
