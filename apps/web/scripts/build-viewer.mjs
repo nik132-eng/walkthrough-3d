@@ -9,7 +9,7 @@ const viewer = path.resolve(web, "../../viewer");
 const run = (cmd) => execSync(cmd, { cwd: viewer, stdio: "inherit" });
 
 // check for vite itself: a bare node_modules folder (e.g. a build cache) is not an install
-if (!existsSync(path.join(viewer, "node_modules", "vite"))) run("npm ci");
+if (!existsSync(path.join(viewer, "node_modules", "vite"))) run("npm ci --include=dev"); // Vercel sets NODE_ENV=production, which skips devDependencies (vite)
 run("npx vite build --config vite.web.config.js");
 
 // decoders are generic libraries, not house data: they stay public
