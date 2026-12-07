@@ -9,8 +9,11 @@ import { previewBoxes, type PlanSrc } from "@/lib/trace/model";
 const COLORS: Record<string, number> = { wall: 0xf3efe7, header: 0xe0c9a6, glass: 0x7fb4e0, leaf: 0x8a5a3c };
 const FLOORS = [0xd9c4a3, 0xc8d6c0, 0xd6c6d9, 0xc2d3df, 0xe0d2b8, 0xcfd9c9, 0xe3cfc7, 0xc9cbe0];
 
-export default function Preview3D({ doc }: { doc: PlanSrc }) {
+/** walk: first-person mode (eye height 1.6 m, starts in the first room): drag to look around, the arrow buttons or
+ *  arrow/WASD keys to step. No collision; it is a quick look, not the baked walkthrough. */
+export default function Preview3D({ doc, walk = false }: { doc: PlanSrc; walk?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const move = useRef<(forward: number, turn: number) => void>(() => {});
   useEffect(() => {
     let disposed = false;
     let cleanup = () => {};
@@ -62,12 +65,51 @@ export default function Preview3D({ doc }: { doc: PlanSrc }) {
       const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
       const dist = size * 1.5 + 4;                   // dollhouse: from the south-east, 50 degrees down
       camera.position.set(cx + dist * 0.38, dist * 0.77, cz + dist * 0.66);
-      const controls = new OrbitControls(camera, renderer.domElement);
-      controls.target.set(cx, 0.8, cz);
-      controls.maxPolarAngle = Math.PI * 0.49;      // stay above the ground
-      controls.minDistance = 2; controls.maxDistance = size * 4;
-      controls.update();
       const render = () => renderer.render(scene, camera);
+      let controls: { dispose(): void; addEventListener(t: "change", f: () => void): void };
+      if (!walk) {
+        const orbit = new OrbitControls(camera, renderer.domElement);
+        orbit.target.set(cx, 0.8, cz);
+        orbit.maxPolarAngle = Math.PI * 0.49;      // stay above the ground
+        orbit.minDistance = 2; orbit.maxDistance = size * 4;
+        orbit.update();
+        controls = orbit;
+      } else {
+        const floor = boxes.find((b) => b.kind === "floor");
+        const start = floor ? [(floor.x0 + floor.x1) / 2, (floor.y0 + floor.y1) / 2] : [cx, cz];
+        let yaw = 0, pitch = 0;
+        camera.position.set(start[0], 1.6, start[1]);
+        camera.fov = 70;
+        const aim = () => { camera.rotation.set(pitch, yaw, 0, "YXZ"); render(); };
+        move.current = (forward, turn) => {
+          yaw += turn;
+          camera.position.x -= Math.sin(yaw) * forward;
+          camera.position.z -= Math.cos(yaw) * forward;
+          aim();
+        };
+        let drag: { x: number; y: number } | null = null;
+        const c = renderer.domElement;
+        const down = (e: PointerEvent) => { drag = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId); };
+        const moveP = (e: PointerEvent) => {
+          if (!drag) return;
+          yaw += (e.clientX - drag.x) * 0.005; pitch = Math.max(-1.2, Math.min(1.2, pitch + (e.clientY - drag.y) * 0.005));
+          drag = { x: e.clientX, y: e.clientY }; aim();
+        };
+        const up = () => { drag = null; };
+        const key = (e: KeyboardEvent) => {
+          const k = e.key.toLowerCase();
+          if (k === "arrowup" || k === "w") move.current(0.3, 0);
+          else if (k === "arrowdown" || k === "s") move.current(-0.3, 0);
+          else if (k === "arrowleft" || k === "a") move.current(0, 0.15);
+          else if (k === "arrowright" || k === "d") move.current(0, -0.15);
+          else return;
+          e.preventDefault();
+        };
+        c.addEventListener("pointerdown", down); c.addEventListener("pointermove", moveP); c.addEventListener("pointerup", up);
+        c.tabIndex = 0; c.addEventListener("keydown", key);
+        controls = { dispose: () => { move.current = () => {}; }, addEventListener: () => {} };
+        camera.rotation.set(0, 0, 0, "YXZ");
+      }
       const resize = () => {
         const w = el.clientWidth, h = el.clientHeight;
         renderer.setSize(w, h, false);
@@ -79,6 +121,7 @@ export default function Preview3D({ doc }: { doc: PlanSrc }) {
       ro.observe(el);
       resize();
       el.dataset.boxes = String(boxes.length);
+      el.dataset.mode = walk ? "walk" : "orbit";
       el.dataset.ready = "1";
       cleanup = () => {
         ro.disconnect(); controls.dispose(); unit.dispose(); mats.forEach((x) => x.dispose()); renderer.dispose();
@@ -86,6 +129,18 @@ export default function Preview3D({ doc }: { doc: PlanSrc }) {
       };
     })();
     return () => { disposed = true; cleanup(); };
-  }, [doc]);
-  return <div ref={host} className="preview" data-testid="preview3d" aria-label="3D preview" />;
+  }, [doc, walk]);
+  if (!walk) return <div ref={host} className="preview" data-testid="preview3d" aria-label="3D preview" />;
+  const hold = (f: number, t: number) => ({ onClick: () => move.current(f, t) });
+  return (
+    <div className="walk">
+      <div ref={host} className="preview" data-testid="preview3d" aria-label="3D walk preview" />
+      <div className="walk-pad" role="group" aria-label="Walk">
+        <button type="button" aria-label="Turn left" {...hold(0, 0.25)}>⟲</button>
+        <button type="button" aria-label="Step forward" {...hold(0.5, 0)}>▲</button>
+        <button type="button" aria-label="Step back" {...hold(-0.5, 0)}>▼</button>
+        <button type="button" aria-label="Turn right" {...hold(0, -0.25)}>⟳</button>
+      </div>
+    </div>
+  );
 }

@@ -297,3 +297,14 @@ export function previewBoxes(src: PlanSrc): Box[] {
   for (const r of d.rooms) for (const q of r.rects) out.push({ kind: "floor", ...m(q), z0: -0.02, z1: 0, room: r.id });
   return out;
 }
+
+/** A room's type when the owner has not picked one: keywords in its name (same list as tools/plan_src_json.py room_type). */
+const TYPE_WORDS: [string, RoomType][] = [["bed", "bedroom"], ["living", "living"], ["hall", "living"], ["lounge", "living"], ["kitchen", "kitchen"],
+  ["dining", "dining"], ["toilet", "toilet"], ["bath", "toilet"], ["wc", "toilet"], ["pooja", "pooja"], ["puja", "pooja"], ["wash", "wash"],
+  ["utility", "wash"], ["lobby", "lobby"], ["passage", "lobby"], ["corridor", "lobby"], ["verandah", "verandah"], ["veranda", "verandah"],
+  ["balcony", "verandah"], ["porch", "verandah"]];
+export function inferRoomType(r: { name: string; type?: string }): RoomType {
+  if (r.type && (ROOM_TYPES as readonly string[]).includes(r.type)) return r.type as RoomType;
+  const n = r.name.toLowerCase();
+  return TYPE_WORDS.find(([w]) => n.includes(w))?.[1] ?? "other";
+}

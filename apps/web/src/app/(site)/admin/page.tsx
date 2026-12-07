@@ -1,15 +1,16 @@
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { activateVersion, createHouse, createUser, grantAccess, revokeAccess } from "./actions";
+import { activateVersion, approveJob, createHouse, createUser, grantAccess, retryJob, revokeAccess } from "./actions";
 import UploadForm from "./UploadForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function Admin() {
   await requireAdmin();
-  const [houses, users] = await Promise.all([
+  const [houses, users, jobs] = await Promise.all([
     db.house.findMany({ orderBy: { slug: "asc" }, include: { versions: { where: { committedAt: { not: null } }, orderBy: { n: "asc" } }, access: { include: { user: true } } } }),
     db.user.findMany({ orderBy: { username: "asc" } }),
+    db.buildJob.findMany({ orderBy: { createdAt: "desc" }, take: 50, include: { house: { select: { name: true, slug: true, owner: { select: { username: true } } } } } }),
   ]);
   return (
     <>
@@ -40,6 +41,24 @@ export default async function Admin() {
           ))}
         </tbody>
       </table>
+      <h2>Build jobs</h2>
+      {jobs.length === 0 ? <p className="muted">No builds yet.</p> : (
+        <table data-testid="jobs">
+          <thead><tr><th>House</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {jobs.map((j) => (
+              <tr key={j.id}>
+                <td><a href={`/projects/${j.houseId}`}>{j.house.name}</a> v{j.version}<div className="muted">{j.house.owner?.username ?? "-"} · {j.createdAt.toISOString().slice(0, 16).replace("T", " ")}</div></td>
+                <td>{j.status}{j.attempts > 1 ? ` (try ${j.attempts})` : ""}{j.message ? <div className="muted">{j.message.slice(0, 300)}</div> : null}</td>
+                <td>
+                  {j.status === "REVIEW" && <form action={approveJob}><input type="hidden" name="jobId" value={j.id} /><a href={`/api/h/${j.house.slug}/asset/${j.version}/assets.json`} className="muted">files</a><button>Approve {j.house.slug} v{j.version}</button></form>}
+                  {j.status === "FAILED" && <form action={retryJob}><input type="hidden" name="jobId" value={j.id} /><button className="quiet">Retry {j.house.slug} v{j.version}</button></form>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <h2>New house</h2>
       <form action={createHouse}><label>Name<input name="name" required /></label><label>Link name (slug)<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label><button>Create house</button></form>
       <h2>Upload a version</h2>

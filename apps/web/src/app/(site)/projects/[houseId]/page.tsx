@@ -1,0 +1,34 @@
+import { forbidden, notFound, redirect } from "next/navigation";
+import { currentUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { canEdit, workingVersion, type Intake } from "@/lib/project";
+import type { PlanSrc } from "@/lib/trace/model";
+import { HOUSE_ID } from "@/lib/trace/server";
+import ProjectClient from "./ProjectClient";
+
+export const dynamic = "force-dynamic";
+
+/** One project: plan upload, exterior photo, trace, intake, 3D preview, build and status, sharing. Owner or admin;
+ *  anyone else gets 403 whether or not it exists. */
+export default async function Project({ params }: { params: Promise<{ houseId: string }> }) {
+  const { houseId } = await params;
+  const user = await currentUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/projects/${houseId}`)}`);
+  const house = HOUSE_ID.test(houseId) ? await db.house.findUnique({ where: { id: houseId }, include: { access: { include: { user: { select: { username: true, id: true } } } } } }) : null;
+  if (!canEdit(user, house)) return user.role === "ADMIN" && !house ? notFound() : forbidden();
+  const h = house!;
+  const version = await workingVersion(h.id);
+  const [trace, hv] = await Promise.all([
+    db.trace.findUnique({ where: { houseId_version: { houseId: h.id, version } } }),
+    db.houseVersion.findUnique({ where: { houseId_n: { houseId: h.id, n: version } } }),
+  ]);
+  const doc = (trace?.data ?? null) as PlanSrc | null;
+  return (
+    <ProjectClient
+      id={h.id} name={h.name} slug={h.slug} version={version} frozen={Boolean(hv?.committedAt)} activeVersion={h.activeVersion}
+      hasImage={Boolean(trace?.imageKey)} hasExterior={Boolean(h.exteriorImageKey)} doc={doc}
+      intake={(h.intake ?? null) as Intake | null}
+      viewers={h.access.filter((a) => a.userId !== h.ownerId).map((a) => a.user.username)}
+    />
+  );
+}
