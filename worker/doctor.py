@@ -54,7 +54,8 @@ def check_tools_python():
                     f"{W.PY}: opencv {txt.splitlines()[-1] if rc == 0 and txt else txt[-200:]}",
                     "" if rc == 0 else f"From the repo folder: {VENV_FIX}"))
     rc, txt = run([W.PY, "-c", "import rapidocr_onnxruntime"], timeout=120)
-    out.append(item("auto-trace OCR (rapidocr)", "ok" if rc == 0 else "fail", "" if rc == 0 else txt[-200:],
+    out.append(item("auto-trace OCR (rapidocr)", "ok" if rc == 0 else "warn",
+                    "" if rc == 0 else "missing: auto-trace then names rooms 'Room N' and guesses the scale from the walls",
                     "" if rc == 0 else ".venv/bin/pip install --no-deps rapidocr-onnxruntime==1.2.3 && .venv/bin/pip install onnxruntime pyclipper shapely pyyaml six"))
     return out
 

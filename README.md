@@ -100,7 +100,8 @@ Run it on your own computer first if you prefer: `cd apps/web && npm ci && npm r
 | **New house** | Give a name and a link name (slug: lower-case letters, digits, dashes, e.g. `sharma-house`). The house is then at `/h/sharma-house`. It is empty until you upload a version. |
 | **Upload a version** | Choose a house folder (the output of `node tools/pack_assets.mjs`, like `viewer/public/house/`). It uploads file by file and commits the version. A committed version never changes. |
 | **Versions** | Switch the **active version** at any time. Rolling back is just switching to an older version. |
-| **New user** | Username (3 to 40 of a-z 0-9 . _ -), password (10+ characters), role Viewer or Admin. |
+| **New project for a client** | Name, optionally a client account (gets view access; tick "Client may also edit and share it" to make them the owner). Opens the project page, where you upload the client's plan photos and do everything an owner does (section 7). |
+| **Client accounts** | Username (3 to 40 of a-z 0-9 . _ -), password typed (10+) or generated; the password is shown **once** with "Copy sign-in message". "Reset password for ..." makes a new one (shown once) and signs that person out everywhere. Only needed when a client should sign in; a shared link needs no account. |
 | **Give access** | Pick user and house, optionally an expiry date. **Revoke** removes it. A user sees only the houses they were given. |
 
 **Viewers** go to `/login`, sign in, and open their house from the list or the link `/h/<slug>`. A user without access gets "no access", the same message as for a house that does not exist. Five wrong passwords for one username from one address lock login for 15 minutes. Sessions last 14 days.
@@ -128,9 +129,25 @@ A new home is built, not uploaded as photos. The steps:
 
 Steps 2 to 4 need Python, Node and Blender's `bpy`. They cannot run on a phone.
 
-### 7. Self-serve (SaaS beta)
+### 6a. The admin-run flow (default)
 
-Anyone can now make their own walkthrough; payments are not in yet.
+Clients never make accounts. Public sign-up is **off** unless the env var `ALLOW_SIGNUP=1` is set; while it is off, `/signup` says
+"Ask your admin" and `/login` shows no sign-up link.
+
+1. **The client sends you** the floor plan (photo or PDF page as PNG/JPEG/WebP) and, if they like, a photo of the outside.
+2. **You make the project**: `/admin`, "New project for a client" (no client account needed). It opens the project page.
+3. **Upload the plan** there, Auto-trace it and fix the draft in the trace editor (or trace by hand), set the room types, press **Build my walkthrough**.
+4. **The worker builds it on your own computer** (not on Vercel, no paid host): `worker/start.sh` (see `worker/README.md`). It checks
+   the machine first and says in plain words what to install, then builds at best quality (`WORKER_QUALITY=fast` for quick
+   drafts). Only the finished, packed files (`house.glb`, `*.ktx2`, lightmap previews, `plan.json` and the viewer's json files, 30 MB at most) are
+   uploaded; the Blender files stay on your computer. If the internet drops, the finished build waits in `worker/outbox/`
+   and is uploaded when the site answers again. Ctrl-C puts the job back in the queue.
+5. **Choose how to share** in "5. Share" on the project page: **Private**, **Open link**, or **Link with username and password**.
+6. **Send it**: "Copy link", or for the password mode "Copy credentials message" (link, username and, right after you set it, the password).
+
+### 7. Self-serve (SaaS beta, only with `ALLOW_SIGNUP=1`)
+
+With sign-up turned on, anyone can make their own walkthrough; payments are not in yet.
 
 1. **Sign up** at `/signup` (link on `/` and `/login`): username (3-40 of `a-z 0-9 . _ -`), password (10+ characters), email optional. Five sign-ups per network address per 15 minutes.
 2. **New project** at `/projects`: give it a name. You get a project page `/projects/<id>` and a private link name like `my-home-k3x9`.
@@ -147,18 +164,19 @@ Anyone can now make their own walkthrough; payments are not in yet.
 7. **Share** (section "5. Share" on the project page). Choose how the walkthrough link works:
    - **Private link** (the default, also for every project made before this option): only people who sign in and were invited (and you) can open it. Anyone else is sent to the login page.
    - **Open link**: anyone who has the link can view it, with no sign-in and no invite. The page warns: "Anyone with this link can see inside your home. Switch to Private to stop sharing."
+   - **Link with username and password**: the link first asks for a username and password that you set for this house (no account needed). Choose the username (default `guest`) and type a password (8+) or leave it empty to get one like `kq7m-3xvt-9hpw`; it is shown **once** (only a hash is stored). "Copy credentials message" copies the link, the username and that password. Five wrong tries from one network address lock that house's form for 15 minutes. A visitor stays unlocked for 14 days in that browser, for this house only. **Set a new password** (or switch to Private or Open) and everyone who opened it with the old one is locked out on their next request.
    - Once a version is Ready the full link shows (like `https://YOUR-APP.vercel.app/h/my-home-k3x9`) with a **Copy link** button ("Copied" when done; if the phone does not allow copying, the link is selected so you can press and hold it). Before the first build it says "Not built yet". "Open the walkthrough" in step 4 opens it too.
    - **Switching back to Private stops the link at once**: the next time an outside visitor loads the page or a file they are refused, and their browser was told not to keep any of it. (A download already in progress finishes.)
    - Open-link visitors can walk, tour, measure and rearrange, but their rearranging stays in their own browser; nothing is saved to your project. They cannot see your other projects, the project page, the trace editor or anything else.
-   - **Invite specific people (optional)**: invite by username (they sign up first). This only matters for a Private link; with an Open link nobody needs an invite. Invited people can walk around and rearrange (saved to their account), not edit. Invites stay when you switch modes.
+   - **Invite specific people (optional)**: invite by username (they need an account: the admin makes it in `/admin`, or they sign up when sign-up is on). This only matters for a Private link; with an Open link nobody needs an invite. Invited people can walk around and rearrange (saved to their account), not edit. Invites stay when you switch modes.
    - The link name ends in 4 random characters, which makes it hard to guess but not impossible: treat an Open link like a house key and switch to Private when you are done sharing.
 
    To change the plan later, "start version 2" on the project page and build again. The link stays the same and shows the newest live version.
 
 Owner (admin) steps:
 - `/admin` lists the last 50 build and auto-trace jobs (auto-traces are marked; they never publish anything). With `APPROVAL_REQUIRED=1`, finished builds wait in REVIEW: press "Approve" to make them live. A failed build has "Retry".
-- Run a worker (a computer with Blender, the repo and its `.venv`/`.venv-bpy`): set `WORKER_TOKEN` (16+ random characters, e.g. `openssl rand -hex 24`) in Vercel env vars **and** on the worker machine, plus the site URL, then start the worker script (see the worker's own README section). The worker asks `POST /api/worker/jobs/claim` for work with `Authorization: Bearer <WORKER_TOKEN>`, uploads the bundle and reports done or failed. A job a worker claimed but did not finish in 3 hours goes back in the queue (it fails after 3 claims).
-- Env vars (names in `apps/web/.env.example`): `WORKER_TOKEN` (unset = worker API closed), `APPROVAL_REQUIRED` (`1` = review before going live).
+- Run a worker on your own computer (Blender, the repo and its `.venv`/`.venv-bpy`): set `WORKER_TOKEN` (16+ random characters, e.g. `openssl rand -hex 24`) in Vercel env vars **and** in `worker/.env` with `WALK_API` (the site URL), then `worker/start.sh` (see `worker/README.md`). The worker asks `POST /api/worker/jobs/claim` for work with `Authorization: Bearer <WORKER_TOKEN>`, uploads the bundle and reports done or failed. A job a worker claimed but did not finish in 3 hours goes back in the queue (it fails after 3 claims).
+- Env vars (names in `apps/web/.env.example`): `WORKER_TOKEN` (unset = worker API closed), `APPROVAL_REQUIRED` (`1` = review before going live), `ALLOW_SIGNUP` (`1` = public sign-up; default off).
 
 ### 8. Check list for the owner
 

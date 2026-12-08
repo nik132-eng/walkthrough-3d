@@ -1,5 +1,51 @@
 # Build worker
 
+Runs on the **admin's own computer** (Mac or Linux; Windows through WSL2). Nothing heavy runs on Vercel and no paid
+build host is needed: the site only queues jobs and receives the finished files.
+
+## Start it (admin, one command)
+
+```bash
+cp worker/.env.example worker/.env      # once: fill in WALK_API (the site, https) and WORKER_TOKEN (same as on Vercel)
+worker/start.sh                         # checks this machine, then builds jobs until Ctrl-C
+worker/start.sh --check                 # only the check
+```
+
+The check (`worker/doctor.py`) looks at Python, the plan tools venv (numpy, scipy, pillow, OpenCV), the OCR package for
+auto-trace, Node 20+ and `tools/node_modules`, Blender's `bpy`, git LFS, free disk space, `WALK_API` and `WORKER_TOKEN`,
+whether the site answers and whether it accepts the token (`GET /api/worker/ping`). Each problem comes with the command
+that fixes it; the worker does not start while anything is marked FAIL. `worker/.env` is gitignored: never commit it.
+
+Settings in `worker/.env`: `WORKER_QUALITY=best` (default: day and evening light, 64 samples, 2048 px lightmaps) or `fast`;
+`WORKER_GPU=1` with `CYCLES_DEVICE=METAL|OPTIX|CUDA|HIP`; `WORKER_SKIP_BLENDER_CHECK=1` to skip the slow bpy import in the check.
+
+What it does to stay safe:
+- **Retries**: network errors, 5xx and 429 are retried with exponential backoff (2 s doubling to 60 s, with jitter).
+- **Never loses a finished build**: the packed bundle moves to `worker/outbox/<job id>/` with a manifest (file sizes,
+  SHA-256, what was uploaded). If the site stops answering, the job is not failed; the bundle is uploaded on the next
+  loop, resuming after the last file that got through. If the site requeued the job meanwhile (3 h rule), the same job
+  claimed again reuses the bundle instead of baking again. A `done` whose answer was lost is recognised. Bundles whose job
+  never comes back are dropped after 14 days.
+- **Heartbeat**: once a minute while a job runs (`POST /api/worker/jobs/<id>/heartbeat`); `/admin` shows "worker last
+  heard". If the site says the job is no longer running (an admin failed it), the bake is stopped.
+- **Ctrl-C** (or SIGTERM): the running Blender step is stopped and the job goes back to the queue
+  (`POST .../release`); a second Ctrl-C quits at once.
+- **Only finished outputs leave the machine**: `assets.json`, `house.glb`, `plan.json`, `materials.json`,
+  `lightmaps.json`, `lm/*.ktx2`, `lm/*_lo.webp`, `tex/*.ktx2`. The `.blend`, raw PNG lightmaps and anything else stay
+  local. The total must be 30 MB or less (phone budget) and each file 4.4 MB or less; otherwise the job fails before any
+  upload, naming the biggest files.
+- **Logs and clean-up**: `worker/jobs/<id>/build.log` while it runs; a copy per job in `worker/logs/` (newest 200 kept).
+  After a success the job folder is deleted; after a failure its inputs and log stay (pruned after 3 days); Blender
+  output is always deleted unless `--keep`.
+
+### Windows
+
+Use WSL2 (Ubuntu): `wsl --install`, then clone the repo inside WSL and follow the Linux steps (`worker/start.sh`).
+Without WSL, from PowerShell in the repo: `$env:WALK_API="https://..."; $env:WORKER_TOKEN="..."; py worker\doctor.py`
+then `py worker\run.py --loop` (the venvs are found at `.venv\Scripts\python.exe`). Native Windows is not tested.
+
+## What it builds
+
 Turns a traced floor plan (the editor's `plan_src.json`, single floor, no basement) into the walkable, light-baked bundle
 the viewer loads (`assets.json`, `house.glb`, `plan.json`, `materials.json`, `lightmaps.json`, `lm/*`, `tex/*`), and
 hands it to the web app. It runs this repo's own scripts; nothing here is a separate code base.
@@ -8,7 +54,7 @@ hands it to the web app. It runs this repo's own scripts; nothing here is a sepa
 claim -> BUILDING  build_plan.py --src (generic route) -> check_rules.py --job (reported) -> blender/build_scene.py
       -> LIGHTING  blender/lighting.py (sun study) -> bake.py unwrap -> bake.py bake day [evening]
       -> PACKING   tools/pack_assets.mjs -> checks (30 MB, 4.4 MB per file, path rules) -> PUT every file -> done
-any error -> fail (reason + last 1800 characters of the job log)
+any error -> fail (reason + last 1800 characters of the job log); network trouble -> outbox, retried; Ctrl-C -> release
 ```
 
 Auto-trace jobs (`kind: "TRACE"`, the project page's "Auto-trace my plan") take seconds and no Blender:
@@ -23,9 +69,9 @@ The web app saves the draft as the version's trace and nothing is built or commi
 Where things go: `worker/jobs/<job id>/` holds `plan_src.json`, `intake.json`, `plan.json`, `build.log`,
 `timings.json`, `out/` (Blender; deleted after a job unless `--keep`) and `bundle/`.
 
-## Run it on a laptop (Linux or macOS)
+## Install once (Linux or macOS)
 
-Once, from the repo root:
+`worker/start.sh --check` tells you which of these are missing. From the repo root:
 
 ```bash
 git lfs install && git lfs pull
@@ -51,8 +97,9 @@ python3 worker/run.py --api https://YOUR-APP --once --fast       # one job, then
 python3 worker/run.py --api https://YOUR-APP --loop --fast       # keep polling every 15 s (--poll N)
 ```
 
-`--fast` (v1 default to use on a CPU): day light only, 16 samples, 1024 px lightmaps; about 1.5 min for a 3 to 10
-room house on 4 CPU cores. Without `--fast`: day and evening, 64 samples, 2048 px lightmaps (several times longer; use a GPU).
+`--fast`: day light only, 16 samples, 1024 px lightmaps; about 1.5 min for a 3 to 10 room house on 4 CPU cores
+(measured 2026-12-07). Without `--fast` (what `worker/start.sh` uses by default, `WORKER_QUALITY=best`): day and evening,
+64 samples, 2048 px lightmaps; several times longer, not yet timed on a real laptop; a GPU helps.
 
 ## Run it on a GPU box (Docker)
 
@@ -91,7 +138,7 @@ Several workers may poll the same web app: a claim is atomic, and a job claimed 
 ## Tests
 
 ```bash
-python3 worker/test_fake_api.py           # HTTP contract against a stub web app (stand-in build, seconds)
+python3 worker/test_fake_api.py           # HTTP contract + retries, outbox, resume, heartbeat, Ctrl-C, budget, doctor (stub web app, ~30 s)
 python3 worker/test_fake_api.py --real    # the same with the real pipeline on the synthetic house (~1.5 min)
 node tools/test_bundle.mjs http://localhost:5199/ /tmp/synth-bundle/plan.json   # viewer smoke test on a bundle, 390 px
 ```
