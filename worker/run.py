@@ -613,6 +613,11 @@ def auto_trace(image, work):
     doc, rep = json.loads(draft.read_text()), json.loads(report.read_text())
     doc.pop("$schema", None)                     # the trace API's documents carry neither (image = the stored file)
     doc.pop("image", None)
+    if rep.get("photo"):
+        # the draft's pixels are those of the straightened working image (report photo.H), not of the uploaded photo,
+        # which is what the editor shows under it: say so until the web app can store the straightened image
+        rep.setdefault("warnings", []).insert(0, "Traced from a photo: the draft is drawn on a straightened copy, so in the "
+                                                 "editor it will not sit exactly on your photo. Check sizes, not positions on the image.")
     if not doc.get("walls"):
         warn = "; ".join(rep.get("warnings") or []) or "no walls found"
         raise JobError(f"auto-trace found no walls ({warn}). It needs walls drawn as two parallel lines; trace this plan by hand")
@@ -635,7 +640,8 @@ def run_trace_job(api, job, work):
         res = api.trace(jid, doc, rep)
         c = rep.get("counts", {})
         say(f"job {jid} auto-trace done in {time.time() - t:.1f}s ({res.get('status')}): {c.get('walls')} walls, {c.get('doors')} doors, "
-            f"{c.get('windows')} windows, {c.get('rooms')} rooms; scale {rep.get('scale', {}).get('source')}")
+            f"{c.get('windows')} windows, {c.get('rooms')} rooms; scale {rep.get('scale', {}).get('source')}; "
+            f"confidence {(rep.get('confidence') or {}).get('score')}{' (photo)' if rep.get('photo') else ''}")
         return True
     except KeyboardInterrupt:
         raise

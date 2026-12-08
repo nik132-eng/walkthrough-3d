@@ -225,6 +225,15 @@ export default function ProjectClient(p: Props) {
             <>
               <p data-testid="trace-counts">Found {ts.counts.walls} walls, {ts.counts.doors} doors, {ts.counts.windows} windows and {ts.counts.rooms} rooms.
                 {" "}Scale {SCALE[ts.scale] ?? ts.scale}.</p>
+              {ts.confidence && (
+                <p data-testid="trace-confidence" className={ts.confidence.needsManual ? "err" : undefined}>
+                  Confidence {Math.round(ts.confidence.score * 100)} %{ts.photo ? " (from a photo)" : ""}:{" "}
+                  {ts.confidence.needsManual
+                    ? "low. Review carefully, or trace this plan by hand in the editor; a flat scan or a sharper, straighter photo may work better."
+                    : ts.confidence.score >= 0.75 ? "a usable draft. Still check it in the editor." : "review carefully in the editor."}
+                  {ts.confidence.reasons.length > 0 && <span className="muted"> ({ts.confidence.reasons.join("; ")})</span>}
+                </p>
+              )}
               {ts.warnings.length > 0 && <ul className="err">{ts.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
               <p><a className="button" href={`/admin/trace/${p.id}?v=${p.version}`}>Review and fix in the editor</a></p>
               <p className="muted">Usually missed or wrong: thin or single-line walls, doors without a drawn swing, furniture read as walls,

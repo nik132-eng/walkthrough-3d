@@ -42,6 +42,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import plan_photo as PP  # noqa: E402
 import plan_src_json as P  # noqa: E402
 
 VERSION = "auto_trace/1"
@@ -88,6 +89,21 @@ def colours(rgb):
         "ink": ink,
     }
     return m
+
+
+def mono_fallback(m, rgb):
+    """Colour-independent masks for a photo whose ink has no usable colour (a black-and-white copy, a faded print, a
+    strong cast the light correction could not undo): walls come from the darkest ink only, and the light-grey ink
+    (what orange door leaves become in grey) stands in for the door-leaf colour. Changes m in place; True when used."""
+    f = rgb.astype(np.int16)
+    vivid = m["ink"] & ((f.max(2) - f.min(2)) >= 60)      # clearly coloured ink, not JPEG fringes
+    if vivid.sum() >= 0.02 * max(1, m["ink"].sum()):
+        return False
+    mn = rgb.min(2)
+    m["dark"] = m["ink"] & (mn < 100)
+    m["orange"] = m["ink"] & (mn >= 100)
+    m["red"] = np.zeros_like(m["red"])
+    return True
 
 
 # ------------------------------------------------------------------------------------------------ wall bands
@@ -731,11 +747,9 @@ ABBREV = {"M": "Master", "C": "Common", "G": "Guest", "MB": "Master Bedroom", "B
 
 def ocr(rgb):
     """[(text, (x0, y0, x1, y1), confidence)] or None when no OCR engine is installed. Small plans are upscaled."""
-    try:
-        from rapidocr_onnxruntime import RapidOCR
-    except Exception:
+    eng = PP.ocr_engine()
+    if eng is None:
         return None
-    eng = RapidOCR()
     k = 1.0
     if max(rgb.shape[:2]) < 1400:
         k = min(2.5, 1400 / max(rgb.shape[:2]))
@@ -1181,13 +1195,117 @@ def estimate_scale(rooms, texts, walls, T, override=None, m=None):
     return T / DEFAULT_WALL_M, "wall thickness", {"assumed_wall_m": DEFAULT_WALL_M}
 
 
+# ------------------------------------------------------------------------------------------------ confidence
+SCALE_TRUST = {"given": (1.0, "given"), "room sizes": (1.0, "high"), "dimension line": (0.75, "medium"),
+               "room size": (0.4, "low"), "wall thickness": (0.25, "low")}
+
+
+def confidence(walls, rooms, texts, scale_source, ppm, T, prep, ocr_on):
+    """{score 0..1, level, needs_manual, reasons, parts}: how far to trust the draft, from what the tracer can check
+    itself (no ground truth): enough connected walls, labelled rooms, where the scale came from, whether the written room
+    sizes agree with the detected rooms at that scale, and (photos) how well the image could be straightened.
+    Calibrated on tools/test_auto_trace_photo.py (docs/auto-trace-photos.md): it flags bad drafts, it does not prove a
+    good one right."""
+    parts, reasons = {}, []
+    nw = len(walls)
+    parts["walls"] = min(1.0, nw / 12)
+    if nw < 12:
+        reasons.append(f"only {nw} wall pieces found")
+    free = sum(b.free.count(True) for b in walls) / max(1, 2 * nw)
+    parts["joins"] = float(np.clip(1.2 - 1.5 * free, 0, 1))
+    if free > 0.35:
+        reasons.append(f"{free:.0%} of wall ends meet no other wall (broken or missed walls)")
+    named = sum(1 for r in rooms if r.get("name"))
+    if ocr_on:
+        parts["rooms"] = min(1.0, named / 4)
+        if named < 4:
+            reasons.append(f"only {named} room names read")
+    else:
+        parts["rooms"] = 0.5 * min(1.0, len(rooms) / 4)
+        reasons.append("no OCR: rooms unnamed")
+    st, sc = SCALE_TRUST.get(scale_source, (0.25, "low"))
+    parts["scale"] = st
+    if sc == "low":
+        reasons.append(f"scale from {scale_source} only: check it with the Scale tool, or give one known length")
+    # written sizes vs the rooms found, at the chosen scale
+    chk = ok = 0
+    for r in rooms:
+        if not r.get("size") or r.get("shared") or not r.get("rects"):
+            continue
+        bb = _bbox(r["rects"])
+        w, h = (bb[2] - bb[0]) / ppm, (bb[3] - bb[1]) / ppm
+        a, b = (v * 0.3048 for v in r["size"])
+        chk += 1
+        ok += any(abs(x - p) / p <= 0.08 and abs(y - q) / q <= 0.08 for (x, y), (p, q) in (((w, h), (a, b)), ((w, h), (b, a))))
+    if chk:
+        parts["sizes"] = ok / chk
+        if ok / chk < 0.5:
+            reasons.append(f"only {ok} of {chk} written room sizes match the rooms found")
+    else:
+        parts["sizes"] = 0.3
+        reasons.append("no written room size to check the rooms against")
+    img = 1.0
+    if T < 4.5:
+        img = min(img, 0.4)
+        reasons.append(f"walls only {T:.1f} px thick: the image is too small or blurred")
+    if prep is not None and prep.photo:
+        inf = prep.info
+        if not inf.get("page", {}).get("found"):
+            img = min(img, 0.75)
+        if inf.get("perspective", {}).get("source") in ("none", None):
+            img = min(img, 0.4)
+            reasons.append("the perspective could not be corrected")
+        up = inf.get("resample", {}).get("factor", 1)
+        if up > 1.6:
+            img = min(img, 0.75 if up <= 2.2 else 0.5)
+            reasons.append(f"low-resolution photo (upscaled {up:.1f}x)")
+    parts["image"] = img
+    W_ = {"walls": 0.22, "joins": 0.18, "rooms": 0.15, "scale": 0.15, "sizes": 0.2, "image": 0.1}
+    score = sum(W_[k] * parts[k] for k in W_)
+    if nw < 4:
+        score = min(score, 0.15)
+    if sc == "low":                               # a wrong scale makes every room the wrong size: fix it first
+        score = min(score, 0.5)
+    if chk >= 2 and ok / chk < 0.5:               # the written sizes disagree with the rooms: geometry or scale is off
+        score = min(score, 0.5)
+    score = round(float(score), 2)
+    level = "usable draft" if score >= 0.75 else "review carefully" if score >= 0.55 else "needs manual"
+    return {"score": score, "level": level, "needs_manual": score < 0.55, "scale_confidence": sc, "reasons": reasons,
+            "parts": {k: round(float(v), 2) for k, v in parts.items()}}
+
+
 # ------------------------------------------------------------------------------------------------ main
-def trace(src, px_per_m=None, use_ocr=True, log=None):
-    """plan_src.json document and a report dict for an image path or bytes."""
+def known_scale(known_dim, prep):
+    """px/m in the working frame from {"a": [x, y], "b": [x, y], "m": metres} given in input-image pixels."""
+    try:
+        a, b, mtr = known_dim["a"], known_dim["b"], float(known_dim["m"])
+        pa, pb = prep.to_work([a, b])
+    except (KeyError, TypeError, ValueError, IndexError) as e:
+        raise ValueError(f"known_dim needs a, b (image points) and m (metres): {e}")
+    d = float(np.hypot(*(pb - pa)))
+    if not (mtr > 0 and math.isfinite(mtr) and d >= 10):
+        raise ValueError("known_dim: the two points must be at least 10 px apart and the length positive")
+    return d / mtr
+
+
+def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None):
+    """plan_src.json document and a report dict for an image path or bytes.
+    Photos are straightened first (tools/plan_photo.py; mode None = decide, 'scan' or 'photo' to force); the draft's
+    pixels are then those of the working image (debug["rgb"], report["photo"]["H"] maps input pixels to it).
+    px_per_m is in working pixels; known_dim = {"a": [x, y], "b": [x, y], "m": metres} in input pixels is the easier way
+    to give the scale for a photo (one known length on the plan)."""
     t0 = time.time()
-    rgb = load_rgb(src)
+    rgb0 = load_rgb(src)
+    prep = PP.prepare(rgb0, use_ocr=use_ocr, force=mode)
+    rgb = prep.rgb
+    given = None
+    if px_per_m:
+        given = "px_per_m"
+    elif known_dim:
+        px_per_m, given = known_scale(known_dim, prep), "known_dim"
     H, W = rgb.shape[:2]
     m0 = colours(rgb)
+    mono = prep.photo and mono_fallback(m0, rgb)
     items = ocr(rgb) if use_ocr else None
     texts = read_texts(items) if items is not None else None
     m = erase_text(m0, items)
@@ -1222,11 +1340,22 @@ def trace(src, px_per_m=None, use_ocr=True, log=None):
                                   "often 5-10 % off): set it with the editor's Scale tool")
     doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
     report["counts"] = {k: len(doc[k]) for k in ("walls", "doors", "windows", "rooms", "headers")}
+    report["confidence"] = confidence(walls, rooms, texts, how, ppm, T, prep, items is not None)
+    report["scale"]["confidence"] = report["confidence"]["scale_confidence"]
+    if report["confidence"]["needs_manual"]:
+        report["warnings"].append("low confidence: review carefully, or trace by hand in the editor")
+    if prep.photo:
+        report["photo"] = prep.info
+        report["photo"]["colour"] = "none: walls from the darkest ink, door leaves from light-grey ink" if mono else "used"
+        report["warnings"] += [f"photo: {n}" for n in prep.info["notes"]]
+    if given:
+        report["scale"]["given_as"] = given
     report["seconds"] = round(time.time() - t0, 2)
     errs = P.validate(doc)
     if errs:
         raise RuntimeError("auto_trace produced an invalid document: " + "; ".join(errs[:5]))
-    return doc, report, {"walls": walls, "doors": doors, "windows": windows, "beams": beams, "texts": texts, "T": T}
+    return doc, report, {"walls": walls, "doors": doors, "windows": windows, "beams": beams, "texts": texts, "T": T,
+                         "rgb": rgb, "prep": prep}
 
 
 def _clip_rect(r, W, H):
@@ -1391,20 +1520,29 @@ def main(argv=None):
     ap.add_argument("image")
     ap.add_argument("--out", required=True, help="plan_src.json to write")
     ap.add_argument("--debug-overlay", help="PNG of what was found")
-    ap.add_argument("--px-per-m", type=float, help="known scale (skips the estimate)")
+    ap.add_argument("--px-per-m", type=float, help="known scale in working-image pixels (skips the estimate)")
+    ap.add_argument("--known-dim", help="X0,Y0,X1,Y1,METRES: two points of the input image and the real length between them")
+    ap.add_argument("--mode", choices=("scan", "photo"), help="skip the scan/photo decision")
     ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--report", help="write the report JSON here (also printed)")
     ap.add_argument("--compare", help="reference plan_src.json of the same image: print match rates")
     ap.add_argument("--ref-image-scale", type=float, default=1.0, help="this image's size / the reference image's size")
     a = ap.parse_args(argv)
+    kd = None
+    if a.known_dim:
+        try:
+            x0, y0, x1, y1, mtr = (float(v) for v in a.known_dim.split(","))
+        except ValueError:
+            ap.error("--known-dim X0,Y0,X1,Y1,METRES (two image points and the length between them)")
+        kd = {"a": [x0, y0], "b": [x1, y1], "m": mtr}
     try:
-        doc, rep, _ = trace(a.image, a.px_per_m, not a.no_ocr)
+        doc, rep, dbg = trace(a.image, a.px_per_m, not a.no_ocr, known_dim=kd, mode=a.mode)
     except (ValueError, OSError) as e:
         print(f"auto_trace: {a.image}: {e}", file=sys.stderr)
         return 2
     pathlib.Path(a.out).write_text(json.dumps(doc, indent=1))
     if a.debug_overlay:
-        overlay(load_rgb(a.image), doc, a.debug_overlay)
+        overlay(dbg["rgb"], doc, a.debug_overlay)
     if a.compare:
         rep["compare"] = compare(doc, json.loads(pathlib.Path(a.compare).read_text()), a.ref_image_scale)
     text = json.dumps(rep, indent=1, default=str)
