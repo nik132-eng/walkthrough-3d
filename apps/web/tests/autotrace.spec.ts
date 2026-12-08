@@ -104,9 +104,11 @@ test("owner presses Auto-trace; the worker drafts the trace; the page shows coun
   expect((await post(job.id, { trace: { ...DRAFT.trace, pad: "x".repeat(600_000) }, report: {} })).status()).toBe(413);
   expect((await post(job.id, { trace: DRAFT.trace, report: { notes: "x".repeat(70_000) } })).status()).toBe(413);
   expect((await post(job.id, { trace: { format: "plan_src/1" }, report: {} })).status()).toBe(400);
-  const ok = await post(job.id, { trace: DRAFT.trace, report: { ...DRAFT.report, warnings: [WARN, "\u0007bell"] } });
+  const conf = { score: 0.42, level: "needs manual", needs_manual: true, reasons: ["only 2 room names read"], parts: { walls: 1 } };
+  const ok = await post(job.id, { trace: DRAFT.trace, report: { ...DRAFT.report, warnings: [WARN, "\u0007bell"], confidence: conf, photo: { mode: "photo" } } });
   expect(ok.status()).toBe(200);
-  expect((await ok.json()).summary).toMatchObject({ counts: { walls: 27, doors: 8, windows: 10, rooms: 9 }, scale: "room sizes", warnings: [WARN, "bell"] });
+  expect((await ok.json()).summary).toMatchObject({ counts: { walls: 27, doors: 8, windows: 10, rooms: 9 }, scale: "room sizes", warnings: [WARN, "bell"],
+    confidence: { score: 0.42, level: "needs manual", needsManual: true, reasons: ["only 2 room names read"] }, photo: true });
   expect((await post(job.id, { trace: DRAFT.trace, report: {} })).status()).toBe(409);  // finished
 
   const row = (await sql<{ status: string; kind: string }>(`SELECT status, kind FROM "BuildJob" WHERE id = $1`, [job.id]))[0];
@@ -123,6 +125,8 @@ test("owner presses Auto-trace; the worker drafts the trace; the page shows coun
   await expect(page.getByTestId("trace-counts")).toContainText("Found 27 walls, 8 doors, 10 windows and 9 rooms.");
   await expect(page.getByTestId("trace-counts")).toContainText("from the room sizes written on the plan");
   await expect(page.getByTestId("trace-status")).toContainText(WARN);
+  await expect(page.getByTestId("trace-confidence")).toContainText("Confidence 42 % (from a photo): low. Review carefully, or trace this plan by hand");
+  await expect(page.getByTestId("trace-confidence")).toContainText("only 2 room names read");
   await expect(page.getByText(/27 walls · 8 doors · 10 windows · 9 rooms/)).toBeVisible({ timeout: 10_000 });
   await expect(page.getByLabel("Type of Kitchen / Dining")).toBeVisible();              // step 3 lists the drafted rooms
   await expect(page.getByRole("button", { name: "Build my walkthrough" })).toBeEnabled();
