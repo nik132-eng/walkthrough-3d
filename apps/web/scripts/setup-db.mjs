@@ -19,6 +19,13 @@ try {
   else console.log("setup-db: ADMIN_USERNAME / ADMIN_PASSWORD not set, no admin created");
 } catch (e) {
   console.error("setup-db failed:", e.message);
-  console.error("If the error says the database schema is not empty (P3005), the tables were created by hand: tell the maintainer.");
+  try { // names only, no data: what already sits in the public schema?
+    const pg = (await import("pg")).default;
+    const c = new pg.Client({ connectionString: direct });
+    await c.connect();
+    const r = await c.query("select table_name from information_schema.tables where table_schema='public' order by 1");
+    console.error("setup-db: tables already in schema public:", r.rows.map((x) => x.table_name).join(", ") || "(none)");
+    await c.end();
+  } catch (e2) { console.error("setup-db: could not list tables:", e2.message); }
   process.exit(1);
 }
