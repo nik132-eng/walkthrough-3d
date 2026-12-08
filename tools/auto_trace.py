@@ -1217,6 +1217,9 @@ def trace(src, px_per_m=None, use_ocr=True, log=None):
     report.update(wall_thickness_px=round(T, 2), thickness_hist=hist, ladder_runs_dropped=ladders, minlen=minlen,
                   scale={"px_per_m": round(ppm, 4), "source": how, **detail},
                   wall_thickness_m=round(T / ppm, 3))
+    if how == "wall thickness":
+        report["warnings"].append(f"scale guessed from the wall thickness ({detail.get('assumed_wall_m')} m walls, "
+                                  "often 5-10 % off): set it with the editor's Scale tool")
     doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
     report["counts"] = {k: len(doc[k]) for k in ("walls", "doors", "windows", "rooms", "headers")}
     report["seconds"] = round(time.time() - t0, 2)
