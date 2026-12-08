@@ -12,3 +12,7 @@ __pycache__/
 .DS_Store
 blender/out/
 worker/jobs/
+worker/outbox/
+worker/logs/
+worker/.env
+!worker/.env.example
