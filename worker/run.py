@@ -11,6 +11,10 @@ Pipeline per job (each stage runs this repo's own scripts in a fresh work folder
   PACKING   tools/pack_assets.mjs into bundle/; payload <= 30 MB; every bundle file PUT to the web app; done
 Any exception posts `fail` with the tail of the job log. HTTP contract: the SaaS contract (worker HTTP API).
 
+A job of kind TRACE ("Auto-trace my plan") is much smaller: GET the plan image -> tools/auto_trace.py (OCR on, its own
+process under WALK_PY, seconds, no Blender) -> POST /api/worker/jobs/<id>/trace {trace, report}; the web app saves the draft
+as the version's trace and nothing is built or committed. Failures go to the same fail route.
+
 Interpreters: WALK_PY (numpy/scipy/pillow; default .venv/bin/python, else this Python), WALK_BPY (bpy; default
 .venv-bpy/bin/python), NODE (default node). Python 3.11 stdlib only.
 """
@@ -36,6 +40,7 @@ FILE_MAX = 4_400_000                  # web app: per-file upload cap (same as th
 SEGMENT = re.compile(r"^(?!\.+$)[A-Za-z0-9._-]{1,120}$")    # web app: path rules of a house file (apps/web/src/lib/access.ts)
 STAGE_TIMEOUT = 2.5 * 3600            # the web app re-queues a job claimed more than 3 h ago
 LOG_TAIL = 1800
+TRACE_TIMEOUT = 600                   # auto_trace takes 1-3 s per plan (plus OCR model load); a hung one is killed
 
 
 def _py(env, default):
@@ -122,6 +127,19 @@ class Api:
         if code >= 300:
             raise RuntimeError(f"done -> HTTP {code}: {raw[:300].decode(errors='replace')}")
         return body
+
+    def trace(self, jid, doc, report):
+        """POST the auto-trace draft; JobError with the web app's reason when it refuses (409: plan changed, published)."""
+        code, raw, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/trace", {"trace": doc, "report": report})
+        if 400 <= code < 500:
+            try:
+                why = str(json.loads(raw).get("error"))[:300]
+            except (ValueError, AttributeError):
+                why = f"HTTP {code}"
+            raise JobError(f"the draft was not saved: {why}")
+        if code >= 300:
+            raise RuntimeError(f"trace -> HTTP {code}: {raw[:300].decode(errors='replace')}")
+        return json.loads(raw) if raw else {}
 
     def fail(self, jid, error):
         return self.json("POST", f"/api/worker/jobs/{q(jid)}/fail", {"error": error[-2000:]})
@@ -253,6 +271,60 @@ class Job:
         return sorted((p.relative_to(b).as_posix(), p) for p in b.rglob("*") if p.is_file())
 
 
+# ------------------------------------------------------------------------------------------------ auto-trace
+def auto_trace(image, work):
+    """Draft plan_src.json and report for a plan image: tools/auto_trace.py with OCR, in its own process (WALK_PY has
+    OpenCV and rapidocr; the Python running this script may be a bare 3.11). JobError with a short reason on failure."""
+    draft, report = work / "draft.json", work / "report.json"
+    try:
+        p = subprocess.run([PY, "tools/auto_trace.py", str(image), "--out", str(draft), "--report", str(report)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=TRACE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise JobError(f"auto-trace took longer than {TRACE_TIMEOUT // 60} minutes")
+    (work / "build.log").write_text(p.stdout[-20000:] + p.stderr[-20000:])
+    if p.returncode != 0:
+        lines = [x for x in p.stderr.strip().splitlines() if x.strip()] or [f"exit {p.returncode}"]
+        why = lines[-1].replace(f"auto_trace: {image}: ", "").replace(str(image), "plan image")   # no local paths for the owner
+        raise JobError(f"auto-trace could not read the plan: {why}" if p.returncode == 2 else f"auto-trace failed: {why}")
+    doc, rep = json.loads(draft.read_text()), json.loads(report.read_text())
+    doc.pop("$schema", None)                     # the trace API's documents carry neither (image = the stored file)
+    doc.pop("image", None)
+    if not doc.get("walls"):
+        warn = "; ".join(rep.get("warnings") or []) or "no walls found"
+        raise JobError(f"auto-trace found no walls ({warn}). It needs walls drawn as two parallel lines; trace this plan by hand")
+    return doc, rep
+
+
+def run_trace_job(api, job, work):
+    """kind TRACE: image -> auto_trace -> POST trace. Never uploads files or calls done (no house version is built)."""
+    jid = job["id"]
+    t = time.time()
+    try:
+        got = api.image(jid)
+        if got is None:
+            raise JobError("the project has no plan image: upload it, then press Auto-trace again")
+        raw, ctype = got
+        ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(ctype.split(";")[0].strip(), ".img")
+        image = work / f"plan{ext}"
+        image.write_bytes(raw)
+        doc, rep = auto_trace(image, work)
+        res = api.trace(jid, doc, rep)
+        c = rep.get("counts", {})
+        print(f"job {jid} auto-trace done in {time.time() - t:.1f}s ({res.get('status')}): {c.get('walls')} walls, {c.get('doors')} doors, "
+              f"{c.get('windows')} windows, {c.get('rooms')} rooms; scale {rep.get('scale', {}).get('source')}", flush=True)
+        return True
+    except Exception as e:
+        msg = str(e) if isinstance(e, JobError) else f"{type(e).__name__}: {e}"
+        print(f"job {jid} auto-trace failed: {msg}", flush=True)
+        if not isinstance(e, JobError):
+            traceback.print_exc()
+        try:
+            api.fail(jid, msg[:1000])
+        except Exception as e2:
+            print(f"job {jid}: could not post fail: {e2}", flush=True)
+        return False
+
+
 # ------------------------------------------------------------------------------------------------ modes
 def run_remote_job(api, job, args):
     jid = job["id"]
@@ -260,6 +332,8 @@ def run_remote_job(api, job, args):
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
+    if job.get("kind") == "TRACE":
+        return run_trace_job(api, job, work)
     image = None
     if job.get("hasImage"):
         try:
@@ -325,7 +399,7 @@ def remote(args):
             if args.once:
                 return 1
         if job:
-            print(f"claimed job {job['id']} ({job.get('slug')} v{job.get('version')})", flush=True)
+            print(f"claimed {job.get('kind', 'BUILD')} job {job['id']} ({job.get('slug')} v{job.get('version')})", flush=True)
             ok = run_remote_job(api, job, args)
             if args.once:
                 return 0 if ok else 1

@@ -4,7 +4,9 @@ usage: python worker/test_fake_api.py           HTTP sequence with a stand-in bu
 
 Checks: 401 without the token; 204 -> "no job queued"; claim -> image -> status BUILDING/LIGHTING/PACKING in order ->
 PUT of every bundle file under its relative path -> done; uploaded bytes equal the bundle; a trace with no rooms ->
-fail with the reason and the log tail; status/upload for an unknown job -> 409 (the stub enforces the contract)."""
+fail with the reason and the log tail; status/upload for an unknown job -> 409 (the stub enforces the contract).
+TRACE jobs (auto-trace, real tools/auto_trace.py on plan/floor-plan.png): claim -> image -> trace POST with a valid draft,
+no status/files/done; an unreadable image, a missing image and a refused POST (409) -> fail with a short reason."""
 import json
 import pathlib
 import sys
@@ -14,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "worker"))
+sys.path.insert(0, str(ROOT / "tools"))
 import run as W  # noqa: E402
 
 TOKEN = "test-token-0123456789"
@@ -24,12 +27,13 @@ class Stub:
     def __init__(self):
         self.queue, self.jobs, self.events, self.files = [], {}, [], {}
 
-    def add(self, jid, trace, intake=None, image=b"\x89PNG\r\n\x1a\nfake", miss_once=False):
-        job = {"id": jid, "houseId": "h_" + jid, "slug": "test-" + jid, "version": 1, "trace": trace,
+    def add(self, jid, trace, intake=None, image=b"\x89PNG\r\n\x1a\nfake", miss_once=False, kind="BUILD", refuse_trace=False):
+        job = {"id": jid, "kind": kind, "houseId": "h_" + jid, "slug": "test-" + jid, "version": 1, "trace": trace,
                "intake": intake or {"stylePreset": "cool"}, "hasImage": image is not None}
         self.queue.append(job)
         job["hasImage"] = True                         # job3 says it has one but the web app answers 404
-        self.jobs[jid] = {"job": job, "status": "QUEUED", "image": image, "error": None, "miss_once": miss_once, "done": 0}
+        self.jobs[jid] = {"job": job, "status": "QUEUED", "image": image, "error": None, "miss_once": miss_once, "done": 0,
+                          "refuse_trace": refuse_trace, "draft": None, "report": None}
 
 
 STUB = Stub()
@@ -79,6 +83,18 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(404, {"error": "No image"})
             STUB.events.append(("image", jid, 200))
             return self.reply(200, j["image"], "image/png")
+        kind = j["job"]["kind"]
+        if action in ("status", "files", "done") and kind != "BUILD" or action == "trace" and kind != "TRACE":
+            STUB.events.append((action, jid, 409))                     # contract: a TRACE job never builds, a BUILD never traces
+            return self.reply(409, {"error": f"Not a {'BUILD' if action != 'trace' else 'TRACE'} job"})
+        if action == "trace" and method == "POST":
+            body = json.loads(data)
+            if j["refuse_trace"]:
+                STUB.events.append(("trace", jid, 409))
+                return self.reply(409, {"error": "The trace or plan image changed while auto-tracing; press Auto-trace again"})
+            j["draft"], j["report"], j["status"] = body["trace"], body["report"], "READY"
+            STUB.events.append(("trace", jid, 200))
+            return self.reply(200, {"ok": True, "status": "READY"})
         if action == "status" and method == "POST":
             st = json.loads(data)["status"]
             if st not in ("BUILDING", "LIGHTING", "PACKING"):
@@ -221,7 +237,45 @@ def main():
         ev = STUB.events[n0:]
         err = STUB.jobs["job4"]["error"] or ""
         check("job4: oversize file -> FAILED before uploads", rc == 1 and "upload limit per file" in err and not any(e[0] == "file" for e in ev), err[:200])
-    # 7. a short token is refused by the worker itself
+    # 7. auto-trace (kind TRACE): the real tools/auto_trace.py on the house-1 ground floor, no Blender
+    import time
+    import plan_src_json as PJ
+    STUB.add("trace1", None, image=(ROOT / "plan/floor-plan.png").read_bytes(), kind="TRACE")
+    n0, t0 = len(STUB.events), time.time()
+    rc = W.main(["--api", api, "--once", "--workdir", work])
+    dt = time.time() - t0
+    ev = STUB.events[n0:]
+    j = STUB.jobs["trace1"]
+    check("trace1: exit 0, READY, claim -> image -> trace only", rc == 0 and j["status"] == "READY"
+          and [e[0] for e in ev] == ["claim", "image", "trace"], (rc, j["status"], ev))
+    d = j["draft"] or {}
+    check("trace1: a valid plan_src draft (walls, doors, windows, rooms, scale) without $schema or a local image path",
+          not PJ.validate(d) and len(d.get("walls", [])) >= 10 and d.get("doors") and d.get("windows") and d.get("rooms")
+          and (d.get("editor") or {}).get("scale") and "$schema" not in d and "image" not in d,
+          (PJ.validate(d)[:3], {k: len(v) for k, v in d.items() if isinstance(v, list)}))
+    rep_ = j["report"] or {}
+    check("trace1: report with counts and the scale source", rep_.get("counts", {}).get("walls") == len(d.get("walls", []))
+          and rep_.get("scale", {}).get("source") in ("room sizes", "dimension line", "wall thickness"), rep_.get("scale"))
+    check("trace1: well under a minute (no Blender)", dt < 60, f"{dt:.1f}s")
+    STUB.add("trace2", None, image=b"\x89PNG\r\n\x1a\nnot really a png", kind="TRACE")
+    rc = W.main(["--api", api, "--once", "--workdir", work])
+    err = STUB.jobs["trace2"]["error"] or ""
+    check("trace2 (unreadable image): exit 1, FAILED with a short reason, no local path", rc == 1 and STUB.jobs["trace2"]["status"] == "FAILED"
+          and "could not read the plan" in err and work not in err and len(err) <= 1000, err[:300])
+    STUB.add("trace3", None, image=None, kind="TRACE")
+    rc = W.main(["--api", api, "--once", "--workdir", work])
+    err = STUB.jobs["trace3"]["error"] or ""
+    check("trace3 (no image, 404): FAILED 'no plan image'", rc == 1 and "no plan image" in err, err[:200])
+    STUB.add("trace4", None, image=(ROOT / "plan/floor-plan.png").read_bytes(), kind="TRACE", refuse_trace=True)
+    n0 = len(STUB.events)
+    rc = W.main(["--api", api, "--once", "--workdir", work])
+    err = STUB.jobs["trace4"]["error"] or ""
+    check("trace4 (web app refuses the draft, 409): FAILED with its reason", rc == 1 and "changed while auto-tracing" in err
+          and ("trace", "trace4", 409) in STUB.events[n0:], err[:300])
+    code, _, _ = W.Api(api, TOKEN).req("POST", "/api/worker/jobs/job1/trace", {"trace": {}, "report": {}})
+    check("trace POST on a BUILD job -> 409", code == 409, code)
+
+    # 8. a short token is refused by the worker itself
     os.environ["WORKER_TOKEN"] = "short"
     try:
         W.main(["--api", api, "--once"])
@@ -229,7 +283,7 @@ def main():
     except SystemExit as e:
         check("token under 16 characters refused", "16" in str(e), e)
     os.environ["WORKER_TOKEN"] = TOKEN
-    # 8. contract: a finished job is not running any more
+    # 9. contract: a finished job is not running any more
     code, _, _ = W.Api(api, TOKEN).req("POST", "/api/worker/jobs/job1/status", {"status": "BUILDING"})
     check("status on a READY job -> 409", code == 409, code)
     srv.shutdown()
