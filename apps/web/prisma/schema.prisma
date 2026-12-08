@@ -12,6 +12,14 @@ enum Role {
   VIEWER
 }
 
+/// Who may open /h/<slug>: PRIVATE = signed-in users with access (admin, owner, invited); OPEN = also anyone with the link;
+/// CREDENTIALS = also anyone with the link who types the house's share username and password (House.shareUsername/sharePasswordHash).
+enum ShareMode {
+  PRIVATE
+  OPEN
+  CREDENTIALS
+}
+
 enum HouseStatus {
   DRAFT
   BUILDING
@@ -50,6 +58,12 @@ model House {
   intake        Json?
   /// optional exterior photo, storage key projects/<houseId>/exterior.<ext>
   exteriorImageKey String?
+  /// set by the owner on /projects/<id> (PUT /api/projects/<id>/share); OPEN = anyone with the link may view the live version
+  shareMode     ShareMode   @default(PRIVATE)
+  /// CREDENTIALS only (cleared when the mode changes): the username a link visitor types, and the argon2id hash of the
+  /// password. A visitor's unlock cookie is signed with a key derived from this hash, so a new password revokes them all.
+  shareUsername     String?
+  sharePasswordHash String?
   createdAt     DateTime    @default(now())
 
   @@index([ownerId])
@@ -144,12 +158,23 @@ enum JobStatus {
   FAILED
 }
 
-/// SaaS: one request to build a house version from its trace. A worker claims QUEUED jobs over /api/worker/jobs/*.
+/// BUILD: trace -> baked walkthrough (commits a house version). TRACE: plan image -> draft trace (tools/auto_trace.py);
+/// it only writes Trace.data of its version and never commits or activates anything.
+enum JobKind {
+  BUILD
+  TRACE
+}
+
+/// SaaS: one request to build a house version from its trace (or, kind TRACE, to draft that trace from the plan image).
+/// A worker claims QUEUED jobs over /api/worker/jobs/*. A running TRACE job is BUILDING with message "Tracing".
 model BuildJob {
   id          String    @id @default(cuid())
   houseId     String
   version     Int
+  kind        JobKind   @default(BUILD)
   status      JobStatus @default(QUEUED)
+  /// TRACE: summary of the auto_trace report (counts, scale source, warnings) shown on the project page
+  report      Json?
   message     String?
   attempts    Int       @default(0)
   claimedAt   DateTime?

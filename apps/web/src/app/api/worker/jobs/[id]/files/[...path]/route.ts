@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string; path: string[] }> };
 /** One bundle file -> houses/<slug>/v<version>/<path>. */
 export async function PUT(req: Request, { params }: Ctx) {
   const { id, path } = await params;
-  const g = await runningJob(req, id);
+  const g = await runningJob(req, id, "BUILD");
   if (g.error) return g.error;
   if (!safePath(path)) return wjson({ error: "Bad path" }, 400);
   const { house, version } = g.job;

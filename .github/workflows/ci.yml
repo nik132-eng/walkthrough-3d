@@ -25,7 +25,12 @@ jobs:
           python-version: '3.11'
 
       - name: Install Python check dependencies
-        run: pip install --no-cache-dir pillow numpy scipy opencv-python-headless
+        # rapidocr-onnxruntime (Apache-2.0, OCR models inside the wheel, no download) for tools/auto_trace.py; --no-deps
+        # keeps its opencv-python (GUI build) out so cv2 stays the headless one
+        run: |
+          pip install --no-cache-dir pillow numpy scipy opencv-python-headless
+          pip install --no-cache-dir --no-deps rapidocr-onnxruntime==1.2.3
+          pip install --no-cache-dir onnxruntime pyclipper shapely pyyaml six
 
       - name: Run Python plan and geometry checks
         run: |
@@ -43,6 +48,10 @@ jobs:
           python tools/test_plan_src_json.py
           # SaaS: generic plan route on the fixtures; worker HTTP contract against a stub web app (stand-in build)
           python tools/test_generic_plan.py
+          # auto-trace: plan image -> draft plan_src.json (4 variants of the ground floor + basement, ~15 s)
+          python tools/test_auto_trace.py
+          # auto-trace from phone photos: 17 synthetic photos of both plans, recovery floors + confidence flag (~50 s)
+          python tools/test_auto_trace_photo.py
           python worker/test_fake_api.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 

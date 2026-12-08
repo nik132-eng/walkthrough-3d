@@ -21,3 +21,12 @@ export async function readJson(req: Request, max: number): Promise<{ body: unkno
   if (text === null) return { error: json({ error: "Too large" }, 413) };
   try { return { body: JSON.parse(text) }; } catch { return { error: json({ error: "Bad JSON" }, 400) }; }
 }
+
+/** Run fn in a transaction holding a per-house lock, so two requests cannot both pass "no active job" and queue two jobs
+ *  (a build and an auto-trace racing on the same trace). Transaction-scoped Postgres advisory lock; released at commit. */
+export async function withHouseLock<T>(houseId: string, fn: (tx: Parameters<Parameters<typeof db.$transaction>[0]>[0]) => Promise<T>): Promise<T> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"house-job:" + houseId}))`;
+    return fn(tx);
+  });
+}

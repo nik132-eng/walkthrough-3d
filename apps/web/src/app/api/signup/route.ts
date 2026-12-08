@@ -3,6 +3,7 @@ import { sameOrigin } from "@/lib/access";
 import { COOKIE, cookieOptions, createSession, hashPassword } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { recordFailure, tooMany } from "@/lib/ratelimit";
+import { signupAllowed } from "@/lib/signup";
 
 const back = (req: Request, path: string) => NextResponse.redirect(new URL(path, req.url), 303);
 export const USERNAME = /^[a-z0-9._-]{3,40}$/;   // same rules as the admin's createUser
@@ -12,6 +13,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
  *  (5 per 15 minutes, the login limiter's table and window), so accounts cannot be mass-created from one address. */
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return new NextResponse("Bad origin", { status: 403 });
+  if (!signupAllowed()) return back(req, "/signup?error=closed");   // closed (default): nothing is created, nothing counted
   const f = await req.formData();
   const username = String(f.get("username") ?? "").trim().toLowerCase().slice(0, 80);
   const password = String(f.get("password") ?? "").slice(0, 200);

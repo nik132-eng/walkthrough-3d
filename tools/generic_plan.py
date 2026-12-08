@@ -163,8 +163,8 @@ def furniture(plan, log=print):
             try:
                 placed = furnish.furnish(plan, {r["id"]: [(t, prefix, o) for t, o in chain]}, {})
                 break
-            except ValueError as e:
-                errs.append(str(e))
+            except Exception as e:                  # a template that cannot cope with this room's shape (e.g. an
+                errs.append(f"{type(e).__name__}: {e}")   # auto-traced draft) leaves the room empty, not the build failed
         if placed is None and chains:
             log(f"furnish: room {r['id']} ({r['type']}) left empty: {errs[-1][:160]}")
         items += placed or []

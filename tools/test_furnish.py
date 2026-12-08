@@ -119,6 +119,36 @@ for k in range(4):
     assert (bed["x"] - hx) ** 2 + (bed["y"] - hy) ** 2 > 4.0, "the bed is far from the door"
     mini = turn(mini)
 
+# 6 (regression, auto-traced toilets): a 2.44 x 1.41 m toilet whose 1.54 m door swing covers the whole side wall used to
+# end in TypeError (no room for the towel rail: R.run -> None), and a toilet without a door in AttributeError
+# ('NoneType' object has no attribute 'name'). Now: furnished without the rail; no door -> ValueError naming the door.
+wet = {
+    "rooms": [{"id": "t", "rects": [[0, 0, 2.44, 1.41]], "ceiling": 2.7}],
+    "walls": [{"id": "w", "rect": r, "z0": 0.0, "z1": 3.0} for r in ([-0.24, -0.24, 2.68, 0], [-0.24, 1.41, 0.9, 1.65], [-0.24, -0.24, 0, 1.65], [2.44, -0.24, 2.68, 1.65])],
+    "doors": [{"id": "d", "rect": [0.9, 1.41, 2.44, 1.65], "width": 1.54, "hinge": [2.44, 1.41], "leaf_end": [2.44, -0.13], "state": "open"}],
+    "windows": [], "columns": [], "stairs": [], "verandah": {"columns": [], "parapets": []},
+}
+for k in range(4):
+    for pan, core in (("wc", {"t_wc", "t_basin", "t_shower"}), ("squat", {"t_pan", "t_tap", "t_bucket"})):
+        items = F.furnish(wet, {"t": [("toilet", "t", dict(pan=pan))]}, {})
+        ids = {f["id"] for f in items}
+        assert core <= ids and "t_rail" not in ids, (k, pan, sorted(ids))
+        for f in map(F.Item, items):
+            if cr.solid(f):
+                assert cr.inside(cr.rect(f), [wet["rooms"][0]["rects"][0]]), (k, pan, f["id"])
+        try:
+            F.furnish(dict(wet, doors=[]), {"t": [("toilet", "t", dict(pan=pan))]}, {})
+            raise AssertionError("a toilet without a door was furnished")
+        except ValueError as e:
+            assert "no door" in str(e), e
+    for name in ("wash", "verandah"):
+        try:
+            F.furnish(dict(wet, doors=[]), {"t": [(name, "t")]}, {})
+            raise AssertionError(f"a {name} without a door was furnished")
+        except ValueError as e:
+            assert "no door" in str(e), e
+    wet = turn(wet)
+
 # M5: the viewer's fallback list of movable types equals furnish.MOVABLE, and every item carries the flag
 js = (ROOT / "viewer/src/layout_rules.js").read_text()
 jl = set(re.findall(r"'([a-z_]+)'", re.search(r"MOVABLE_TYPES = \[([^\]]*)\]", js).group(1)))

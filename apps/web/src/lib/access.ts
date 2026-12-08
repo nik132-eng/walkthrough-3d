@@ -10,6 +10,19 @@ export async function canView(user: U | null, houseId: string) {
   return Boolean(g && (!g.expiresAt || g.expiresAt > new Date()));
 }
 
+/** How this request may open this house's walkthrough (page /h/<slug> and /api/h/<slug>/...), or null:
+ *  "member" = the exact old rule (admin or a live grant; owners have a grant), independent of the share mode;
+ *  "link"   = only because the owner set the house to an Open link (anyone with the URL, signed in or not), or to a link
+ *             with username and password and this request carries a valid unlock cookie (`unlocked`, lib/share.ts), and
+ *             only once a version is live. "link" access must never be cached beyond the request (switching back to Private
+ *             or changing the password revokes it at once), must not save layouts, and never reaches anything outside
+ *             /h/<slug> and /api/h/<slug>/. */
+export async function viewAccess(user: U | null, house: { id: string; shareMode: "PRIVATE" | "OPEN" | "CREDENTIALS"; activeVersion: number }, unlocked = false) {
+  if (await canView(user, house.id)) return "member" as const;
+  if (house.activeVersion >= 1 && (house.shareMode === "OPEN" || (house.shareMode === "CREDENTIALS" && unlocked))) return "link" as const;
+  return null;
+}
+
 /** Same-origin check for state-changing requests (cookies are SameSite=Lax as well). */
 export function sameOrigin(req: Request) {
   const o = req.headers.get("origin");

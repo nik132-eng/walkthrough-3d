@@ -1,14 +1,16 @@
 import { NextResponse } from "next/server";
-import { canView, SLUG } from "@/lib/access";
+import { canView, SLUG, viewAccess } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseLayout, planOf, readCapped } from "@/lib/layout";
+import { shareUnlocked } from "@/lib/share";
 
 type Ctx = { params: Promise<{ slug: string }> };
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 
-/** The signed-in user and a house they may open, or the response that refuses them (same rules as the asset route). */
+/** The signed-in user and a house they may open as a member, or the response that refuses them (the old rules, same as
+ *  the asset route before Open links; an Open link never counts here, so it cannot save layouts). */
 async function guard(slug: string) {
   const user = await currentUser();
   if (!user) return { error: json({ error: "Sign in" }, 401) };
@@ -18,10 +20,17 @@ async function guard(slug: string) {
   return { user, house };
 }
 
-/** The user's own layout for the live version (empty when they never moved anything). */
+/** The user's own layout for the live version (empty when they never moved anything). A visitor whose only access is
+ *  the Open link has no saved layout: always empty (the page gives them no layout URL; rearranging stays in the browser). */
 export async function GET(_req: Request, { params }: Ctx) {
-  const g = await guard((await params).slug);
-  if (g.error) return g.error;
+  const slug = (await params).slug;
+  const g = await guard(slug);
+  if (g.error) {
+    const user = await currentUser();
+    const house = SLUG.test(slug) ? await db.house.findUnique({ where: { slug } }) : null;
+    if (house && (await viewAccess(user, house, await shareUnlocked(house))) === "link") return json({ version: house.activeVersion, items: [], updatedAt: null });
+    return g.error;
+  }
   const row = await db.layout.findUnique({ where: { userId_houseId_version: { userId: g.user.id, houseId: g.house.id, version: g.house.activeVersion } } });
   return json({ version: g.house.activeVersion, items: row ? row.items : [], updatedAt: row?.updatedAt ?? null });
 }

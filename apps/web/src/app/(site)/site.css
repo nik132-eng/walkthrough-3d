@@ -21,3 +21,12 @@ form.intake label.wide { width: 100%; }
 .walk-pad { display: flex; gap: .5rem; justify-content: center; margin: .5rem 0; }
 .walk-pad button { min-width: 56px; font-size: 1.2rem; }
 input[type="file"] { max-width: 100%; }
+/* share: mode choice, link + Copy (fits 390 px: the link field shrinks, the button keeps its size) */
+fieldset.share { border: 1px solid #8886; border-radius: 8px; padding: .5rem .8rem; margin: .5rem 0; display: grid; gap: .6rem; }
+fieldset.share label { display: block; font-size: .95rem; }
+fieldset.share input[type="radio"] { width: 1.1rem; height: 1.1rem; vertical-align: -.15rem; margin: 0; }
+p.share-link { display: flex; gap: .5rem; align-items: end; }
+p.share-link label { flex: 1; min-width: 0; }
+p.share-link input { width: 100%; box-sizing: border-box; min-width: 0; }
+p.share-link button { flex: none; min-width: 7rem; }
+h3 { font-size: 1rem; margin: 1.5rem 0 .3rem; }

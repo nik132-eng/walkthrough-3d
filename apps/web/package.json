@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "node scripts/build-viewer.mjs",
     "dev": "next dev --port 3100",
-    "prebuild": "prisma generate && node scripts/build-viewer.mjs",
+    "prebuild": "prisma generate && node scripts/setup-db.mjs && node scripts/build-viewer.mjs",
     "build": "next build",
     "start": "next start --port 3100",
     "typecheck": "prisma generate && tsc --noEmit",

@@ -12,3 +12,7 @@ Notes:
   was copied from house-planner, blueprint3d-modern, react-planner or other projects in research/04.
 - Dependencies used by M3 (not copied): three 0.170.0 (MIT, already used by `viewer/`; added to `apps/web` for the admin
   preview, loaded only on `/admin/trace/*`), OpenCV via `opencv-python-headless` (Apache-2.0, a tools/ dependency, not shipped).
+- `tools/auto_trace.py` (plan image -> draft plan_src.json): written for this repo, no code copied. OCR through the pip
+  package `rapidocr-onnxruntime==1.2.3` (Apache-2.0; its bundled PP-OCRv3 ONNX models come from PaddleOCR, Apache-2.0),
+  which pulls `onnxruntime` (MIT), `pyclipper` (MIT), `shapely` (BSD-3-Clause), `pyyaml` (MIT), `six` (MIT). Optional: without it
+  the tracer still runs (generic room names, scale from the wall thickness). Not shipped to the viewer.

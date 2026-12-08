@@ -37,8 +37,8 @@ test.beforeAll(async ({ browser, baseURL }) => {
   await expect(adminPage.getByText(`${SLUG} · DRAFT`)).toBeVisible();
   for (const u of ["dora", "eve"]) {
     await adminPage.getByLabel("Username").fill(u);
-    await adminPage.getByLabel("Password (10+ characters)").fill(PW);
-    await adminPage.getByRole("button", { name: "Create user" }).click();
+    await adminPage.getByLabel("Password (optional, 10+)").fill(PW);
+    await adminPage.getByRole("button", { name: "Create account" }).click();
     await expect(adminPage.getByRole("option", { name: u }).first()).toBeAttached();
   }
   await adminPage.locator('select[name="userId"]').selectOption({ label: "dora" });

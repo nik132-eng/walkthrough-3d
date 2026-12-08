@@ -8,7 +8,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /** The worker uploaded the bundle: commit (freeze) the version; then READY and live, or REVIEW when APPROVAL_REQUIRED=1
  *  (an admin activates it from /admin). */
 export async function POST(req: Request, { params }: Ctx) {
-  const g = await runningJob(req, (await params).id);
+  const g = await runningJob(req, (await params).id, "BUILD");
   if (g.error) return g.error;
   const { job } = g;
   const review = approvalRequired();

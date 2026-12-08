@@ -6,6 +6,8 @@ const env = {
   DATABASE_URL: DB, STORAGE_DRIVER: "local", STORAGE_DIR: ".storage-test",
   ADMIN_USERNAME: "owner", ADMIN_PASSWORD: "correct-horse-battery",
   WORKER_TOKEN: "test-worker-token-0123456789", APPROVAL_REQUIRED: "0",
+  // the older suites sign people up themselves: open sign-up on 3101/3102; 3103 runs the default (closed)
+  ALLOW_SIGNUP: "1",
 };
 
 export default defineConfig({
@@ -25,6 +27,13 @@ export default defineConfig({
     command: "npx next start --port 3102",
     url: "http://localhost:3102/login",
     env: { ...env, APPROVAL_REQUIRED: "1" },
+    timeout: 120_000,
+    reuseExistingServer: false,
+  }, {
+    // the same build and database with the production default: ALLOW_SIGNUP unset = sign-up closed (tests/admin-clients.spec.ts)
+    command: "npx next start --port 3103",
+    url: "http://localhost:3103/login",
+    env: { ...env, ALLOW_SIGNUP: "" },
     timeout: 120_000,
     reuseExistingServer: false,
   }],

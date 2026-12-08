@@ -41,8 +41,8 @@ test("admin creates a house and two users in the admin UI, grants one", async ()
   await expect(adminPage.getByText("test-house · DRAFT")).toBeVisible();
   for (const u of ["alice", "bob"]) {
     await adminPage.getByLabel("Username").fill(u);
-    await adminPage.getByLabel("Password (10+ characters)").fill(PW);
-    await adminPage.getByRole("button", { name: "Create user" }).click();
+    await adminPage.getByLabel("Password (optional, 10+)").fill(PW);
+    await adminPage.getByRole("button", { name: "Create account" }).click();
     await expect(adminPage.getByRole("option", { name: u }).first()).toBeAttached();
   }
   await adminPage.locator('select[name="userId"]').selectOption({ label: "alice" });

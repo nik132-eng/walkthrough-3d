@@ -1,5 +1,6 @@
-"""Build worker for the self-serve SaaS: turns a traced plan_src.json into a walkable, baked bundle.
+"""Build worker: turns a traced plan_src.json into a walkable, baked bundle. Meant to run on the admin's own machine.
 
+  worker/start.sh                                                   checks the machine (doctor.py), then --loop (Mac/Linux)
   python worker/run.py --api https://APP --once|--loop [--fast]     env WORKER_TOKEN (Bearer token of the web app)
   python worker/run.py --local trace.json --out DIR [--intake intake.json] [--image plan.png] [--fast]
 
@@ -8,22 +9,39 @@ Pipeline per job (each stage runs this repo's own scripts in a fresh work folder
             not fatal); blender/textures.py once per machine; blender/build_scene.py
   LIGHTING  blender/lighting.py (sun study), blender/bake.py unwrap, bake day (--fast: 16 samples, CPU, 1024 px lightmaps;
             else day + evening, 64 samples, 2048 px; --gpu with CYCLES_DEVICE=CUDA|OPTIX|HIP|METAL)
-  PACKING   tools/pack_assets.mjs into bundle/; payload <= 30 MB; every bundle file PUT to the web app; done
-Any exception posts `fail` with the tail of the job log. HTTP contract: the SaaS contract (worker HTTP API).
+  PACKING   tools/pack_assets.mjs into bundle/; only the packed outputs (house.glb, *.ktx2, lightmap previews, plan.json and
+            the viewer's json files) are kept; payload <= 30 MB; the bundle moves to the outbox; every file PUT; done
 
-Interpreters: WALK_PY (numpy/scipy/pillow; default .venv/bin/python, else this Python), WALK_BPY (bpy; default
-.venv-bpy/bin/python), NODE (default node). Python 3.11 stdlib only.
+Never losing a finished build: a packed bundle sits in worker/outbox/<job id>/ with a manifest of what was uploaded until
+the web app accepts `done`. Network errors are retried with backoff; when the web app stays unreachable, the bundle stays
+in the outbox and is delivered on the next loop (or reused when the same job is claimed again after a requeue).
+Ctrl-C (or SIGTERM): the running step is stopped and the claimed job goes back to the queue (`release`; an older web app
+without it gets `fail` with a "press Retry" message). A second Ctrl-C exits at once.
+While a job runs, a heartbeat tells the web app the worker is alive; if the web app says the job is no longer running
+(an admin failed it, or it was requeued), the build stops.
+
+A job of kind TRACE ("Auto-trace my plan") is much smaller: GET the plan image -> tools/auto_trace.py (OCR on, its own
+process under WALK_PY, seconds, no Blender) -> POST /api/worker/jobs/<id>/trace {trace, report}.
+
+Logs: worker/jobs/<id>/build.log while a job runs; a copy per finished job in worker/logs/ (newest 200 kept).
+Interpreters: WALK_PY (numpy/scipy/pillow/opencv/rapidocr; default .venv/bin/python, else this Python), WALK_BPY (bpy;
+default .venv-bpy/bin/python), NODE (default node). Python 3.10+ stdlib only.
 """
 import argparse
 import datetime
+import hashlib
+import http.client
 import json
 import mimetypes
 import os
 import pathlib
+import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -31,58 +49,91 @@ import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PAYLOAD_MAX = 30e6
+PAYLOAD_MAX = 30e6                    # phone budget for one house (AGENTS.md rule 4)
 FILE_MAX = 4_400_000                  # web app: per-file upload cap (same as the admin upload)
 SEGMENT = re.compile(r"^(?!\.+$)[A-Za-z0-9._-]{1,120}$")    # web app: path rules of a house file (apps/web/src/lib/access.ts)
+# the only files that leave this machine: what tools/pack_assets.mjs writes for the viewer (no .blend, no raw PNG lightmaps)
+UPLOAD_ALLOW = re.compile(r"^(assets\.json|house\.glb|plan\.json|materials\.json|lightmaps\.json"
+                          r"|lm/[A-Za-z0-9._-]+\.(ktx2|webp)|tex/[A-Za-z0-9._-]+\.ktx2)$")
+NEED = ("assets.json", "house.glb", "plan.json", "materials.json", "lightmaps.json")
 STAGE_TIMEOUT = 2.5 * 3600            # the web app re-queues a job claimed more than 3 h ago
 LOG_TAIL = 1800
+TRACE_TIMEOUT = 600                   # auto_trace takes 1-3 s per plan (plus OCR model load); a hung one is killed
+BACKOFF = float(os.environ.get("WORKER_BACKOFF", "2"))        # seconds; doubles per retry, capped at BACKOFF_MAX
+BACKOFF_MAX = float(os.environ.get("WORKER_BACKOFF_MAX", "60"))
+HEARTBEAT = float(os.environ.get("WORKER_HEARTBEAT", "60"))   # seconds between heartbeats while a job runs
+OUTBOX_DAYS = 14                      # an undelivered bundle whose job never comes back is dropped after this
+KEEP_LOGS = 200
+STOP = threading.Event()              # set by the first Ctrl-C / SIGTERM
 
 
-def _py(env, default):
+def _py(env, *defaults):
     p = os.environ.get(env)
     if p:
         return p
-    d = ROOT / default
-    return str(d) if d.exists() else sys.executable
+    for d in defaults:                # .venv/bin/python on Mac/Linux, .venv/Scripts/python.exe on Windows
+        if (ROOT / d).exists():
+            return str(ROOT / d)
+    return sys.executable
 
 
-PY = _py("WALK_PY", ".venv/bin/python")
-BPY = _py("WALK_BPY", ".venv-bpy/bin/python")
+PY = _py("WALK_PY", ".venv/bin/python", ".venv/Scripts/python.exe")
+BPY = _py("WALK_BPY", ".venv-bpy/bin/python", ".venv-bpy/Scripts/python.exe")
 NODE = os.environ.get("NODE", "node")
+
+
+def say(msg):
+    print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 class JobError(Exception):
     """A failure to report to the user (message is shown on the project page)."""
 
 
+class NetworkError(Exception):
+    """The web app could not be reached (or kept answering 5xx) after every retry."""
+
+
+class JobGone(Exception):
+    """The web app says this job is no longer running (failed by an admin, requeued, finished): stop, report nothing."""
+
+
 # ------------------------------------------------------------------------------------------------ HTTP client
+NET_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError)
+
+
 class Api:
     def __init__(self, base, token, timeout=60):
         self.base, self.token, self.timeout = base.rstrip("/"), token, timeout
 
-    def req(self, method, path, body=None, ctype="application/json", tries=3):
+    def req(self, method, path, body=None, ctype="application/json", tries=4, timeout=None):
+        """(status, body bytes, content type). Network errors, 5xx and 429 are retried with exponential backoff and jitter;
+        NetworkError after the last try. 4xx (other than 429) come back to the caller at once."""
         data = json.dumps(body).encode() if isinstance(body, (dict, list)) else body
+        last = None
         for k in range(tries):
+            if k:
+                wait = min(BACKOFF_MAX, BACKOFF * 2 ** (k - 1)) * (0.75 + random.random() / 2)
+                say(f"  retrying {method} {path} in {wait:.0f}s ({last})")
+                time.sleep(wait)
             r = urllib.request.Request(self.base + path, data=data, method=method,
                                        headers={"Authorization": f"Bearer {self.token}", "Content-Type": ctype,
-                                                "User-Agent": "walkthrough-worker/1"})
+                                                "User-Agent": "walkthrough-worker/2"})
             try:
-                with urllib.request.urlopen(r, timeout=self.timeout) as resp:
-                    raw = resp.read()
-                    return resp.status, raw, resp.headers.get("Content-Type", "")
+                with urllib.request.urlopen(r, timeout=timeout or self.timeout) as resp:
+                    return resp.status, resp.read(), resp.headers.get("Content-Type", "")
             except urllib.error.HTTPError as e:
                 raw = e.read()
-                if e.code >= 500 and k < tries - 1:
-                    time.sleep(2 * (k + 1))
+                if e.code >= 500 or e.code == 429:
+                    last = f"HTTP {e.code}"
                     continue
                 return e.code, raw, e.headers.get("Content-Type", "")
-            except (urllib.error.URLError, TimeoutError, ConnectionError):
-                if k == tries - 1:
-                    raise
-                time.sleep(2 * (k + 1))
+            except NET_ERRORS as e:
+                last = f"{type(e).__name__}: {e}"
+        raise NetworkError(f"{method} {path}: web app not reachable after {tries} tries ({last})")
 
-    def json(self, method, path, body=None):
-        code, raw, _ = self.req(method, path, body if body is not None else {})
+    def json(self, method, path, body=None, tries=4):
+        code, raw, _ = self.req(method, path, body if body is not None else {}, tries=tries)
         if code >= 300:
             raise RuntimeError(f"{method} {path} -> HTTP {code}: {raw[:300].decode(errors='replace')}")
         return json.loads(raw) if raw else {}
@@ -100,31 +151,76 @@ class Api:
         code, raw, ctype = self.req("GET", f"/api/worker/jobs/{q(jid)}/image", None)
         if code == 404:
             return None
+        if code == 409:
+            raise JobGone(why(raw, code))
         if code != 200:
             raise RuntimeError(f"image -> HTTP {code}")
         return raw, ctype
 
     def status(self, jid, status, message=""):
-        return self.json("POST", f"/api/worker/jobs/{q(jid)}/status", {"status": status, "message": message[:500]})
+        code, raw, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/status", {"status": status, "message": message[:500]})
+        if code == 409:
+            raise JobGone(why(raw, code))
+        if code >= 300:
+            raise RuntimeError(f"status -> HTTP {code}: {why(raw, code)}")
+
+    def heartbeat(self, jid):
+        """"ok" (job still running here), "gone" (the web app no longer runs it), "unsupported" (older web app)."""
+        code, _, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/heartbeat", {}, tries=2, timeout=20)
+        return "ok" if code == 200 else "gone" if code == 409 else "unsupported" if code in (404, 405) else f"HTTP {code}"
+
+    def release(self, jid, reason):
+        """Put a claimed job back in the queue (Ctrl-C). Falls back to fail on an older web app. True if the web app took it."""
+        code, _, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/release", {"reason": reason[:300]}, tries=2, timeout=15)
+        if code == 200:
+            return True
+        if code in (404, 405):
+            self.fail(jid, f"{reason}. Press Retry to build it again.", tries=2)
+            return True
+        return False
 
     def put_file(self, jid, rel, path):
         ctype = mimetypes.guess_type(path.name)[0] or {".ktx2": "image/ktx2", ".glb": "model/gltf-binary", ".webp": "image/webp"}.get(path.suffix, "application/octet-stream")
-        code, raw, _ = self.req("PUT", f"/api/worker/jobs/{q(jid)}/files/{'/'.join(q(p) for p in rel.split('/'))}", path.read_bytes(), ctype)
+        code, raw, _ = self.req("PUT", f"/api/worker/jobs/{q(jid)}/files/{'/'.join(q(p) for p in rel.split('/'))}", path.read_bytes(), ctype, tries=6, timeout=300)
+        if code == 409:
+            raise JobGone(why(raw, code))
         if code >= 300:
-            raise RuntimeError(f"upload {rel} -> HTTP {code}: {raw[:300].decode(errors='replace')}")
+            raise RuntimeError(f"upload {rel} -> HTTP {code}: {why(raw, code)}")
 
     def done(self, jid):
-        """{"ok": true, ...}, or {"missing": [...]} when the web app answers 422 (files it did not get; the job stays running)."""
-        code, raw, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/done", {})
-        body = json.loads(raw) if raw else {}
+        """{"ok": true, ...}, or {"missing": [...]} when the web app answers 422 (files it did not get; the job stays running).
+        A 409 saying the job is already READY or REVIEW means an earlier `done` went through and its answer was lost."""
+        code, raw, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/done", {}, tries=6, timeout=120)
+        body = json.loads(raw) if raw and raw[:1] == b"{" else {}
         if code == 422 and isinstance(body.get("missing"), list):
             return {"missing": body["missing"]}
+        if code == 409:
+            msg = str(body.get("error", ""))
+            if re.search(r"\bis (READY|REVIEW)\b", msg):
+                return {"ok": True, "status": msg.split(" is ")[1].split(",")[0].strip(), "repeat": True}
+            raise JobGone(msg or "HTTP 409")
         if code >= 300:
             raise RuntimeError(f"done -> HTTP {code}: {raw[:300].decode(errors='replace')}")
         return body
 
-    def fail(self, jid, error):
-        return self.json("POST", f"/api/worker/jobs/{q(jid)}/fail", {"error": error[-2000:]})
+    def trace(self, jid, doc, report):
+        """POST the auto-trace draft; JobError with the web app's reason when it refuses (409: plan changed, published)."""
+        code, raw, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/trace", {"trace": doc, "report": report})
+        if 400 <= code < 500:
+            raise JobError(f"the draft was not saved: {why(raw, code)}")
+        if code >= 300:
+            raise RuntimeError(f"trace -> HTTP {code}: {raw[:300].decode(errors='replace')}")
+        return json.loads(raw) if raw else {}
+
+    def fail(self, jid, error, tries=6):
+        return self.json("POST", f"/api/worker/jobs/{q(jid)}/fail", {"error": error[-2000:]}, tries=tries)
+
+
+def why(raw, code):
+    try:
+        return str(json.loads(raw).get("error"))[:300]
+    except (ValueError, AttributeError):
+        return f"HTTP {code}"
 
 
 def q(s):
@@ -136,17 +232,49 @@ mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("image/webp", ".webp")
 
 
+class Heartbeat:
+    """Background thread: POST heartbeat every HEARTBEAT s while a job runs. Sets `gone` when the web app answers 409."""
+
+    def __init__(self, api, jid):
+        self.api, self.jid, self.gone, self._stop = api, jid, None, threading.Event()
+        self._t = threading.Thread(target=self._run, daemon=True, name=f"heartbeat-{jid}")
+
+    def __enter__(self):
+        self._t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+
+    def _run(self):
+        while not self._stop.wait(HEARTBEAT):
+            try:
+                r = self.api.heartbeat(self.jid)
+            except NetworkError:
+                continue                       # a blip: keep building; uploads retry on their own
+            except Exception:
+                continue
+            if r == "gone":
+                self.gone = "the web app no longer runs this job (an admin failed or requeued it)"
+                return
+            if r == "unsupported":
+                return                         # older web app: no heartbeat route; nothing to do
+
+
 # ------------------------------------------------------------------------------------------------ pipeline
 class Job:
-    def __init__(self, workdir, trace, intake, image=None, fast=True, gpu=False, notify=None):
+    def __init__(self, workdir, trace, intake, image=None, fast=True, gpu=False, notify=None, cancelled=None):
         self.dir = pathlib.Path(workdir)
         self.trace, self.intake, self.image = trace, dict(intake or {}), image
         self.fast, self.gpu = fast, gpu
         self.notify = notify or (lambda status, msg: None)
+        self.cancelled = cancelled or (lambda: None)     # -> reason to stop the running step, or None
         self.log_path = self.dir / "build.log"
         self.times = {}
+        self.skipped = []
 
     def log(self, text):
+        self.dir.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a") as f:
             f.write(text if text.endswith("\n") else text + "\n")
         print(text.rstrip("\n"), flush=True)
@@ -156,11 +284,30 @@ class Job:
         return t[-n:]
 
     def run(self, name, cmd, env=None, ok=(0,), timeout=STAGE_TIMEOUT):
+        """Run one step in its own process group (so Ctrl-C reaches us, and we stop the whole step cleanly)."""
         t = time.time()
         self.log(f"$ {' '.join(str(c) for c in cmd)}")
         e = dict(os.environ, **(env or {}))
+        kw = {"start_new_session": True} if os.name == "posix" else {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
         with self.log_path.open("a") as f:
-            p = subprocess.run([str(c) for c in cmd], cwd=ROOT, env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout)
+            p = subprocess.Popen([str(c) for c in cmd], cwd=ROOT, env=e, stdout=f, stderr=subprocess.STDOUT, **kw)
+            try:
+                while True:
+                    try:
+                        p.wait(timeout=1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+                    reason = self.cancelled()
+                    if reason:
+                        kill(p)
+                        raise JobGone(reason)
+                    if time.time() - t > timeout:
+                        kill(p)
+                        raise JobError(f"{name} took longer than {timeout / 3600:.1f} h")
+            except BaseException:
+                kill(p)
+                raise
         dt = time.time() - t
         self.times[name] = round(self.times.get(name, 0) + dt, 1)
         self.log(f"[{name}] exit {p.returncode} in {dt:.1f}s")
@@ -197,7 +344,7 @@ class Job:
         d = self.dir
         t0 = time.time()
         self.prepare()
-        style = self.intake.get("stylePreset") or "warm"
+        style = self.intake.get("stylePreset") or self.intake.get("style") or "warm"
         self.notify("BUILDING", "Building the 3D plan")
         self.run("plan", [PY, "tools/build_plan.py", "--src", d / "plan_src.json", "--out", d / "plan.json", "--style", style])
         plan = json.loads((d / "plan.json").read_text())
@@ -231,84 +378,442 @@ class Job:
         self.log("timings: " + json.dumps(self.times))
         return files
 
-    def check_bundle(self, files):
+    def check_bundle(self, files, bundle=None):
         """What the web app would refuse (payload, per-file cap, path rules) or need (the contract's files)."""
-        bundle = self.dir / "bundle"
-        size = sum(p.stat().st_size for _, p in files)
-        self.log(f"bundle: {len(files)} files, {size / 1e6:.2f} MB")
-        if size > PAYLOAD_MAX:
-            raise JobError(f"bundle is {size / 1e6:.1f} MB, over the {PAYLOAD_MAX / 1e6:.0f} MB phone budget")
-        for rel, p in files:                      # the web app refuses these; fail here with a clear message instead
-            if p.stat().st_size > FILE_MAX:
-                raise JobError(f"bundle file {rel} is {p.stat().st_size / 1e6:.2f} MB, over the {FILE_MAX / 1e6:.1f} MB upload limit per file")
-            parts = rel.split("/")
-            if len(parts) > 4 or not all(SEGMENT.match(x) for x in parts):
-                raise JobError(f"bundle file name not allowed by the web app: {rel}")
-        for need in ("assets.json", "house.glb", "plan.json", "materials.json", "lightmaps.json"):
-            if not (bundle / need).exists():
-                raise JobError(f"bundle lacks {need}")
+        bundle = bundle or self.dir / "bundle"
+        files, size, err = check_files(bundle, files)
+        self.log(f"bundle: {len(files)} files to upload, {size / 1e6:.2f} MB (phone budget {PAYLOAD_MAX / 1e6:.0f} MB)")
+        if self.skipped:
+            self.log(f"bundle: not uploaded (not a packed output): {', '.join(self.skipped[:20])}")
+        if err:
+            raise JobError(err)
 
-    def bundle_files(self):
-        b = self.dir / "bundle"
-        return sorted((p.relative_to(b).as_posix(), p) for p in b.rglob("*") if p.is_file())
+    def bundle_files(self, bundle=None):
+        """The packed outputs to upload, as sorted (relative path, Path). Anything else in the folder is left out."""
+        files, self.skipped = allowed_files(bundle or self.dir / "bundle")
+        return files
+
+
+def allowed_files(bundle):
+    b = pathlib.Path(bundle)
+    keep, skip = [], []
+    for p in sorted(b.rglob("*")):
+        if p.is_file():
+            rel = p.relative_to(b).as_posix()
+            if UPLOAD_ALLOW.match(rel):
+                keep.append((rel, p))
+            else:
+                skip.append(rel)
+    return keep, skip
+
+
+def check_files(bundle, files):
+    """(files, total bytes, error or None): payload budget, per-file cap, path rules, required files."""
+    size = sum(p.stat().st_size for _, p in files)
+    if size > PAYLOAD_MAX:
+        big = sorted(files, key=lambda f: -f[1].stat().st_size)[:5]
+        top = ", ".join(f"{r} {p.stat().st_size / 1e6:.1f} MB" for r, p in big)
+        return files, size, (f"the finished walkthrough is {size / 1e6:.1f} MB, over the {PAYLOAD_MAX / 1e6:.0f} MB budget for phones, "
+                             f"so nothing was uploaded. Biggest files: {top}. Build with --fast (smaller lightmaps), or split very "
+                             f"large houses")
+    for rel, p in files:                      # the web app refuses these; fail here with a clear message instead
+        if p.stat().st_size > FILE_MAX:
+            return files, size, f"bundle file {rel} is {p.stat().st_size / 1e6:.2f} MB, over the {FILE_MAX / 1e6:.1f} MB upload limit per file"
+        parts = rel.split("/")
+        if len(parts) > 4 or not all(SEGMENT.match(x) for x in parts):
+            return files, size, f"bundle file name not allowed by the web app: {rel}"
+    have = {r for r, _ in files}
+    for need in NEED:
+        if need not in have:
+            return files, size, f"bundle lacks {need}"
+    return files, size, None
+
+
+def kill(p):
+    """Stop a step and everything it started (Blender spawns helpers)."""
+    if p.poll() is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(p.pid, signal.SIGTERM)
+        else:
+            p.terminate()
+        p.wait(timeout=10)
+    except Exception:
+        try:
+            if os.name == "posix":
+                os.killpg(p.pid, signal.SIGKILL)
+            else:
+                p.kill()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------------------------------------ outbox
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def job_key(job, fast, gpu):
+    """Same job, same inputs, same quality -> the same finished bundle may be reused (after a requeue)."""
+    s = json.dumps({"trace": job.get("trace"), "intake": job.get("intake"), "fast": bool(fast), "v": job.get("version"),
+                    "slug": job.get("slug")}, sort_keys=True)
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+class Outbox:
+    """worker/outbox/<job id>/{bundle/, manifest.json}: finished bundles not yet accepted by the web app."""
+
+    def __init__(self, root):
+        self.root = pathlib.Path(root)
+
+    def dir(self, jid):
+        return self.root / str(jid)
+
+    def manifest(self, jid):
+        p = self.dir(jid) / "manifest.json"
+        try:
+            return json.loads(p.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def save(self, jid, m):
+        p = self.dir(jid) / "manifest.json"
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(m, indent=1))
+        os.replace(tmp, p)                    # atomic: a crash never leaves half a manifest
+
+    def put(self, job, key, bundle):
+        """Move a finished bundle in; returns the manifest."""
+        jid = job["id"]
+        d = self.dir(jid)
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True)
+        shutil.move(str(bundle), str(d / "bundle"))
+        files, _ = allowed_files(d / "bundle")
+        m = {"jobId": jid, "slug": job.get("slug"), "version": job.get("version"), "key": key,
+             "files": {rel: {"size": p.stat().st_size, "sha256": sha256(p)} for rel, p in files},
+             "uploaded": [], "created": time.time()}
+        self.save(jid, m)
+        return m
+
+    def intact(self, jid, m):
+        """Every file still there with the same size and hash."""
+        b = self.dir(jid) / "bundle"
+        for rel, f in (m.get("files") or {}).items():
+            p = b / rel
+            if not p.is_file() or p.stat().st_size != f["size"] or sha256(p) != f["sha256"]:
+                return False
+        return bool(m.get("files"))
+
+    def files(self, jid, m):
+        b = self.dir(jid) / "bundle"
+        return [(rel, b / rel) for rel in sorted(m["files"])]
+
+    def remove(self, jid):
+        shutil.rmtree(self.dir(jid), ignore_errors=True)
+
+    def pending(self):
+        if not self.root.exists():
+            return []
+        out = []
+        for d in sorted(self.root.iterdir()):
+            m = self.manifest(d.name) if d.is_dir() else None
+            if m:
+                out.append((d.name, m))
+            elif d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)      # half-moved bundle without a manifest: nothing to trust
+        return out
+
+
+def deliver(api, outbox, jid, m, log):
+    """Upload what the web app does not have yet (manifest `uploaded` is the resume point), then `done`.
+    True when the web app accepted the build. NetworkError / JobGone propagate (the bundle stays in the outbox)."""
+    files = outbox.files(jid, m)
+    total = len(files)
+    t = time.time()
+    for i, (rel, p) in enumerate(files, 1):
+        if rel in m["uploaded"]:
+            continue
+        api.put_file(jid, rel, p)
+        m["uploaded"].append(rel)
+        outbox.save(jid, m)
+        if i % 10 == 0 or i == total:
+            log(f"uploaded {i}/{total} files")
+    res = api.done(jid)
+    if res.get("missing"):                    # 422: re-upload what the web app lacks, retry done once
+        log(f"done: web app misses {res['missing']}; uploading them again")
+        by = dict(files)
+        for rel in res["missing"]:
+            if rel not in by:
+                raise JobError(f"web app wants {rel}, which the bundle does not have")
+            api.put_file(jid, rel, by[rel])
+        res = api.done(jid)
+        if res.get("missing"):
+            raise JobError(f"web app still misses {res['missing']} after a second upload")
+    log(f"job {jid} accepted by the web app ({res.get('status', 'ok')}{', repeated done' if res.get('repeat') else ''}); "
+        f"upload {time.time() - t:.1f}s")
+    outbox.remove(jid)
+    return True
+
+
+def flush_outbox(api, outbox):
+    """Before claiming: deliver bundles whose job is still running here (the web app was unreachable before). A bundle whose
+    job is no longer running stays for reuse when that job is claimed again; after OUTBOX_DAYS it is dropped."""
+    for jid, m in outbox.pending():
+        age = (time.time() - m.get("created", 0)) / 86400
+        try:
+            hb = api.heartbeat(jid)
+        except NetworkError as e:
+            say(f"outbox: {jid} still waiting, web app not reachable ({e})")
+            return False
+        if hb == "ok":
+            say(f"outbox: delivering finished build {jid} ({len(m['files'])} files, {len(m['uploaded'])} already uploaded)")
+            try:
+                deliver(api, outbox, jid, m, say)
+            except (NetworkError, JobGone) as e:
+                say(f"outbox: {jid} not delivered yet ({e}); kept in {outbox.dir(jid)}")
+            except Exception as e:
+                say(f"outbox: {jid} could not be delivered ({type(e).__name__}: {e}); kept in {outbox.dir(jid)}")
+        elif hb == "gone" and m.get("uploaded") and set(m["uploaded"]) >= set(m["files"]):
+            # everything was uploaded: maybe `done` went through and only its answer was lost; ask once
+            try:
+                res = api.done(jid)
+                if res.get("ok"):
+                    say(f"outbox: {jid} was already accepted ({res.get('status')}); removing the local copy")
+                    outbox.remove(jid)
+            except (JobGone, NetworkError, RuntimeError):
+                pass
+        elif age > OUTBOX_DAYS:
+            say(f"outbox: dropping {jid}: its job did not come back in {OUTBOX_DAYS} days")
+            outbox.remove(jid)
+    return True
+
+
+# ------------------------------------------------------------------------------------------------ auto-trace
+def auto_trace(image, work):
+    """Draft plan_src.json and report for a plan image: tools/auto_trace.py with OCR, in its own process (WALK_PY has
+    OpenCV and rapidocr; the Python running this script may be a bare 3.11). JobError with a short reason on failure."""
+    draft, report = work / "draft.json", work / "report.json"
+    try:
+        p = subprocess.run([PY, "tools/auto_trace.py", str(image), "--out", str(draft), "--report", str(report)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=TRACE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise JobError(f"auto-trace took longer than {TRACE_TIMEOUT // 60} minutes")
+    (work / "build.log").write_text(p.stdout[-20000:] + p.stderr[-20000:])
+    if p.returncode != 0:
+        lines = [x for x in p.stderr.strip().splitlines() if x.strip()] or [f"exit {p.returncode}"]
+        why_ = lines[-1].replace(f"auto_trace: {image}: ", "").replace(str(image), "plan image")   # no local paths for the owner
+        raise JobError(f"auto-trace could not read the plan: {why_}" if p.returncode == 2 else f"auto-trace failed: {why_}")
+    doc, rep = json.loads(draft.read_text()), json.loads(report.read_text())
+    doc.pop("$schema", None)                     # the trace API's documents carry neither (image = the stored file)
+    doc.pop("image", None)
+    if rep.get("photo"):
+        # the draft's pixels are those of the straightened working image (report photo.H), not of the uploaded photo,
+        # which is what the editor shows under it: say so until the web app can store the straightened image
+        rep.setdefault("warnings", []).insert(0, "Traced from a photo: the draft is drawn on a straightened copy, so in the "
+                                                 "editor it will not sit exactly on your photo. Check sizes, not positions on the image.")
+    if not doc.get("walls"):
+        warn = "; ".join(rep.get("warnings") or []) or "no walls found"
+        raise JobError(f"auto-trace found no walls ({warn}). It needs walls drawn as two parallel lines; trace this plan by hand")
+    return doc, rep
+
+
+def run_trace_job(api, job, work):
+    """kind TRACE: image -> auto_trace -> POST trace. Never uploads files or calls done (no house version is built)."""
+    jid = job["id"]
+    t = time.time()
+    try:
+        got = api.image(jid)
+        if got is None:
+            raise JobError("the project has no plan image: upload it, then press Auto-trace again")
+        raw, ctype = got
+        ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(ctype.split(";")[0].strip(), ".img")
+        image = work / f"plan{ext}"
+        image.write_bytes(raw)
+        doc, rep = auto_trace(image, work)
+        res = api.trace(jid, doc, rep)
+        c = rep.get("counts", {})
+        say(f"job {jid} auto-trace done in {time.time() - t:.1f}s ({res.get('status')}): {c.get('walls')} walls, {c.get('doors')} doors, "
+            f"{c.get('windows')} windows, {c.get('rooms')} rooms; scale {rep.get('scale', {}).get('source')}; "
+            f"confidence {(rep.get('confidence') or {}).get('score')}{' (photo)' if rep.get('photo') else ''}")
+        return True
+    except KeyboardInterrupt:
+        raise
+    except JobGone as e:
+        say(f"job {jid}: stopped, {e}")
+        return False
+    except Exception as e:
+        msg = str(e) if isinstance(e, JobError) else f"{type(e).__name__}: {e}"
+        say(f"job {jid} auto-trace failed: {msg}")
+        if not isinstance(e, (JobError, NetworkError)):
+            traceback.print_exc()
+        try:
+            api.fail(jid, msg[:1000])
+        except Exception as e2:
+            say(f"job {jid}: could not post fail: {e2}")
+        return False
 
 
 # ------------------------------------------------------------------------------------------------ modes
-def run_remote_job(api, job, args):
+def keep_log(args, jid, kind, ok, work):
+    """Copy the job's log to worker/logs/ (kept after the work folder is cleaned); keep the newest KEEP_LOGS."""
+    logs = pathlib.Path(args.logdir)
+    try:
+        logs.mkdir(parents=True, exist_ok=True)
+        src = work / "build.log"
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+        dst = logs / f"{stamp}_{kind.lower()}_{jid}_{ok}.log"
+        if src.exists():
+            shutil.copyfile(src, dst)
+        old = sorted(logs.glob("*.log"))
+        for p in old[:-KEEP_LOGS]:
+            p.unlink(missing_ok=True)
+        return dst
+    except OSError as e:
+        say(f"could not keep the log: {e}")
+
+
+def clean_work(work, ok, keep):
+    """After a job: Blender output always goes (GBs) unless --keep; the whole folder goes after a success; after a failure
+    the inputs and log stay for a look (folders older than 3 days are pruned at start)."""
+    if keep:
+        return
+    if ok:
+        shutil.rmtree(work, ignore_errors=True)
+    else:
+        for sub in ("out", "bundle"):
+            shutil.rmtree(work / sub, ignore_errors=True)
+
+
+def prune_workdir(workdir, days=3):
+    w = pathlib.Path(workdir)
+    if not w.exists():
+        return
+    now = time.time()
+    for d in w.iterdir():
+        try:
+            if d.is_dir() and now - d.stat().st_mtime > days * 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def run_remote_job(api, job, args, outbox):
     jid = job["id"]
+    kind = job.get("kind") or "BUILD"
     work = pathlib.Path(args.workdir) / str(jid)
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    image = None
-    if job.get("hasImage"):
+    hb = Heartbeat(api, jid)
+    ok = False
+    try:
+        with hb:
+            if kind == "TRACE":
+                ok = run_trace_job(api, job, work)
+            else:
+                ok = run_build_job(api, job, args, outbox, work, hb)
+    except KeyboardInterrupt:
+        say(f"job {jid}: stopping (Ctrl-C); putting it back in the queue")
         try:
-            got = api.image(jid)
-            if got is None:
-                raise LookupError("the project has no plan image (404)")
-            raw, ctype = got
-            ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(ctype.split(";")[0].strip(), ".img")
-            image = work / f"plan{ext}"
-            image.write_bytes(raw)
-        except Exception as e:                       # the image is reference only; the build uses the trace
-            print(f"job {jid}: plan image not downloaded ({e}); building from the trace", flush=True)
+            put_back = api.release(jid, "The build machine was stopped")
+            say(f"job {jid}: {'back in the queue' if put_back else 'the web app did not take it back; it requeues by itself after 3 h'}")
+        except Exception as e:
+            say(f"job {jid}: could not reach the web app ({e}); the job requeues by itself after 3 h")
+        if outbox.manifest(jid):
+            say(f"job {jid}: the finished build stays in {outbox.dir(jid)} and is reused when this job comes back")
+        keep_log(args, jid, kind, "stopped", work)
+        clean_work(work, False, args.keep)
+        raise
+    log = keep_log(args, jid, kind, "ok" if ok else "failed", work)
+    if log:
+        say(f"job {jid} log: {log}")
+    clean_work(work, ok, args.keep)
+    return ok
+
+
+def run_build_job(api, job, args, outbox, work, hb):
+    jid = job["id"]
+    key = job_key(job, args.fast, args.gpu)
+    m = outbox.manifest(jid)
+    J = None
 
     def notify(status, msg):
         api.status(jid, status, msg)
         J.log(f"status {status}: {msg}")
 
-    J = Job(work, job.get("trace"), job.get("intake"), image, fast=args.fast, gpu=args.gpu, notify=notify)
+    def gone():
+        return hb.gone
+
     try:
-        files = J.build()
-        t = time.time()
-        for rel, p in files:
-            api.put_file(jid, rel, p)
-        J.times["upload"] = round(time.time() - t, 1)
-        J.log(f"uploaded {len(files)} files in {J.times['upload']}s")
-        res = api.done(jid)
-        if res.get("missing"):                    # 422: re-upload what the web app lacks, retry done once
-            J.log(f"done: web app misses {res['missing']}; uploading them again")
-            by = dict(files)
-            for rel in res["missing"]:
-                if rel not in by:
-                    raise JobError(f"web app wants {rel}, which the bundle does not have")
-                api.put_file(jid, rel, by[rel])
-            res = api.done(jid)
-            if res.get("missing"):
-                raise JobError(f"web app still misses {res['missing']} after a second upload")
-        J.log(f"job {jid} done ({res.get('status', 'ok')}): " + json.dumps(J.times))
-        if not args.keep:
-            for sub in ("out",):
-                shutil.rmtree(work / sub, ignore_errors=True)
+        if m and m.get("key") == key and outbox.intact(jid, m):
+            say(f"job {jid}: reusing the finished build in {outbox.dir(jid)} (same trace, intake and quality)")
+            m["uploaded"] = []                  # a new claim: send everything again (PUT is idempotent)
+            outbox.save(jid, m)
+            J = Job(work, job.get("trace"), job.get("intake"), notify=notify, cancelled=gone)
+            J.log_path.write_text("")
+            notify("PACKING", "Uploading the finished build")
+        else:
+            if m:
+                outbox.remove(jid)
+            image = None
+            if job.get("hasImage"):
+                try:
+                    got = api.image(jid)
+                    if got is None:
+                        raise LookupError("the project has no plan image (404)")
+                    raw, ctype = got
+                    ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(ctype.split(";")[0].strip(), ".img")
+                    image = work / f"plan{ext}"
+                    image.write_bytes(raw)
+                except (JobGone, NetworkError):
+                    raise
+                except Exception as e:                       # the image is reference only; the build uses the trace
+                    say(f"job {jid}: plan image not downloaded ({e}); building from the trace")
+            J = Job(work, job.get("trace"), job.get("intake"), image, fast=args.fast, gpu=args.gpu, notify=notify, cancelled=gone)
+            J.build()
+            m = outbox.put(job, key, work / "bundle")
+            J.log(f"finished build kept in {outbox.dir(jid)} until the web app accepts it")
+        if hb.gone:
+            raise JobGone(hb.gone)
+        deliver(api, outbox, jid, m, J.log)
+        J.log(f"job {jid} done: " + json.dumps(J.times))
         return True
+    except KeyboardInterrupt:
+        raise
+    except JobGone as e:
+        (J.log if J else say)(f"job {jid}: stopped, {e}")
+        return False
+    except NetworkError as e:
+        (J.log if J else say)(f"job {jid}: web app not reachable ({e})")
+        if outbox.manifest(jid):
+            (J.log if J else say)(f"job {jid}: the finished build stays in {outbox.dir(jid)}; it is uploaded as soon as the web app answers")
+        return False
     except Exception as e:
         msg = str(e) if isinstance(e, JobError) else f"{type(e).__name__}: {e}"
-        J.log(traceback.format_exc())
+        if J:
+            J.log(traceback.format_exc())
+        else:
+            traceback.print_exc()
         try:
-            api.fail(jid, f"{msg}\n--- log tail ---\n{J.tail()}")
+            api.fail(jid, f"{msg}\n--- log tail ---\n{J.tail() if J else ''}")
         except Exception as e2:
-            print(f"job {jid}: could not post fail: {e2}", flush=True)
+            say(f"job {jid}: could not post fail: {e2}")
         return False
+
+
+def _on_signal(signum, frame):
+    if STOP.is_set():
+        print("\nsecond interrupt: exiting now", flush=True)
+        os._exit(130)
+    STOP.set()
+    raise KeyboardInterrupt
 
 
 def remote(args):
@@ -316,24 +821,47 @@ def remote(args):
     if len(token) < 16:                       # the web app answers 401 to every call with a shorter token
         sys.exit("WORKER_TOKEN is not set or shorter than 16 characters (the web app refuses it)")
     api = Api(args.api, token)
-    while True:
-        try:
-            job = api.claim()
-        except Exception as e:
-            print(f"claim failed: {e}", flush=True)
-            job = None
+    outbox = Outbox(args.outbox)
+    STOP.clear()
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, _on_signal)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _on_signal)
+    prune_workdir(args.workdir)
+    if args.loop:
+        say(f"worker: polling {args.api} every {args.poll:.0f}s ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}). Ctrl-C to stop.")
+    idle_note = 0.0
+    try:
+        while True:
+            try:
+                flush_outbox(api, outbox)
+                job = api.claim()
+            except NetworkError as e:
+                say(f"web app not reachable: {e}")
+                job = None
+                if args.once:
+                    return 1
+            except Exception as e:
+                say(f"claim failed: {e}")
+                job = None
+                if args.once:
+                    return 1
+            if job:
+                say(f"claimed {job.get('kind', 'BUILD')} job {job['id']} ({job.get('slug')} v{job.get('version')})")
+                ok = run_remote_job(api, job, args, outbox)
+                if args.once:
+                    return 0 if ok else 1
+                continue
             if args.once:
-                return 1
-        if job:
-            print(f"claimed job {job['id']} ({job.get('slug')} v{job.get('version')})", flush=True)
-            ok = run_remote_job(api, job, args)
-            if args.once:
-                return 0 if ok else 1
-            continue
-        if args.once:
-            print("no job queued", flush=True)
-            return 0
-        time.sleep(args.poll)
+                say("no job queued")
+                return 0
+            if time.time() - idle_note > 600:
+                say("waiting for jobs")
+                idle_note = time.time()
+            time.sleep(args.poll)
+    except KeyboardInterrupt:
+        say("worker stopped")
+        return 130
 
 
 def local(args):
@@ -347,19 +875,22 @@ def local(args):
         work.mkdir(parents=True, exist_ok=True)
         image = work / ("plan" + pathlib.Path(args.image).suffix)
         shutil.copyfile(args.image, image)
-    J = Job(work, trace, intake, image, fast=args.fast, gpu=args.gpu, notify=lambda s, m: print(f"status {s}: {m}", flush=True))
+    J = Job(work, trace, intake, image, fast=args.fast, gpu=args.gpu, notify=lambda s, m: say(f"status {s}: {m}"))
     files = J.build()
     out = pathlib.Path(args.out)
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(work / "bundle", out)
-    print(f"bundle: {out} ({len(files)} files); work folder {work}; timings {json.dumps(J.times)}")
+    out.mkdir(parents=True)
+    for rel, p in files:                     # only the packed outputs, as the web app would get them
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, out / rel)
+    say(f"bundle: {out} ({len(files)} files); work folder {work}; timings {json.dumps(J.times)}")
     return 0
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="walkthrough build worker")
-    ap.add_argument("--api", help="web app base URL, e.g. https://app.example.com")
+    ap.add_argument("--api", default=os.environ.get("WALK_API"), help="web app base URL, e.g. https://app.example.com (env WALK_API)")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--once", action="store_true", help="claim at most one job, then exit")
     g.add_argument("--loop", action="store_true", help="keep polling for jobs")
@@ -367,10 +898,12 @@ def main(argv=None):
     ap.add_argument("--out", help="--local: folder for the bundle")
     ap.add_argument("--intake", help="--local: intake.json (stylePreset, rooms types)")
     ap.add_argument("--image", help="--local: plan image (reference only)")
-    ap.add_argument("--fast", action="store_true", help="day bake only, 16 samples, 1024 px lightmaps (v1 default on CPU)")
+    ap.add_argument("--fast", action="store_true", help="day bake only, 16 samples, 1024 px lightmaps (quick drafts on a CPU)")
     ap.add_argument("--gpu", action="store_true", help="bake on the GPU (set CYCLES_DEVICE=CUDA|OPTIX|HIP|METAL)")
-    ap.add_argument("--keep", action="store_true", help="keep the Blender output folder after a job")
+    ap.add_argument("--keep", action="store_true", help="keep the job folder (Blender output) after a job")
     ap.add_argument("--workdir", default=str(ROOT / "worker/jobs"), help="where job folders go")
+    ap.add_argument("--outbox", default=str(ROOT / "worker/outbox"), help="finished bundles not yet accepted by the web app")
+    ap.add_argument("--logdir", default=str(ROOT / "worker/logs"), help="one log per finished job")
     ap.add_argument("--poll", type=float, default=15.0, help="--loop: seconds between claims when idle")
     a = ap.parse_args(argv)
     if a.local:
@@ -378,7 +911,7 @@ def main(argv=None):
             ap.error("--local needs --out")
         return local(a)
     if not a.api or not (a.once or a.loop):
-        ap.error("give --api URL with --once or --loop, or --local trace.json --out DIR")
+        ap.error("give --api URL (or env WALK_API) with --once or --loop, or --local trace.json --out DIR")
     return remote(a)
 
 

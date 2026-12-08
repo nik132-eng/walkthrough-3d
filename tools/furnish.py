@@ -241,6 +241,14 @@ class Room:
         """The wall holding the entrance (the widest door)."""
         return next((e for e in self.edges if any(s.ref is self.door for s in e.of_kind("door"))), None)
 
+    def entrance_edge(self, template):
+        """door_edge() for a template that lays the room out from its door; a room without a door (a traced draft that
+        missed it) cannot be laid out that way: ValueError, so the caller leaves the room empty with this reason."""
+        e = self.door_edge()
+        if e is None:
+            raise ValueError(f"{template}: room {self.id} has no door on its walls (trace its door)")
+        return e
+
     def doors_of(self, q):
         return [s.ref for n in "nesw" for s in self.side(q, n).of_kind("door")]
 
@@ -429,7 +437,7 @@ def bedroom(R, bed="queen", extras=()):
     if "bench" in extras:
         R.add("bench", "bench", head.box(c - 0.63, c + 0.63, bv1 + 0.064, bv1 + 0.064 + 0.391), head.face, h=0.45)
     if "dresser" in extras:
-        de = R.door_edge()
+        de = R.entrance_edge("bedroom dresser")
         a, b = max(R.clear(de, 0.455, 0.78), key=lambda i: i[1] - i[0])
         dc = (a + b) / 2
         R.add("dresser", "dresser", de.rect(dc - 0.515, dc + 0.515, 0.455, 0.012), de.face, h=0.78)
@@ -536,7 +544,7 @@ def toilet(R, pan="wc"):
     bucket in the corner, towel rail opposite. pan='wc': WC on a ledge in the corner of the door wall away from the door,
     basin and mirror between it and the door, shower and drain opposite, paper holder and towel rail on the side walls."""
     Q = R.main
-    door = R.door_edge()
+    door = R.entrance_edge("toilet")
     if pan == "squat":
         w = R.side(Q, OPP[door.name])
         c, P = w.mid, 0.966                                           # pan platform out to the plan's 0.93 m line
@@ -555,7 +563,8 @@ def toilet(R, pan="wc"):
         R.add("drain", "drain", sh.box(uc - 0.065, uc + 0.065, 0.564, 0.694), h=0.004, solid_=False)
         ow = R.side(Q, OPP[sh.name])
         fit = R.run(ow, 0.044, 1.35, 0.434, lo=w.at(P) if w.sign > 0 else None, hi=w.at(P) if w.sign < 0 else None, off=0.05)
-        R.add("rail", "towel_rail", ow.box(fit[0], fit[1], 0.0, 0.044), ow.face, h=0.05, z0=1.3, solid_=False)    # beside the platform
+        if fit:                                                       # no rail when a door swing covers that whole wall
+            R.add("rail", "towel_rail", ow.box(fit[0], fit[1], 0.0, 0.044), ow.face, h=0.05, z0=1.3, solid_=False)    # beside the platform
         return
     w = door                                                          # fixtures stand along the door wall
     d = w.of_kind("door")[0]
@@ -579,7 +588,8 @@ def toilet(R, pan="wc"):
     R.add("paper", "paper_holder", sw.rect(pc - 0.076, pc + 0.076, 0.043, 0.011), sw.face, h=0.12, z0=0.62, solid_=False)
     tw = R.side(Q, OPP[sw.name])
     fit = R.run(tw, 0.033, 1.25, 0.446, off=0.05)                    # up to the door's swing
-    R.add("rail", "towel_rail", tw.box(fit[0], fit[1], 0.0, 0.033), tw.face, h=0.05, z0=1.2, solid_=False)
+    if fit:                                                           # a wide door's swing can cover that whole wall: no rail
+        R.add("rail", "towel_rail", tw.box(fit[0], fit[1], 0.0, 0.033), tw.face, h=0.05, z0=1.2, solid_=False)
 
 
 def kitchen(R):
@@ -641,7 +651,7 @@ def verandah(R):
     """Doormat and lantern at the house door, a swing near the far end of the house wall with a side table toward the
     door, two planters flanking the middle of the far parapet."""
     V = R.main
-    de = R.door_edge()
+    de = R.entrance_edge("verandah")
     d = de.of_kind("door")[0]
     dc = (d.lo + d.hi) / 2
     R.add("mat", "rug", de.box(dc - 0.358, dc + 0.358, 0.053, 0.552), h=0.012, pattern="mat")
@@ -667,7 +677,7 @@ def wash(R):
     """Washing machine in the corner of the door wall away from the door, wash platform along the opposite wall beside it,
     a clothes line along the door wall, a floor drain past the platform and a bucket in the far corner."""
     Wr = R.main
-    de = R.door_edge()
+    de = R.entrance_edge("wash")
     d = de.of_kind("door")[0]
     far = max((de.lo, de.hi), key=lambda u: abs(u - (d.lo + d.hi) / 2))
     s = 1 if far == de.lo else -1
