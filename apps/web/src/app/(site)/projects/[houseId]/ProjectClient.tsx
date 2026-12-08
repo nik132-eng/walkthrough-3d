@@ -13,6 +13,7 @@ type TraceJob = { id: string; version: number; status: string; message: string |
 type Props = {
   id: string; name: string; slug: string; version: number; frozen: boolean; activeVersion: number;
   hasImage: boolean; hasExterior: boolean; doc: PlanSrc | null; intake: Intake | null; viewers: string[];
+  shareMode: "PRIVATE" | "OPEN";
 };
 const LABEL: Record<string, string> = {
   QUEUED: "Queued: waiting for a build machine", BUILDING: "Building the 3D model", LIGHTING: "Lighting (baking light and shadow)",
@@ -41,6 +42,11 @@ export default function ProjectClient(p: Props) {
   const [problems, setProblems] = useState<string[]>([]);
   const [preview, setPreview] = useState<"off" | "orbit" | "walk">("off");
   const [viewers, setViewers] = useState(p.viewers);
+  const [shareMode, setShareMode] = useState(p.shareMode);
+  const [origin, setOrigin] = useState("");          // set after mount: the server does not know the public origin
+  const [copied, setCopied] = useState(false);
+  const linkRef = useRef<HTMLInputElement>(null);
+  useEffect(() => setOrigin(window.location.origin), []);
   const rooms = p.doc?.rooms ?? [];
   const [style, setStyle] = useState<Intake["style"]>(p.intake?.style ?? "warm");
   const [notes, setNotes] = useState(p.intake?.notes ?? "");
@@ -111,6 +117,30 @@ export default function ProjectClient(p: Props) {
     setViewers((v) => (remove ? v.filter((x) => x !== username) : [...new Set([...v, username])]));
     setMsg(remove ? `${username} removed` : `${username} can open the walkthrough`);
     if (!remove) form.reset();
+  }
+
+  async function changeShare(mode: "PRIVATE" | "OPEN") {
+    if (mode === shareMode) return;
+    const before = shareMode;
+    setShareMode(mode);                                // show the choice at once; put it back if the server refuses
+    const r = await fetch(`${api}/share`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setShareMode(before); setMsg(`Share: ${j.error ?? r?.status ?? "network error"}; still ${before === "OPEN" ? "Open" : "Private"}`); return; }
+    setShareMode(j.mode);
+    setMsg(j.mode === "OPEN" ? "Open link: anyone with the link can view" : "Private link: only people you invited can view");
+  }
+
+  async function copyLink() {
+    const text = linkRef.current?.value ?? "";
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { /* no clipboard API (http, old browser): fall back */ }
+    if (!ok && linkRef.current) {
+      linkRef.current.focus();
+      linkRef.current.select();
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+    }
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    else { linkRef.current?.select(); setMsg("Press and hold the link to copy it"); }
   }
 
   const tracing = Boolean(tjob && ["QUEUED", "BUILDING"].includes(tjob.status));
@@ -201,6 +231,27 @@ export default function ProjectClient(p: Props) {
       {live > 0 && <p><a className="button" href={`/h/${p.slug}`}>Open the walkthrough (v{live})</a></p>}
 
       <h2>5. Share</h2>
+      <fieldset className="share" data-testid="share-mode">
+        <legend>Who can open the walkthrough link</legend>
+        <label><input type="radio" name="share" value="PRIVATE" checked={shareMode === "PRIVATE"} onChange={() => changeShare("PRIVATE")} />
+          {" "}<strong>Private link</strong> <span className="muted">Only people you invite below, after they sign in.</span></label>
+        <label><input type="radio" name="share" value="OPEN" checked={shareMode === "OPEN"} onChange={() => changeShare("OPEN")} />
+          {" "}<strong>Open link</strong> <span className="muted">Anyone who has the link can view it. No sign-in, no invite needed.</span></label>
+      </fieldset>
+      {shareMode === "OPEN" && <p className="err" data-testid="share-warning">Anyone with this link can see inside your home. Switch to Private to stop sharing.</p>}
+      {live > 0 ? (
+        <p className="share-link">
+          <label>Walkthrough link<input ref={linkRef} readOnly data-testid="share-link" value={origin ? `${origin}/h/${p.slug}` : `/h/${p.slug}`}
+            onFocus={(e) => e.currentTarget.select()} /></label>
+          <button type="button" onClick={copyLink}>{copied ? "Copied" : "Copy link"}</button>
+        </p>
+      ) : (
+        <p className="muted" data-testid="share-link-none">Not built yet: the link appears here once your first build is ready.</p>
+      )}
+
+      <h3>Invite specific people (optional)</h3>
+      <p className="muted">Only matters for a Private link. Invited people sign up (or sign in) and open the link.
+        {shareMode === "OPEN" ? " While the link is Open, anyone can view without an invite." : ""}</p>
       <form onSubmit={(e) => invite(e)}>
         <label>Username to invite<input name="username" required maxLength={40} /></label>
         <button type="submit">Invite</button>
@@ -210,7 +261,6 @@ export default function ProjectClient(p: Props) {
           <li key={v}>{v} <form style={{ display: "inline" }} onSubmit={(e) => invite(e, true, v)}><button className="quiet" type="submit">Remove</button></form></li>
         ))}</ul>
       )}
-      <p className="muted">They sign up (or sign in) and open <code>/h/{p.slug}</code>.</p>
     </>
   );
 }

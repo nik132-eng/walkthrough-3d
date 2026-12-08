@@ -27,7 +27,7 @@ export default async function Project({ params }: { params: Promise<{ houseId: s
     <ProjectClient
       id={h.id} name={h.name} slug={h.slug} version={version} frozen={Boolean(hv?.committedAt)} activeVersion={h.activeVersion}
       hasImage={Boolean(trace?.imageKey)} hasExterior={Boolean(h.exteriorImageKey)} doc={doc}
-      intake={(h.intake ?? null) as Intake | null}
+      intake={(h.intake ?? null) as Intake | null} shareMode={h.shareMode}
       viewers={h.access.filter((a) => a.userId !== h.ownerId).map((a) => a.user.username)}
     />
   );
