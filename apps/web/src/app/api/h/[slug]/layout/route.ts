@@ -3,6 +3,7 @@ import { canView, SLUG, viewAccess } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { parseLayout, planOf, readCapped } from "@/lib/layout";
+import { shareUnlocked } from "@/lib/share";
 
 type Ctx = { params: Promise<{ slug: string }> };
 const json = (body: unknown, status = 200) =>
@@ -27,7 +28,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   if (g.error) {
     const user = await currentUser();
     const house = SLUG.test(slug) ? await db.house.findUnique({ where: { slug } }) : null;
-    if (house && (await viewAccess(user, house)) === "link") return json({ version: house.activeVersion, items: [], updatedAt: null });
+    if (house && (await viewAccess(user, house, await shareUnlocked(house))) === "link") return json({ version: house.activeVersion, items: [], updatedAt: null });
     return g.error;
   }
   const row = await db.layout.findUnique({ where: { userId_houseId_version: { userId: g.user.id, houseId: g.house.id, version: g.house.activeVersion } } });

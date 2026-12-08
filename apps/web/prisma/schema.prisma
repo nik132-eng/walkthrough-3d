@@ -12,10 +12,12 @@ enum Role {
   VIEWER
 }
 
-/// Who may open /h/<slug>: PRIVATE = signed-in users with access (admin, owner, invited); OPEN = also anyone with the link.
+/// Who may open /h/<slug>: PRIVATE = signed-in users with access (admin, owner, invited); OPEN = also anyone with the link;
+/// CREDENTIALS = also anyone with the link who types the house's share username and password (House.shareUsername/sharePasswordHash).
 enum ShareMode {
   PRIVATE
   OPEN
+  CREDENTIALS
 }
 
 enum HouseStatus {
@@ -58,6 +60,10 @@ model House {
   exteriorImageKey String?
   /// set by the owner on /projects/<id> (PUT /api/projects/<id>/share); OPEN = anyone with the link may view the live version
   shareMode     ShareMode   @default(PRIVATE)
+  /// CREDENTIALS only (cleared when the mode changes): the username a link visitor types, and the argon2id hash of the
+  /// password. A visitor's unlock cookie is signed with a key derived from this hash, so a new password revokes them all.
+  shareUsername     String?
+  sharePasswordHash String?
   createdAt     DateTime    @default(now())
 
   @@index([ownerId])

@@ -13,7 +13,13 @@ type TraceJob = { id: string; version: number; status: string; message: string |
 type Props = {
   id: string; name: string; slug: string; version: number; frozen: boolean; activeVersion: number;
   hasImage: boolean; hasExterior: boolean; doc: PlanSrc | null; intake: Intake | null; viewers: string[];
-  shareMode: "PRIVATE" | "OPEN";
+  shareMode: Mode; shareUsername: string | null;
+};
+type Mode = "PRIVATE" | "OPEN" | "CREDENTIALS";
+const MODE_TEXT: Record<Mode, string> = {
+  PRIVATE: "Private link: only people you invited can view",
+  OPEN: "Open link: anyone with the link can view",
+  CREDENTIALS: "Link with username and password",
 };
 const LABEL: Record<string, string> = {
   QUEUED: "Queued: waiting for a build machine", BUILDING: "Building the 3D model", LIGHTING: "Lighting (baking light and shadow)",
@@ -45,6 +51,10 @@ export default function ProjectClient(p: Props) {
   const [shareMode, setShareMode] = useState(p.shareMode);
   const [origin, setOrigin] = useState("");          // set after mount: the server does not know the public origin
   const [copied, setCopied] = useState(false);
+  const [shareUser, setShareUser] = useState(p.shareUsername ?? "");
+  const [justSet, setJustSet] = useState<{ username: string; password: string } | null>(null);
+  const [credsOpen, setCredsOpen] = useState(false);     // the "turn on" form when choosing the password mode
+  const [msgCopied, setMsgCopied] = useState(false);
   const linkRef = useRef<HTMLInputElement>(null);
   useEffect(() => setOrigin(window.location.origin), []);
   const rooms = p.doc?.rooms ?? [];
@@ -119,15 +129,46 @@ export default function ProjectClient(p: Props) {
     if (!remove) form.reset();
   }
 
-  async function changeShare(mode: "PRIVATE" | "OPEN") {
+  async function changeShare(mode: Mode) {
+    if (mode === "CREDENTIALS") { if (shareMode !== mode) setCredsOpen(true); return; }   // needs a username (and gets a password) first
+    setCredsOpen(false);
     if (mode === shareMode) return;
     const before = shareMode;
     setShareMode(mode);                                // show the choice at once; put it back if the server refuses
     const r = await fetch(`${api}/share`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
-    if (!r?.ok) { setShareMode(before); setMsg(`Share: ${j.error ?? r?.status ?? "network error"}; still ${before === "OPEN" ? "Open" : "Private"}`); return; }
+    if (!r?.ok) { setShareMode(before); setMsg(`Share: ${j.error ?? r?.status ?? "network error"}; still ${MODE_TEXT[before]}`); return; }
     setShareMode(j.mode);
-    setMsg(j.mode === "OPEN" ? "Open link: anyone with the link can view" : "Private link: only people you invited can view");
+    setJustSet(null);
+    setShareUser("");
+    setMsg(MODE_TEXT[j.mode as Mode]);
+  }
+
+  /** Turn on the password mode, or set a new password in it (signs out everyone who opened it with the old one). */
+  async function setCredentials(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const body = { mode: "CREDENTIALS", username: String(f.get("shareUsername") ?? "").trim(), password: String(f.get("sharePassword") ?? "") };
+    const r = await fetch(`${api}/share`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setMsg(`Share: ${j.error ?? r?.status ?? "network error"}`); return; }
+    const wasOn = shareMode === "CREDENTIALS";
+    setShareMode("CREDENTIALS"); setCredsOpen(false); setShareUser(j.username); setJustSet({ username: j.username, password: j.password });
+    setMsg(wasOn ? "New password set: the old one no longer opens the link" : "Link with username and password is on");
+    form.reset();
+  }
+
+  async function copyText(text: string, done: () => void) {
+    try { await navigator.clipboard.writeText(text); done(); return true; } catch { return false; }
+  }
+
+  async function copyMessage() {
+    const link = linkRef.current?.value ?? `${origin}/h/${p.slug}`;
+    const lines = [`3D walkthrough of ${p.name}: ${link}`, `Username: ${justSet?.username ?? shareUser}`];
+    if (justSet) lines.push(`Password: ${justSet.password}`);
+    const ok = await copyText(lines.join("\n"), () => { setMsgCopied(true); setTimeout(() => setMsgCopied(false), 2000); });
+    if (!ok) setMsg("Copy failed: select the text and copy it by hand");
   }
 
   async function copyLink() {
@@ -233,12 +274,30 @@ export default function ProjectClient(p: Props) {
       <h2>5. Share</h2>
       <fieldset className="share" data-testid="share-mode">
         <legend>Who can open the walkthrough link</legend>
-        <label><input type="radio" name="share" value="PRIVATE" checked={shareMode === "PRIVATE"} onChange={() => changeShare("PRIVATE")} />
+        <label><input type="radio" name="share" value="PRIVATE" checked={!credsOpen && shareMode === "PRIVATE"} onChange={() => changeShare("PRIVATE")} />
           {" "}<strong>Private link</strong> <span className="muted">Only people you invite below, after they sign in.</span></label>
-        <label><input type="radio" name="share" value="OPEN" checked={shareMode === "OPEN"} onChange={() => changeShare("OPEN")} />
+        <label><input type="radio" name="share" value="OPEN" checked={!credsOpen && shareMode === "OPEN"} onChange={() => changeShare("OPEN")} />
           {" "}<strong>Open link</strong> <span className="muted">Anyone who has the link can view it. No sign-in, no invite needed.</span></label>
+        <label><input type="radio" name="share" value="CREDENTIALS" checked={shareMode === "CREDENTIALS" || credsOpen} onChange={() => changeShare("CREDENTIALS")} />
+          {" "}<strong>Link with username and password</strong> <span className="muted">The link asks for a username and password you choose here. No account needed.</span></label>
       </fieldset>
       {shareMode === "OPEN" && <p className="err" data-testid="share-warning">Anyone with this link can see inside your home. Switch to Private to stop sharing.</p>}
+      {(credsOpen || shareMode === "CREDENTIALS") && (
+        <form onSubmit={setCredentials} data-testid="share-credentials">
+          <label>Username for the link<input name="shareUsername" defaultValue={shareUser || "guest"} required pattern="[A-Za-z0-9._\-]{3,40}" autoCapitalize="none" /></label>
+          <label>Password (optional, 8+; empty = make one)<input name="sharePassword" type="text" minLength={8} maxLength={200} autoComplete="new-password" /></label>
+          <button type="submit">{shareMode === "CREDENTIALS" ? "Set a new password" : "Turn on"}</button>
+          {credsOpen && shareMode !== "CREDENTIALS" && <button type="button" className="quiet" onClick={() => setCredsOpen(false)}>Cancel</button>}
+        </form>
+      )}
+      {shareMode === "CREDENTIALS" && (
+        <div data-testid="share-creds-info">
+          <p>Username: <strong data-testid="share-username">{shareUser}</strong>
+            {justSet ? <> · Password: <strong data-testid="share-password">{justSet.password}</strong> <span className="muted">(shown only now)</span></>
+              : <span className="muted"> · Password hidden. Set a new one to see and send it (the old one then stops working).</span>}</p>
+          {live > 0 && <p><button type="button" onClick={copyMessage}>{msgCopied ? "Copied" : "Copy credentials message"}</button></p>}
+        </div>
+      )}
       {live > 0 ? (
         <p className="share-link">
           <label>Walkthrough link<input ref={linkRef} readOnly data-testid="share-link" value={origin ? `${origin}/h/${p.slug}` : `/h/${p.slug}`}

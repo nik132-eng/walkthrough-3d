@@ -2,18 +2,20 @@ import { NextResponse } from "next/server";
 import { safePath, SLUG, viewAccess } from "@/lib/access";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { shareUnlocked } from "@/lib/share";
 import { getFile } from "@/lib/storage";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 type Ctx = { params: Promise<{ slug: string; ver: string; path: string[] }> };
 
 /** Every file request is checked, not only the page: a copied URL is useless without a session that has access, unless
- *  the owner made the house an Open link (then anyone may fetch the live version's files, uncached). */
+ *  the owner made the house an Open link, or a link with a password and this browser unlocked it (then the live
+ *  version's files, uncached). */
 export async function GET(_req: Request, { params }: Ctx) {
   const { slug, ver, path } = await params;
   const user = await currentUser();
   const house = SLUG.test(slug) ? await db.house.findUnique({ where: { slug } }) : null;
-  const access = house ? await viewAccess(user, house) : null;
+  const access = house ? await viewAccess(user, house, await shareUnlocked(house)) : null;
   // no access: the old answers (401 signed out, 403 signed in; a missing house looks the same as a private one)
   if (!access) return new NextResponse(user ? "No access" : "Sign in", { status: user ? 403 : 401, headers: NO_STORE });
   const n = Number(ver);
