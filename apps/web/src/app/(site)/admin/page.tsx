@@ -41,7 +41,7 @@ export default async function Admin() {
           ))}
         </tbody>
       </table>
-      <h2>Build jobs</h2>
+      <h2>Build and auto-trace jobs</h2>
       {jobs.length === 0 ? <p className="muted">No builds yet.</p> : (
         <table data-testid="jobs">
           <thead><tr><th>House</th><th>Status</th><th></th></tr></thead>
@@ -49,10 +49,10 @@ export default async function Admin() {
             {jobs.map((j) => (
               <tr key={j.id}>
                 <td><a href={`/projects/${j.houseId}`}>{j.house.name}</a> v{j.version}<div className="muted">{j.house.owner?.username ?? "-"} · {j.createdAt.toISOString().slice(0, 16).replace("T", " ")}</div></td>
-                <td>{j.status}{j.attempts > 1 ? ` (try ${j.attempts})` : ""}{j.message ? <div className="muted">{j.message.slice(0, 300)}</div> : null}</td>
+                <td>{j.kind === "TRACE" ? "Auto-trace " : ""}{j.status}{j.attempts > 1 ? ` (try ${j.attempts})` : ""}{j.message ? <div className="muted">{j.message.slice(0, 300)}</div> : null}</td>
                 <td>
                   {j.status === "REVIEW" && <form action={approveJob}><input type="hidden" name="jobId" value={j.id} /><a href={`/api/h/${j.house.slug}/asset/${j.version}/assets.json`} className="muted">files</a><button>Approve {j.house.slug} v{j.version}</button></form>}
-                  {j.status === "FAILED" && <form action={retryJob}><input type="hidden" name="jobId" value={j.id} /><button className="quiet">Retry {j.house.slug} v{j.version}</button></form>}
+                  {j.status === "FAILED" && <form action={retryJob}><input type="hidden" name="jobId" value={j.id} /><button className="quiet">{`Retry ${j.kind === "TRACE" ? "auto-trace " : ""}${j.house.slug} v${j.version}`}</button></form>}
                 </td>
               </tr>
             ))}

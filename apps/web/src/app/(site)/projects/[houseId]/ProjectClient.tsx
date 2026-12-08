@@ -1,13 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { inferRoomType, ROOM_TYPES, type PlanSrc, type RoomType } from "@/lib/trace/model";
-import type { Intake } from "@/lib/project";
+import type { Intake, TraceSummary } from "@/lib/project";
 
 const Preview3D = dynamic(() => import("@/app/(tool)/admin/trace/[houseId]/Preview3D"), { ssr: false, loading: () => <p className="muted">Loading 3D…</p> });
 
 type Job = { id: string; version: number; status: string; message: string | null; attempts: number; updatedAt: string } | null;
+type TraceJob = { id: string; version: number; status: string; message: string | null; updatedAt: string; summary: TraceSummary | null } | null;
 type Props = {
   id: string; name: string; slug: string; version: number; frozen: boolean; activeVersion: number;
   hasImage: boolean; hasExterior: boolean; doc: PlanSrc | null; intake: Intake | null; viewers: string[];
@@ -17,6 +19,13 @@ const LABEL: Record<string, string> = {
   PACKING: "Packing for phones", REVIEW: "Built; waiting for a final check", READY: "Ready", FAILED: "Failed",
 };
 const ACTIVE = ["QUEUED", "BUILDING", "LIGHTING", "PACKING", "REVIEW"];
+const TRACE_LABEL: Record<string, string> = {
+  QUEUED: "Queued: waiting for a machine", BUILDING: "Tracing your plan (usually under a minute)", READY: "Draft ready", FAILED: "Auto-trace failed",
+};
+const SCALE: Record<string, string> = {
+  "room sizes": "from the room sizes written on the plan", "dimension line": "from a dimension line on the plan",
+  "wall thickness": "guessed from the wall thickness (check it with the Scale tool)",
+};
 
 export default function ProjectClient(p: Props) {
   const api = `/api/projects/${p.id}`;
@@ -24,7 +33,10 @@ export default function ProjectClient(p: Props) {
   const [msg, setMsg] = useState("");
   const [imgTick, setImgTick] = useState(p.hasImage ? 1 : 0);
   const [extTick, setExtTick] = useState(p.hasExterior ? 1 : 0);
+  const router = useRouter();
   const [job, setJob] = useState<Job>(null);
+  const [tjob, setTjob] = useState<TraceJob>(null);
+  const lastTrace = useRef<string | null>(null);
   const [live, setLive] = useState(p.activeVersion);
   const [problems, setProblems] = useState<string[]>([]);
   const [preview, setPreview] = useState<"off" | "orbit" | "walk">("off");
@@ -39,8 +51,12 @@ export default function ProjectClient(p: Props) {
     const r = await fetch(`${api}/status`, { cache: "no-store" });
     if (!r.ok) return;
     const j = await r.json();
-    setJob(j.job); setLive(j.activeVersion);
-  }, [api]);
+    setJob(j.job); setLive(j.activeVersion); setTjob(j.trace ?? null);
+    // an auto-trace finished while this page was open: reload the server data (trace counts, rooms in step 3)
+    const key = j.trace ? `${j.trace.id}:${j.trace.status}` : null;
+    if (lastTrace.current && key !== lastTrace.current && j.trace?.status === "READY") router.refresh();
+    lastTrace.current = key;
+  }, [api, router]);
   useEffect(() => {
     void poll();
     const t = setInterval(() => { if (document.visibilityState === "visible") void poll(); }, 5000);
@@ -58,9 +74,17 @@ export default function ProjectClient(p: Props) {
 
   async function saveIntake(e: React.FormEvent) {
     e.preventDefault();
-    const r = await fetch(`${api}/intake`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ levels: 1, style, roomTypes: types, ...(notes ? { notes } : {}) }) });
+    const r = await fetch(`${api}/intake`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ levels: 1, style, roomTypes: Object.fromEntries(rooms.map((r) => [r.id, types[r.id] ?? inferRoomType(r)])), ...(notes ? { notes } : {}) }) });
     const j = await r.json().catch(() => ({}));
     setMsg(r.ok ? "Details saved" : `Details: ${j.details?.join("; ") ?? j.error ?? r.status}`);
+  }
+
+  async function autoTrace() {
+    const replace = hasContent;
+    if (replace && !window.confirm("Replace your current trace with an automatic draft? Your walls, doors, windows and rooms will be overwritten.")) return;
+    const r = await fetch(`${api}/autotrace`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ replace }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { setMsg("Auto-trace queued"); void poll(); } else setMsg(`Auto-trace: ${j.error ?? r.status}`);
   }
 
   async function build() {
@@ -89,7 +113,10 @@ export default function ProjectClient(p: Props) {
     if (!remove) form.reset();
   }
 
-  const running = job && ACTIVE.includes(job.status);
+  const tracing = Boolean(tjob && ["QUEUED", "BUILDING"].includes(tjob.status));
+  const running = Boolean(job && ACTIVE.includes(job.status)) || tracing;
+  const hasContent = Boolean(p.doc && (p.doc.walls.length || p.doc.doors.length || p.doc.windows.length || rooms.length || p.doc.editor?.scale));
+  const ts = tjob?.summary;
   const stats = p.doc ? `${p.doc.walls.length} walls · ${p.doc.doors.length} doors · ${p.doc.windows.length} windows · ${rooms.length} rooms${p.doc.editor?.scale ? "" : " · scale not set"}` : "nothing traced yet";
 
   return (
@@ -111,8 +138,30 @@ export default function ProjectClient(p: Props) {
       {extTick > 0 && <img className="thumb" alt="Exterior" src={`${api}/exterior?t=${extTick}`} />}
 
       <h2>2. Trace</h2>
-      <p>Mark the walls, doors, windows and rooms on your plan, and set the scale. <span className="muted">{stats}</span></p>
-      <p><a className="button" href={`/admin/trace/${p.id}?v=${p.version}`}>Open the trace editor</a></p>
+      <p>Mark the walls, doors, windows and rooms on your plan, and set the scale: by hand in the trace editor, or let
+        Auto-trace draw a first draft from your plan image. A draft is never finished: check the scale, every door and the
+        rooms in the editor before you build. <span className="muted">{stats}</span></p>
+      <p>
+        <button type="button" onClick={autoTrace} disabled={p.frozen || imgTick === 0 || running}>Auto-trace my plan</button>{" "}
+        <a className="button" href={`/admin/trace/${p.id}?v=${p.version}`}>Open the trace editor</a>
+      </p>
+      {imgTick === 0 && !p.frozen && <p className="muted">Upload the plan image first to use Auto-trace. It works best on clear CAD-style plans.</p>}
+      {tjob && tjob.version === p.version && (
+        <div data-testid="trace-status">
+          <p>Auto-trace: <strong>{TRACE_LABEL[tjob.status] ?? tjob.status}</strong>
+            {tjob.status === "FAILED" && tjob.message ? <span className="muted"> · {tjob.message.split("\n--- log tail ---")[0].slice(0, 300)}</span> : null}</p>
+          {tjob.status === "READY" && ts && (
+            <>
+              <p data-testid="trace-counts">Found {ts.counts.walls} walls, {ts.counts.doors} doors, {ts.counts.windows} windows and {ts.counts.rooms} rooms.
+                {" "}Scale {SCALE[ts.scale] ?? ts.scale}.</p>
+              {ts.warnings.length > 0 && <ul className="err">{ts.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+              <p><a className="button" href={`/admin/trace/${p.id}?v=${p.version}`}>Review and fix in the editor</a></p>
+              <p className="muted">Usually missed or wrong: thin or single-line walls, doors without a drawn swing, furniture read as walls,
+                rooms split in the wrong place. Fix them in the editor, then save.</p>
+            </>
+          )}
+        </div>
+      )}
       {p.doc && p.doc.walls.length > 0 && (
         <p>
           <button type="button" className="quiet" onClick={() => setPreview(preview === "orbit" ? "off" : "orbit")}>{preview === "orbit" ? "Hide 3D" : "Quick 3D preview"}</button>{" "}
@@ -130,7 +179,7 @@ export default function ProjectClient(p: Props) {
         {rooms.length === 0 && <p className="muted">Name rooms in the trace editor to set what each one is.</p>}
         {rooms.map((r) => (
           <label key={r.id}>{r.name}
-            <select aria-label={`Type of ${r.name}`} value={types[r.id] ?? "other"} onChange={(e) => setTypes((t) => ({ ...t, [r.id]: e.target.value as RoomType }))}>
+            <select aria-label={`Type of ${r.name}`} value={types[r.id] ?? inferRoomType(r)} onChange={(e) => setTypes((t) => ({ ...t, [r.id]: e.target.value as RoomType }))}>
               {ROOM_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </label>

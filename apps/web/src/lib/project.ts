@@ -70,3 +70,28 @@ export async function workingVersion(houseId: string) {
   const t = await db.trace.findFirst({ where: { houseId }, orderBy: { version: "desc" }, select: { version: true } });
   return t?.version ?? 1;
 }
+
+/* ------------------------------------------------------------------------------------------------ auto-trace */
+export const TRACES_PER_DAY = 10;              // per house: an auto-trace takes seconds of a worker, but not for free
+
+/** Has anyone traced anything here yet (walls, doors, windows, rooms or a scale)? Auto-trace replaces it only on request. */
+export function hasTraceContent(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false;
+  const d = data as Partial<PlanSrc>;
+  return Boolean(d.walls?.length || d.doors?.length || d.windows?.length || d.rooms?.length || d.editor?.scale);
+}
+
+/** What the project page shows after an auto-trace: counts from the saved draft itself, the scale source and the
+ *  warnings from tools/auto_trace.py's report (trimmed; the report is worker input, so only these fields, as text). */
+export type TraceSummary = { counts: { walls: number; doors: number; windows: number; rooms: number }; scale: string; pxPerM: number; warnings: string[]; seconds: number | null };
+export function traceSummary(doc: PlanSrc, report: unknown): TraceSummary {
+  const r = (report && typeof report === "object" ? report : {}) as Record<string, unknown>;
+  const sc = (r.scale && typeof r.scale === "object" ? r.scale : {}) as Record<string, unknown>;
+  const text = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, n) : "");
+  const warnings = Array.isArray(r.warnings) ? r.warnings.map((w) => text(w, 300)).filter(Boolean).slice(0, 10) : [];
+  return {
+    counts: { walls: doc.walls.length, doors: doc.doors.length, windows: doc.windows.length, rooms: doc.rooms.length },
+    scale: text(sc.source, 60) || "unknown", pxPerM: doc.px_per_m, warnings,
+    seconds: typeof r.seconds === "number" && Number.isFinite(r.seconds) ? Math.round(r.seconds * 10) / 10 : null,
+  };
+}

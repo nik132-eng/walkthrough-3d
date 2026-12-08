@@ -7,7 +7,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** Progress: {"status": "BUILDING" | "LIGHTING" | "PACKING", "message": "..."}. */
 export async function POST(req: Request, { params }: Ctx) {
-  const g = await runningJob(req, (await params).id);
+  const g = await runningJob(req, (await params).id, "BUILD");
   if (g.error) return g.error;
   const text = await readCapped(req, 16 * 1024);
   if (text === null) return wjson({ error: "Too large" }, 413);

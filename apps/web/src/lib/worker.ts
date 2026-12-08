@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { db } from "./db";
+import type { JobKind } from "../generated/prisma/enums";
 import { RUNNING } from "./project";
 
 /* Build worker API (/api/worker/jobs/*): one shared bearer token, WORKER_TOKEN. No token configured = every call 401. */
@@ -24,12 +25,15 @@ export const STALE_MS = 3 * 3600 * 1000;
 export const MAX_ATTEMPTS = 3;
 export const approvalRequired = () => process.env.APPROVAL_REQUIRED === "1";
 
-/** Auth + a job that a worker is running now (BUILDING, LIGHTING or PACKING), or the response that refuses. */
-export async function runningJob(req: Request, id: string) {
+/** Auth + a job that a worker is running now (BUILDING, LIGHTING or PACKING), or the response that refuses. With kind,
+ *  the job must also be of that kind: a TRACE job never reaches the bundle upload or done (commit), a BUILD job never
+ *  writes the trace. */
+export async function runningJob(req: Request, id: string, kind?: JobKind) {
   if (!workerAuthorized(req)) return { error: wjson({ error: "Bad worker token" }, 401) };
   const job = JOB_ID.test(id) ? await db.buildJob.findUnique({ where: { id }, include: { house: true } }) : null;
   if (!job) return { error: wjson({ error: "No such job" }, 409) };
   if (!(RUNNING as string[]).includes(job.status)) return { error: wjson({ error: `Job is ${job.status}, not running` }, 409) };
+  if (kind && job.kind !== kind) return { error: wjson({ error: `Not a ${kind} job` }, 409) };
   return { job };
 }
 
@@ -42,11 +46,12 @@ export async function requeueStale(now = new Date()) {
   return { requeued: requeued.count, failed: failed.count };
 }
 
-/** Atomically take the oldest QUEUED job: one UPDATE with FOR UPDATE SKIP LOCKED, so two workers never get the same job.
+/** Atomically take the oldest QUEUED job (either kind; a TRACE job runs as BUILDING with message "Tracing"): one UPDATE with FOR UPDATE SKIP LOCKED, so two workers never get the same job.
  *  Times in UTC, as Prisma stores them in these "timestamp without time zone" columns. */
 export async function claimNext(): Promise<string | null> {
   const rows = await db.$queryRaw<{ id: string }[]>`
-    UPDATE "BuildJob" SET "status" = 'BUILDING', "claimedAt" = (now() AT TIME ZONE 'UTC'), "attempts" = "attempts" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC'), "message" = NULL
+    UPDATE "BuildJob" SET "status" = 'BUILDING', "claimedAt" = (now() AT TIME ZONE 'UTC'), "attempts" = "attempts" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC'),
+      "message" = CASE WHEN "kind" = 'TRACE' THEN 'Tracing' ELSE NULL END
     WHERE "id" = (SELECT "id" FROM "BuildJob" WHERE "status" = 'QUEUED' ORDER BY "createdAt" ASC LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING "id"`;
   return rows[0]?.id ?? null;

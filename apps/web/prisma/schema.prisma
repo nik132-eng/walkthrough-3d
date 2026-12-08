@@ -144,12 +144,23 @@ enum JobStatus {
   FAILED
 }
 
-/// SaaS: one request to build a house version from its trace. A worker claims QUEUED jobs over /api/worker/jobs/*.
+/// BUILD: trace -> baked walkthrough (commits a house version). TRACE: plan image -> draft trace (tools/auto_trace.py);
+/// it only writes Trace.data of its version and never commits or activates anything.
+enum JobKind {
+  BUILD
+  TRACE
+}
+
+/// SaaS: one request to build a house version from its trace (or, kind TRACE, to draft that trace from the plan image).
+/// A worker claims QUEUED jobs over /api/worker/jobs/*. A running TRACE job is BUILDING with message "Tracing".
 model BuildJob {
   id          String    @id @default(cuid())
   houseId     String
   version     Int
+  kind        JobKind   @default(BUILD)
   status      JobStatus @default(QUEUED)
+  /// TRACE: summary of the auto_trace report (counts, scale source, warnings) shown on the project page
+  report      Json?
   message     String?
   attempts    Int       @default(0)
   claimedAt   DateTime?
