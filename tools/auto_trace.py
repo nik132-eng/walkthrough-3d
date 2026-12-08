@@ -96,7 +96,7 @@ def _runs1d(v):
     return np.nonzero(d == 1)[0], np.nonzero(d == -1)[0] - 1
 
 
-def band_samples(dark, minlen, tmax, solid=None, line=None, strong=None, close=3):
+def band_samples(dark, minlen, tmax, solid=None, line=None, strong=None, close=3, skip=0):
     """[(along, top, bottom)] for horizontal bands of a mask: two strokes (runs >= minlen along x of `line`, default
     `dark`) whose gap is mostly not dark; with solid=(lo, hi) also single dark strokes lo..hi thick (walls drawn filled,
     or blurred into one bar)."""
@@ -109,33 +109,50 @@ def band_samples(dark, minlen, tmax, solid=None, line=None, strong=None, close=3
     cols = np.nonzero(bars.any(axis=0))[0]
     for x in cols:
         st, en = _runs1d(bars[:, x])
-        pairs = []                                # (index of the upper stroke, thickness) of valid two-stroke bands
-        for i in range(len(st)):
-            if solid and solid[0] <= en[i] - st[i] + 1 <= solid[1] and (strong is None or strong[st[i]:en[i] + 1, x].any()):
+        n = len(st)
+        S = lambda i: strong is None or strong[st[i]:en[i] + 1, x].any()
+
+        def pair(i, j, tm=tmax):
+            t0, b0, t1, b1 = st[i], en[i], st[j], en[j]
+            th = b1 - t0 + 1
+            if th < 4 or th > tm:
+                return None
+            gap = dark[b0 + 1:t1, x]
+            if gap.size and gap.mean() > 0.3:
+                return None
+            si, sj = S(i), S(j)
+            if not (si or sj):
+                return None                       # two orange lines: furniture, not a wall
+            return th, not (si and sj)
+        pairs = []                                # (upper stroke, lower stroke, thickness, weak) of consecutive strokes
+        for i in range(n):
+            if solid and solid[0] <= en[i] - st[i] + 1 <= solid[1] and S(i):
                 out.append((x, st[i], en[i], 0))
-            if i + 1 < len(st):
-                t0, b0, t1, b1 = st[i], en[i], st[i + 1], en[i + 1]
-                th = b1 - t0 + 1
-                if th < 4 or th > tmax:
-                    continue
-                gap = dark[b0 + 1:t1, x]
-                if gap.size and gap.mean() > 0.3:
-                    continue
-                if strong is not None and not (strong[t0:b0 + 1, x].any() or strong[t1:b1 + 1, x].any()):
-                    continue                      # two orange lines: furniture, not a wall
-                weak = strong is not None and not (strong[t0:b0 + 1, x].any() and strong[t1:b1 + 1, x].any())
-                pairs.append((i, th, weak))
+            if i + 1 < n:
+                p = pair(i, i + 1)
+                if p:
+                    pairs.append((i, p[0], p[1]))
         # ladders: three or more bands in a row sharing strokes with similar spacing are stair treads, not walls
+        ladder = set()
         k = 0
         while k < len(pairs):
             j = k
             while (j + 1 < len(pairs) and pairs[j + 1][0] == pairs[j][0] + 1
                    and 0.8 <= pairs[j + 1][1] / pairs[j][1] <= 1.25):
                 j += 1
-            if j - k + 1 < 3:
+            if j - k + 1 >= 3:
+                ladder.update(range(pairs[k][0], pairs[j][0] + 2))
+            else:
                 for i, _, weak in pairs[k:j + 1]:
                     out.append((x, st[i], en[i + 1], int(weak)))
             k = j + 1
+        # faces with one or two lines between them (window glazing, a sill line): skip the inner strokes
+        for i in range(n if skip else 0):
+            for j in (i + 2, i + 3):
+                if j < n and i not in ladder and j not in ladder:
+                    p = pair(i, j, skip)
+                    if p:
+                        out.append((x, st[i], en[j], int(p[1])))
     return out
 
 
@@ -299,7 +316,7 @@ def erase_text(m, items):
     return out
 
 
-def find_bands(m, minlen):
+def find_bands(m, minlen, skip=0):
     """Wall bands of both axes plus the wall thickness T."""
     dark = m["dark"]
     # wall faces are dark; column boxes inside walls are outlined in red; furniture drawn against a wall (orange) can
@@ -311,7 +328,7 @@ def find_bands(m, minlen):
     raw = {}
     T_ = lambda a: np.ascontiguousarray(a.T)
     for axis, f in (("h", lambda a: a), ("v", T_)):
-        raw[axis] = runs_from_samples(band_samples(f(dark), minlen, tmax, line=f(line), strong=f(strong)))
+        raw[axis] = runs_from_samples(band_samples(f(dark), minlen, tmax, line=f(line), strong=f(strong), skip=skip))
     kept, dropped = {}, 0
     for axis in raw:
         kept[axis], d = drop_ladders(raw[axis])
@@ -331,8 +348,20 @@ def solid_bands(m, minlen, T):
     return out
 
 
-def _joinable(q, r, ft, T):
-    return abs(q[0] - r[0]) <= ft and abs(q[1] - r[1]) <= ft and r[2] <= q[3] + 1.3 * T and q[2] <= r[3] + 1.3 * T
+def _joinable(q, r, ft, T, ink=None):
+    """Same faces (+- ft) and a gap along the line under 1.3 T, or under 3 T when the gap is drawn full of ink (a column
+    box, hatching, a jamb line) rather than left white (a door or passage)."""
+    if abs(q[0] - r[0]) > ft or abs(q[1] - r[1]) > ft:
+        return False
+    if r[2] <= q[3] + 1.3 * T and q[2] <= r[3] + 1.3 * T:
+        return True
+    if ink is None:
+        return False
+    a, z = (q[3], r[2]) if q[3] < r[2] else (r[3], q[2])
+    if z - a > 3 * T or z - a <= 0:
+        return False
+    sub = ink[int(min(q[0], r[0])):int(max(q[1], r[1])) + 1, int(a) + 1:int(z)]
+    return sub.size > 0 and sub.mean() >= 0.2
 
 
 def _join(q, r):
@@ -343,19 +372,20 @@ def _join(q, r):
     q[5] += r[5]
 
 
-def select_walls(runs, T):
+def select_walls(runs, T, m=None):
     """Bands of wall thickness, merged along their line over join gaps, connected or long."""
     lo, hi = 0.35 * T, 1.3 * T + 1
     ft = max(2.0, 0.2 * T)                       # face tolerance for runs on one line (door stops, column outlines)
     bands = []
     for axis in ("h", "v"):
+        ink = None if m is None else (m["ink"] if axis == "h" else np.ascontiguousarray(m["ink"].T))
         rs = [list(r) for r in runs[axis] if lo <= r[1] - r[0] + 1 <= hi and r[3] - r[2] + 1 >= max(4, 0.8 * T)]
         rs.sort(key=lambda r: (r[0], r[2]))
         # merge runs on the same faces (+- ft) over gaps < 1.3 T; the longer run's faces win; repeat until stable
         merged = []
         for r in rs:
             for q in merged:
-                if _joinable(q, r, ft, T):
+                if _joinable(q, r, ft, T, ink):
                     _join(q, r)
                     break
             else:
@@ -366,7 +396,7 @@ def select_walls(runs, T):
             for i in range(len(merged)):
                 for j in range(i + 1, len(merged)):
                     q, r = merged[i], merged[j]
-                    if q is not None and r is not None and _joinable(q, r, ft, T):
+                    if q is not None and r is not None and _joinable(q, r, ft, T, ink):
                         _join(q, r)
                         merged[j] = None
                         changed = True
@@ -385,7 +415,7 @@ def select_walls(runs, T):
     return out
 
 
-def connect(bands, T):
+def connect(bands, T, ink=None):
     """Snap band ends to perpendicular bands: T joints stop at the near face, L corners extend to the far face.
     Drops short bands that touch nothing (furniture, symbols)."""
     tol = max(2.0, 0.6 * T)
@@ -402,7 +432,13 @@ def connect(bands, T):
             for e, pos in ((0, b.s0), (1, b.s1)):
                 d_near = (o.a0 - pos) if e == 1 else (pos - o.a1)    # distance from the end to o's near face
                 inside = o.a0 - tol <= pos <= o.a1 + tol
-                if inside or 0 <= d_near <= tol:
+                filled = False
+                if not inside and tol < d_near <= 2.5 * T and ink is not None:   # a column box drawn between them
+                    s_lo, s_hi = (pos, o.a0) if e == 1 else (o.a1, pos)
+                    q = [s_lo, b.a0, s_hi, b.a1] if b.axis == "h" else [b.a0, s_lo, b.a1, s_hi]
+                    sub = ink[int(q[1]):int(q[3]) + 1, int(q[0]) + 1:int(q[2])]
+                    filled = sub.size > 0 and sub.mean() >= 0.2
+                if inside or 0 <= d_near <= tol or filled:
                     if res[e] is None:
                         res[e] = o
         return res
@@ -458,7 +494,21 @@ def dedupe(bands, T):
         if any(all(o.rect()[k] <= r[k] + ft for k in (0, 1)) and all(o.rect()[k] >= r[k] - ft for k in (2, 3)) for o in out):
             continue
         out.append(b)
-    return out
+    # two parallel bands sharing a face line: a much thinner one is a furniture edge against the wall
+    keep = []
+    for b in out:
+        thin = False
+        for o in out:
+            if o is b or o.axis != b.axis or b.th >= 0.7 * o.th:
+                continue
+            if min(abs(o.a1 - b.a0), abs(b.a1 - o.a0)) <= 3:
+                ov = min(o.s1, b.s1) - max(o.s0, b.s0)
+                if ov >= 0.5 * b.length:
+                    thin = True
+                    break
+        if not thin:
+            keep.append(b)
+    return keep
 
 
 def extend_exterior(walls, doors, windows, T, W, H):
@@ -466,15 +516,22 @@ def extend_exterior(walls, doors, windows, T, W, H):
     runs on to that wall's outer face (corners belong to both outer walls). Inner walls stop at the near face."""
     if not walls:
         return
-    grid = Grid([b.rect() for b in walls] + [_orect(d) for d in doors] + [_orect(w) for w in windows], W, H)
-    lab, _, border = grid.regions()
+    # every gap between wall ends counts as closed (an exterior door that was not recognised must not make the whole
+    # house "outside"), and the wall mask grows by 0.6 T so small breaks (column boxes, blurred joins) are closed too
+    mask = np.zeros((H, W), np.uint8)
+    for r in [b.rect() for b in walls] + [_orect(d) for d in doors] + [_orect(w) for w in windows] + \
+            [_orect(g) for g in gaps(walls, T)]:
+        mask[max(0, int(r[1])):int(math.ceil(r[3])) + 1, max(0, int(r[0])):int(math.ceil(r[2])) + 1] = 1
+    grow = max(1, int(math.ceil(0.6 * T)))
+    mask = cv2.dilate(mask, np.ones((2 * grow + 1, 2 * grow + 1), np.uint8))
+    n, lab = cv2.connectedComponents((1 - mask).astype(np.uint8), connectivity=4)
+    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
 
     def outside(x, y):
         if not (0 <= x < W and 0 <= y < H):
             return True
-        j, i = grid.cell_of(x, y)
-        return lab[j, i] in border and lab[j, i] != 0
-    d = max(2.0, 0.5 * T)
+        return int(lab[int(y), int(x)]) in border
+    d = grow + max(2.0, 0.5 * T)
     for b in walls:
         mid = (b.s0 + b.s1) / 2
         c = (b.a0 + b.a1) / 2
@@ -521,6 +578,45 @@ def prune_stubs(bands, gs, T):
             continue
         out.append(b)
     return out
+
+
+def drop_islands(bands, T):
+    """Wall groups (bands within 2.5 T of each other) that do not reach the largest group, lie well inside its bounding
+    box (2 T clear of every side) and are small (< 30 % of its length) are furniture drawn with double lines (a car),
+    not walls."""
+    n = len(bands)
+    if n < 2:
+        return bands
+    rs = [b.rect() for b in bands]
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = rs[i], rs[j]
+            g = 2.5 * T                       # blur and column boxes break walls by up to about 2 T
+            if a[0] - g <= b[2] and b[0] - g <= a[2] and a[1] - g <= b[3] and b[1] - g <= a[3]:
+                parent[find(i)] = find(j)
+    groups = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    size = lambda g: sum(bands[i].length for i in g)
+    main = max(groups.values(), key=size)
+    box = _bbox([rs[i] for i in main])
+    keep = set(main)
+    for g in groups.values():
+        if g is main:
+            continue
+        gb = _bbox([rs[i] for i in g])
+        m2 = 2 * T                            # clear of the outline: a group on the outline is part of the house
+        inside = gb[0] >= box[0] + m2 and gb[1] >= box[1] + m2 and gb[2] <= box[2] - m2 and gb[3] <= box[3] - m2
+        if not inside or size(g) >= 0.3 * size(main):
+            keep.update(g)
+    return [b for i, b in enumerate(bands) if i in keep]
 
 
 def gaps(bands, T):
@@ -751,6 +847,23 @@ def read_texts(items):
         nm = room_name(text)
         if nm:
             out["labels"].append({"name": nm, "c": (cx, cy), "box": box, "h": box[3] - box[1]})
+    # label lines stacked one under another (RAINWATER / STORAGE / TANK) are one label
+    labels = sorted(out["labels"], key=lambda l: l["box"][1])
+    merged = []
+    for lb in labels:
+        for q in merged:
+            h = min(q["h"], lb["h"])
+            if 0 <= lb["box"][1] - q["box"][3] <= 0.8 * h and abs(lb["c"][0] - q["c"][0]) <= 1.5 * h \
+                    and abs(lb["h"] - q["h"]) <= 0.3 * h:
+                q["name"] = (q["name"] + " " + lb["name"])[:80]
+                q["box"] = (min(q["box"][0], lb["box"][0]), q["box"][1], max(q["box"][2], lb["box"][2]), lb["box"][3])
+                q["c"] = ((q["box"][0] + q["box"][2]) / 2, (q["box"][1] + q["box"][3]) / 2)
+                break
+        else:
+            merged.append(dict(lb))
+    for lb in merged:
+        lb["primary"] = any(w in lb["name"].lower() for w in ROOM_WORDS)
+    out["labels"] = merged
     # a size printed right under a label belongs to it (closest pairs first, one size per label)
     pairs = []
     for i, s in enumerate(out["sizes"]):
@@ -878,6 +991,8 @@ def build_rooms(walls, doors, windows, passages, texts, m, T, W, H):
             rooms.append({"name": None, "rects": rects, "label": [(big[0] + big[2]) / 2, (big[1] + big[3]) / 2], "size": None})
             continue
         used.update(ks)
+        if any(labels[k]["primary"] for k in ks):    # a room word (BEDROOM) beats other text (RAINWATER TANK)
+            ks = [k for k in ks if labels[k]["primary"]]
         parts = [cells] if len(ks) == 1 else split_cells(grid, cells, [labels[k]["c"] for k in ks])
         for k, part in zip(ks, parts):
             if not part.any():
@@ -986,42 +1101,83 @@ def _bbox_wh(rects):
 
 
 # ------------------------------------------------------------------------------------------------ scale
-def estimate_scale(rooms, texts, walls, T, override=None):
+def dimension_lines(m, texts):
+    """[(px_per_m, ft, length_px)] for written dimensions (32'3") whose dimension line can be measured: the straight
+    line (yellow, else dark) running under or through the text, between the nearest end ticks on either side of it."""
+    out = []
+    if not texts:
+        return out
+    H, W = m["ink"].shape
+    for d in texts["dims"]:
+        x0, y0, x1, y1 = d["box"]
+        vert = d["vertical"]
+        for mask in (m["yellow"], m["dark"]):
+            M = np.ascontiguousarray(mask.T) if vert else mask
+            gapk = max(3, int(0.3 * ((x1 - x0) if vert else (y1 - y0)))) | 1     # a crossing line breaks the run
+            M = cv2.morphologyEx(M.astype(np.uint8), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (gapk, 1)))
+            cx, cy = ((y0 + y1) / 2, (x0 + x1) / 2) if vert else ((x0 + x1) / 2, (y0 + y1) / 2)
+            th = (x1 - x0) if vert else (y1 - y0)                 # text height
+            tw = (y1 - y0) if vert else (x1 - x0)
+            HH, WW = M.shape
+            best = None
+            for row in range(max(0, int(cy - 2.5 * th)), min(HH, int(cy + 2.5 * th) + 1)):
+                st, en = _runs1d(M[row])
+                for a, z in zip(st, en):
+                    if a <= cx <= z and z - a >= 2 * tw and (best is None or abs(row - cy) < abs(best[0] - cy)):
+                        best = (row, a, z)
+            if not best:
+                continue
+            row, a, z = best
+            reach = max(2, int(0.25 * th))                       # a tick crosses the line by at least this much
+            lo, hi = max(0, row - 3 * reach), min(HH, row + 3 * reach + 1)
+            col = (M[lo:row - 1].sum(axis=0) >= reach) | (M[row + 2:hi].sum(axis=0) >= reach)
+            ticks = [x for x in range(a, z + 1) if col[x]]
+            left = [x for x in ticks if x < cx - tw / 2]
+            right = [x for x in ticks if x > cx + tw / 2]
+            if not left or not right:
+                continue
+            L = min(right) - max(left)
+            if L >= 2 * tw:
+                out.append((L / (d["ft"] * 0.3048), d["ft"], L))
+            break
+    return out
+
+
+def estimate_scale(rooms, texts, walls, T, override=None, m=None):
     """(px_per_m, source, detail). See the module docstring for the order."""
     if override:
         return float(override), "given", {}
     votes = []
     for r in rooms:
-        if not r.get("size"):
+        if not r.get("size") or r.get("shared"):
             continue
         a, b = (v * 0.3048 for v in r["size"])
-        # the rect that holds the label (multi-part rooms: the written size is the main part)
-        q = next((q for q in r["rects"] if q[0] <= r["label"][0] <= q[2] and q[1] <= r["label"][1] <= q[3]), None)
-        if q is None:
-            q = _bbox(r["rects"])
+        bb = _bbox(r["rects"])
+        fill = sum((q[2] - q[0]) * (q[3] - q[1]) for q in r["rects"]) / max(1e-9, (bb[2] - bb[0]) * (bb[3] - bb[1]))
+        # a near-rectangular room: its bounding box; an L-shaped one: the part that holds the label
+        q = bb if fill >= 0.85 else next((q for q in r["rects"] if q[0] <= r["label"][0] <= q[2] and q[1] <= r["label"][1] <= q[3]), bb)
         w, h = q[2] - q[0], q[3] - q[1]
         for (sx, sy) in ((w / a, h / b), (w / b, h / a)):
             if abs(sx - sy) / max(sx, sy) <= 0.04:
                 votes.append(((sx + sy) / 2, r["name"]))
                 break
+    dims = dimension_lines(m, texts) if m is not None else []
     if len(votes) >= 2:
         vals = np.array([v for v, _ in votes])
         med = float(np.median(vals))
         agree = [v for v in vals if abs(v - med) / med <= 0.04]
         if len(agree) >= 2:
-            return float(np.mean(agree)), "room sizes", {"rooms": [n for v, n in votes if abs(v - med) / med <= 0.04],
-                                                         "spread": round(float(np.ptp(agree) / med), 4)}
-    # overall dimension: the longest written dimension against the outer extent of the walls along that axis
-    if texts and texts["dims"] and walls:
-        hb = _bbox([b.rect() for b in walls])
-        best = None
-        for d in texts["dims"]:
-            ext = (hb[3] - hb[1]) if d["vertical"] else (hb[2] - hb[0])
-            ppm = ext / (d["ft"] * 0.3048)
-            if best is None or d["ft"] > best[1]["ft"]:
-                best = (ppm, d)
-        if best and abs(best[0] * DEFAULT_WALL_M - T) / T < 0.6:   # sanity: walls 0.1 .. 0.4 m
-            return best[0], "overall dimension", {"text_ft": round(best[1]["ft"], 3)}
+            ppm = float(np.mean(agree))
+            return ppm, "room sizes", {"rooms": [n for v, n in votes if abs(v - med) / med <= 0.04],
+                                       "spread": round(float(np.ptp(agree) / med), 4),
+                                       "dimension_lines": [round(v[0], 2) for v in dims]}
+    sane = lambda ppm: abs(ppm * DEFAULT_WALL_M - T) / T < 0.6           # walls 0.1 .. 0.4 m thick
+    dims = [v for v in dims if sane(v[0])]
+    if dims:
+        best = max(dims, key=lambda v: v[2])                              # the longest measured dimension line
+        return best[0], "dimension line", {"text_ft": round(best[1], 3), "length_px": int(best[2]), "lines": len(dims)}
+    if len(votes) == 1 and sane(votes[0][0]):
+        return votes[0][0], "room size", {"rooms": [votes[0][1]]}
     return T / DEFAULT_WALL_M, "wall thickness", {"assumed_wall_m": DEFAULT_WALL_M}
 
 
@@ -1044,14 +1200,11 @@ def trace(src, px_per_m=None, use_ocr=True, log=None):
         runs = {"h": [], "v": []}
     # second pass with a minimum run of about one wall thickness (short stubs, column sides), plus solid bars
     minlen = max(5, int(round(0.8 * T)))
-    if minlen < minlen0:
-        runs2, _, _, _ = find_bands(m, minlen)
-    else:
-        runs2 = runs
+    runs2, _, _, _ = find_bands(m, min(minlen, minlen0), skip=int(1.15 * T) + 1)
     solid = solid_bands(m, max(minlen, int(2 * T)), T)
     allruns = {a: runs2[a] + solid[a] for a in ("h", "v")}
-    walls = connect(select_walls(allruns, T), T)
-    walls = prune_stubs(walls, gaps(walls, T), T)
+    walls = connect(select_walls(allruns, T, m), T, m["ink"])
+    walls = drop_islands(prune_stubs(walls, gaps(walls, T), T), T)
     gs = gaps(walls, T)
     doors, passages = classify_doors(gs, m, T)
     windows = find_windows(walls, m, T)
@@ -1060,7 +1213,7 @@ def trace(src, px_per_m=None, use_ocr=True, log=None):
         report["warnings"].append("OCR not available (pip install rapidocr-onnxruntime): generic room names, scale from walls"
                                   if use_ocr else "OCR off: generic room names")
     rooms, beams = build_rooms(walls, doors, windows, passages, texts, m, T, W, H)
-    ppm, how, detail = estimate_scale(rooms, texts, walls, T, px_per_m)
+    ppm, how, detail = estimate_scale(rooms, texts, walls, T, px_per_m, m0)
     report.update(wall_thickness_px=round(T, 2), thickness_hist=hist, ladder_runs_dropped=ladders, minlen=minlen,
                   scale={"px_per_m": round(ppm, 4), "source": how, **detail},
                   wall_thickness_m=round(T / ppm, 3))

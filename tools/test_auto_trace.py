@@ -103,7 +103,7 @@ def main(argv):
             rr = c["rooms"]["m15"] / c["rooms"]["ref"]
             check(rr >= f["rooms15"], f"{name}: rooms (bounding boxes) matched {c['rooms']['m15']}/{c['rooms']['ref']} within 15 cm "
                                       f"(floor {f['rooms15']:.0%})")
-            check(rep["scale"]["source"] in ("room sizes", "overall dimension") and abs(c["scale_error"]) <= 0.02,
+            check(rep["scale"]["source"] in ("room sizes", "dimension line") and abs(c["scale_error"]) <= 0.02,
                   f"{name}: scale {rep['scale']['px_per_m']} px/m from {rep['scale']['source']}, "
                   f"{c['scale_error'] * 100:+.2f}% vs the hand trace (max 2%)")
         rows.append((name, c, rep, dt))
