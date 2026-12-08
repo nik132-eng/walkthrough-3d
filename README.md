@@ -105,7 +105,7 @@ Run it on your own computer first if you prefer: `cd apps/web && npm ci && npm r
 
 **Viewers** go to `/login`, sign in, and open their house from the list or the link `/h/<slug>`. A user without access gets "no access", the same message as for a house that does not exist. Five wrong passwords for one username from one address lock login for 15 minutes. Sessions last 14 days.
 
-**Share links** keep working: `/h/<slug>#p=...`. The person opening it must also have access.
+**Share links** keep working: `/h/<slug>#p=...`. The person opening it must also have access, unless the house is set to an Open link (section 7, step 7).
 
 ### 6. Creating a new home (admin and a computer)
 
@@ -144,7 +144,16 @@ Anyone can now make their own walkthrough; payments are not in yet.
    - **By hand**: "Open the trace editor". Set the scale (two taps + the length), tap the corners of walls, doors and windows, name each room, Save. Back on the project page, "Quick 3D preview" turns the trace around; "Walk inside" puts you at eye height (drag to look, arrows to step).
 5. **Details**: style (warm, cool, natural) and what each room is (bedroom, kitchen, ...; guessed from its name). Save details.
 6. **Build my walkthrough**: the page checks the trace (scale, a wall, a room) and queues the build. The status line updates every 5 seconds: Queued, Building, Lighting, Packing, (Waiting for a final check), Ready, or Failed with the reason.
-7. **Share**: when it is Ready, "Open the walkthrough" goes to `/h/<link name>`. Invite other people by their username (they sign up first); they can walk around and rearrange, not edit. To change the plan later, "start version 2" on the project page and build again.
+7. **Share** (section "5. Share" on the project page). Choose how the walkthrough link works:
+   - **Private link** (the default, also for every project made before this option): only people who sign in and were invited (and you) can open it. Anyone else is sent to the login page.
+   - **Open link**: anyone who has the link can view it, with no sign-in and no invite. The page warns: "Anyone with this link can see inside your home. Switch to Private to stop sharing."
+   - Once a version is Ready the full link shows (like `https://YOUR-APP.vercel.app/h/my-home-k3x9`) with a **Copy link** button ("Copied" when done; if the phone does not allow copying, the link is selected so you can press and hold it). Before the first build it says "Not built yet". "Open the walkthrough" in step 4 opens it too.
+   - **Switching back to Private stops the link at once**: the next time an outside visitor loads the page or a file they are refused, and their browser was told not to keep any of it. (A download already in progress finishes.)
+   - Open-link visitors can walk, tour, measure and rearrange, but their rearranging stays in their own browser; nothing is saved to your project. They cannot see your other projects, the project page, the trace editor or anything else.
+   - **Invite specific people (optional)**: invite by username (they sign up first). This only matters for a Private link; with an Open link nobody needs an invite. Invited people can walk around and rearrange (saved to their account), not edit. Invites stay when you switch modes.
+   - The link name ends in 4 random characters, which makes it hard to guess but not impossible: treat an Open link like a house key and switch to Private when you are done sharing.
+
+   To change the plan later, "start version 2" on the project page and build again. The link stays the same and shows the newest live version.
 
 Owner (admin) steps:
 - `/admin` lists the last 50 build and auto-trace jobs (auto-traces are marked; they never publish anything). With `APPROVAL_REQUIRED=1`, finished builds wait in REVIEW: press "Approve" to make them live. A failed build has "Retry".
