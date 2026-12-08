@@ -11,6 +11,15 @@ claim -> BUILDING  build_plan.py --src (generic route) -> check_rules.py --job (
 any error -> fail (reason + last 1800 characters of the job log)
 ```
 
+Auto-trace jobs (`kind: "TRACE"`, the project page's "Auto-trace my plan") take seconds and no Blender:
+
+```
+claim -> GET image -> tools/auto_trace.py (OCR, as a WALK_PY subprocess, 10 min cap) -> POST /api/worker/jobs/<id>/trace {trace, report}
+any error (unreadable image, no walls found, web app refused the draft) -> fail (short reason, no log tail)
+```
+
+The web app saves the draft as the version's trace and nothing is built or committed; the owner reviews it in the editor.
+
 Where things go: `worker/jobs/<job id>/` holds `plan_src.json`, `intake.json`, `plan.json`, `build.log`,
 `timings.json`, `out/` (Blender; deleted after a job unless `--keep`) and `bundle/`.
 
@@ -23,6 +32,8 @@ git lfs install && git lfs pull
 python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy opencv-python-headless
 uv venv --python 3.11 .venv-bpy && uv pip install --python .venv-bpy/bin/python bpy numpy     # Blender 5.0 as a module
 (cd tools && npm ci)                                                                            # Node 20+: gltf-transform, sharp, basisu
+# auto-trace jobs read room names and sizes with OCR (as in the Dockerfile; without it: generic names, scale guessed from walls)
+.venv/bin/pip install --no-deps rapidocr-onnxruntime==1.2.3 && .venv/bin/pip install onnxruntime pyclipper shapely pyyaml six
 ```
 
 Try it without the web app (writes the bundle to a folder):
