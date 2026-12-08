@@ -12,6 +12,12 @@ enum Role {
   VIEWER
 }
 
+/// Who may open /h/<slug>: PRIVATE = signed-in users with access (admin, owner, invited); OPEN = also anyone with the link.
+enum ShareMode {
+  PRIVATE
+  OPEN
+}
+
 enum HouseStatus {
   DRAFT
   BUILDING
@@ -50,6 +56,8 @@ model House {
   intake        Json?
   /// optional exterior photo, storage key projects/<houseId>/exterior.<ext>
   exteriorImageKey String?
+  /// set by the owner on /projects/<id> (PUT /api/projects/<id>/share); OPEN = anyone with the link may view the live version
+  shareMode     ShareMode   @default(PRIVATE)
   createdAt     DateTime    @default(now())
 
   @@index([ownerId])
