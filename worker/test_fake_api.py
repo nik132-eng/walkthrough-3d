@@ -256,6 +256,10 @@ def main():
     rep_ = j["report"] or {}
     check("trace1: report with counts and the scale source", rep_.get("counts", {}).get("walls") == len(d.get("walls", []))
           and rep_.get("scale", {}).get("source") in ("room sizes", "dimension line", "wall thickness"), rep_.get("scale"))
+    cf = rep_.get("confidence") or {}
+    check("trace1: report carries the confidence (score 0..1, needs_manual, reasons) for the project page",
+          isinstance(cf.get("score"), (int, float)) and 0 <= cf["score"] <= 1 and isinstance(cf.get("needs_manual"), bool)
+          and isinstance(cf.get("reasons"), list) and "photo" not in rep_, cf)
     check("trace1: well under a minute (no Blender)", dt < 60, f"{dt:.1f}s")
     STUB.add("trace2", None, image=b"\x89PNG\r\n\x1a\nnot really a png", kind="TRACE")
     rc = W.main(["--api", api, "--once", "--workdir", work])
