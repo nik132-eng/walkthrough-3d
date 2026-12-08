@@ -1,11 +1,14 @@
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { signupAllowed } from "@/lib/signup";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const user = await currentUser();
-  if (!user) return (<><h1>Home Walkthrough</h1><p>Private 3D walkthroughs. <a href="/login">Sign in</a> to open your house, or <a href="/signup">create an account</a> to turn your own floor plan into a walkthrough.</p></>);
+  if (!user) return (<><h1>Home Walkthrough</h1><p>Private 3D walkthroughs. <a href="/login">Sign in</a> to open your house{signupAllowed()
+    ? <>, or <a href="/signup">create an account</a> to turn your own floor plan into a walkthrough.</>
+    : ". Sent a walkthrough link? Just open it."}</p></>);
   const now = new Date();
   const projects = await db.house.findMany({ where: { ownerId: user.id }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, status: true } });
   const houses = await db.house.findMany({

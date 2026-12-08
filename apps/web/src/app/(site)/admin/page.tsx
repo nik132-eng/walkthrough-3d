@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { activateVersion, approveJob, createHouse, createUser, grantAccess, retryJob, revokeAccess } from "./actions";
+import { activateVersion, approveJob, createHouse, grantAccess, retryJob, revokeAccess } from "./actions";
+import ClientsPanel from "./ClientsPanel";
 import UploadForm from "./UploadForm";
 
 export const dynamic = "force-dynamic";
@@ -15,13 +16,14 @@ export default async function Admin() {
   return (
     <>
       <h1>Admin</h1><p><a href="/">Back</a></p>
+      <ClientsPanel users={users.map((u) => ({ id: u.id, username: u.username, role: u.role }))} />
       <h2>Houses</h2>
       <table>
         <thead><tr><th>House</th><th>Live version</th><th>Access</th></tr></thead>
         <tbody>
           {houses.map((h) => (
             <tr key={h.id}>
-              <td><a href={`/h/${h.slug}`}>{h.name}</a><div className="muted">{h.slug} · {h.status} · <a href={`/admin/trace/${h.id}`}>Trace plan</a></div></td>
+              <td><a href={`/h/${h.slug}`}>{h.name}</a><div className="muted">{h.slug} · {h.status} · {h.shareMode === "PRIVATE" ? "private" : h.shareMode === "OPEN" ? "open link" : "link + password"} · <a href={`/projects/${h.id}`}>Project page</a> · <a href={`/admin/trace/${h.id}`}>Trace plan</a></div></td>
               <td>
                 v{h.activeVersion || "-"}
                 {h.versions.filter((v) => v.n !== h.activeVersion).map((v) => (
@@ -49,7 +51,8 @@ export default async function Admin() {
             {jobs.map((j) => (
               <tr key={j.id}>
                 <td><a href={`/projects/${j.houseId}`}>{j.house.name}</a> v{j.version}<div className="muted">{j.house.owner?.username ?? "-"} · {j.createdAt.toISOString().slice(0, 16).replace("T", " ")}</div></td>
-                <td>{j.kind === "TRACE" ? "Auto-trace " : ""}{j.status}{j.attempts > 1 ? ` (try ${j.attempts})` : ""}{j.message ? <div className="muted">{j.message.slice(0, 300)}</div> : null}</td>
+                <td>{j.kind === "TRACE" ? "Auto-trace " : ""}{j.status}{j.attempts > 1 ? ` (try ${j.attempts})` : ""}{j.message ? <div className="muted">{j.message.slice(0, 300)}</div> : null}
+                  {["BUILDING", "LIGHTING", "PACKING"].includes(j.status) && <div className="muted">worker last heard {j.updatedAt.toISOString().slice(11, 16)} UTC</div>}</td>
                 <td>
                   {j.status === "REVIEW" && <form action={approveJob}><input type="hidden" name="jobId" value={j.id} /><a href={`/api/h/${j.house.slug}/asset/${j.version}/assets.json`} className="muted">files</a><button>Approve {j.house.slug} v{j.version}</button></form>}
                   {j.status === "FAILED" && <form action={retryJob}><input type="hidden" name="jobId" value={j.id} /><button className="quiet">{`Retry ${j.kind === "TRACE" ? "auto-trace " : ""}${j.house.slug} v${j.version}`}</button></form>}
@@ -63,13 +66,6 @@ export default async function Admin() {
       <form action={createHouse}><label>Name<input name="name" required /></label><label>Link name (slug)<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" /></label><button>Create house</button></form>
       <h2>Upload a version</h2>
       <UploadForm slugs={houses.map((h) => h.slug)} />
-      <h2>New user</h2>
-      <form action={createUser}>
-        <label>Username<input name="username" required /></label>
-        <label>Password (10+ characters)<input name="password" type="password" minLength={10} required autoComplete="new-password" /></label>
-        <label>Role<select name="role"><option value="VIEWER">Viewer</option><option value="ADMIN">Admin</option></select></label>
-        <button>Create user</button>
-      </form>
       <h2>Give access</h2>
       <form action={grantAccess}>
         <label>User<select name="userId">{users.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}</select></label>

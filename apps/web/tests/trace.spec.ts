@@ -164,8 +164,8 @@ test("trace API: admin only, same-origin JSON, size caps, schema, images by cont
   await login(page);
   await page.goto("/admin");
   await page.getByLabel("Username").fill("tina");
-  await page.getByLabel("Password (10+ characters)").fill("a-long-password-3");
-  await page.getByRole("button", { name: "Create user" }).click();
+  await page.getByLabel("Password (optional, 10+)").fill("a-long-password-3");
+  await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("option", { name: "tina" }).first()).toBeAttached();
   await viewer.post("/api/login", { form: { username: "tina", password: "a-long-password-3", next: "/" }, maxRedirects: 0 });
   expect((await viewer.get(api)).status()).toBe(403);

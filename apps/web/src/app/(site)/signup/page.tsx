@@ -1,3 +1,5 @@
+import { CLOSED_TEXT, signupAllowed } from "@/lib/signup";
+
 const ERRORS: Record<string, string> = {
   username: "Username: 3 to 40 of a-z 0-9 . _ -",
   password: "Password must be at least 10 characters.",
@@ -6,8 +8,19 @@ const ERRORS: Record<string, string> = {
   rate: "Too many sign-ups from this network. Wait 15 minutes and try again.",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function Signup({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
+  if (!signupAllowed()) {
+    return (
+      <>
+        <h1>Ask your admin</h1>
+        <p data-testid="signup-closed">{CLOSED_TEXT}</p>
+        <p>Have an account? <a href="/login">Sign in</a></p>
+      </>
+    );
+  }
   return (
     <>
       <h1>Create an account</h1>
