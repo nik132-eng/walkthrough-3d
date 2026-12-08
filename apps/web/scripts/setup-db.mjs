@@ -1,6 +1,6 @@
 // Production builds on Vercel only: create or upgrade the database tables, then make the first admin.
 // Needs DATABASE_URL (and ADMIN_USERNAME + ADMIN_PASSWORD for the admin). Safe to run on every deploy:
-// applied migrations are skipped, and an existing admin user is left alone (password and role untouched).
+// applied migrations are skipped, and the admin user is set to the current ADMIN_USERNAME / ADMIN_PASSWORD (the env vars are the source of truth).
 import { execSync } from "node:child_process";
 
 const url = process.env.DATABASE_URL;
@@ -15,7 +15,7 @@ const run = (cmd, extra = {}) => execSync(cmd, { stdio: "inherit", env: { ...env
 
 try {
   run("npx prisma migrate deploy");
-  if (process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD) run("npx tsx scripts/seed.ts", { SEED_KEEP_EXISTING: "1" });
+  if (process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD) run("npx tsx scripts/seed.ts");
   else console.log("setup-db: ADMIN_USERNAME / ADMIN_PASSWORD not set, no admin created");
 } catch (e) {
   console.error("setup-db failed:", e.message);
