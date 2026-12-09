@@ -1,7 +1,7 @@
 """Build worker: turns a traced plan_src.json into a walkable, baked bundle. Meant to run on the admin's own machine.
 
   worker/start.sh                                                   checks the machine (doctor.py), then --loop (Mac/Linux)
-  python worker/run.py --api https://APP --once|--loop [--fast]     env WORKER_TOKEN (Bearer token of the web app)
+  python worker/run.py --api https://APP --once|--loop|--drain [--fast]     env WORKER_TOKEN (Bearer token of the web app)
   python worker/run.py --local trace.json --out DIR [--intake intake.json] [--image plan.png] [--fast]
 
 Pipeline per job (each stage runs this repo's own scripts in a fresh work folder, worker/jobs/<id>/ by default):
@@ -828,6 +828,8 @@ def remote(args):
         if hasattr(signal, "SIGTERM"):
             signal.signal(signal.SIGTERM, _on_signal)
     prune_workdir(args.workdir)
+    if args.drain:
+        say(f"worker: running every queued job on {args.api} ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}), then it stops by itself. Ctrl-C to stop now.")
     if args.loop:
         say(f"worker: polling {args.api} every {args.poll:.0f}s ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}). Ctrl-C to stop.")
     idle_note = 0.0
@@ -839,12 +841,12 @@ def remote(args):
             except NetworkError as e:
                 say(f"web app not reachable: {e}")
                 job = None
-                if args.once:
+                if args.once or args.drain:
                     return 1
             except Exception as e:
                 say(f"claim failed: {e}")
                 job = None
-                if args.once:
+                if args.once or args.drain:
                     return 1
             if job:
                 say(f"claimed {job.get('kind', 'BUILD')} job {job['id']} ({job.get('slug')} v{job.get('version')})")
@@ -854,6 +856,9 @@ def remote(args):
                 continue
             if args.once:
                 say("no job queued")
+                return 0
+            if args.drain:
+                say("queue is empty: all jobs are done, worker stops")
                 return 0
             if time.time() - idle_note > 600:
                 say("waiting for jobs")
@@ -894,6 +899,7 @@ def main(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--once", action="store_true", help="claim at most one job, then exit")
     g.add_argument("--loop", action="store_true", help="keep polling for jobs")
+    g.add_argument("--drain", action="store_true", help="run every queued job, then exit when the queue is empty")
     ap.add_argument("--local", help="build this plan_src.json without the web app")
     ap.add_argument("--out", help="--local: folder for the bundle")
     ap.add_argument("--intake", help="--local: intake.json (stylePreset, rooms types)")
@@ -910,8 +916,8 @@ def main(argv=None):
         if not a.out:
             ap.error("--local needs --out")
         return local(a)
-    if not a.api or not (a.once or a.loop):
-        ap.error("give --api URL (or env WALK_API) with --once or --loop, or --local trace.json --out DIR")
+    if not a.api or not (a.once or a.loop or a.drain):
+        ap.error("give --api URL (or env WALK_API) with --once, --loop or --drain, or --local trace.json --out DIR")
     return remote(a)
 
 

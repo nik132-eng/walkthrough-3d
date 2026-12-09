@@ -242,6 +242,8 @@ def main():
     # 2. nothing queued
     rc = W.main(["--api", api, "--once", "--fast", "--workdir", work])
     check("empty queue -> 204, exit 0", rc == 0 and STUB.events[-1] == ("claim", None, 204), STUB.events[-1:])
+    rc = W.main(["--api", api, "--drain", "--fast", "--workdir", work])
+    check("--drain on an empty queue: exit 0 (stops by itself)", rc == 0 and STUB.events[-1] == ("claim", None, 204), STUB.events[-1:])
     # 3. a good job
     trace = json.loads((ROOT / "tools/fixtures/synth_house.json").read_text())
     STUB.add("job1", trace, {"stylePreset": "cool", "rooms": [{"id": "kitchen", "type": "kitchen"}, {"id": "bedroom", "type": "other"}]})
