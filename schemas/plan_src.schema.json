@@ -30,6 +30,14 @@
     "ext_stair": { "type": ["object", "null"] },
     "basement": { "type": ["object", "null"] },
     "site": { "type": ["object", "null"] },
+    "stairs": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/stair" },
+                "description": "Generic stair flights (auto_trace / editor): each run rises from its 'from' edge over its rect. The original house's dog-leg stair stays in 'stair'." },
+    "furniture": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/piece" },
+                   "description": "Furniture symbols read from the drawing; tools/generic_plan.py builds these instead of the room's template." },
+    "projections": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/projection" } },
+    "north": { "type": "object", "required": ["deg"], "additionalProperties": false,
+               "properties": { "deg": { "type": "number", "minimum": 0, "maximum": 360 }, "at": { "$ref": "#/$defs/point" } } },
+    "annotations": { "type": "array", "maxItems": 400, "items": { "$ref": "#/$defs/annotation" } },
     "merged_from": { "type": "object" },
     "editor": { "type": "object", "description": "Editor-only state (scale points); build_plan.py ignores it." }
   },
@@ -57,6 +65,31 @@
       "properties": { "id": { "$ref": "#/$defs/id" }, "tag": { "type": "string", "maxLength": 16 }, "rect": { "$ref": "#/$defs/rect" },
                       "head": { "$ref": "#/$defs/z" }, "state": { "enum": ["open", "closed"] },
                       "hinge": { "$ref": "#/$defs/point" }, "leaf_end": { "$ref": "#/$defs/point" } }
+    },
+    "stair": {
+      "type": "object", "required": ["id", "runs"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "conf": { "type": "number", "minimum": 0, "maximum": 1 },
+                      "runs": { "type": "array", "minItems": 1, "maxItems": 8, "items": {
+                        "type": "object", "required": ["id", "rect", "from"], "additionalProperties": false,
+                        "properties": { "id": { "$ref": "#/$defs/id" }, "rect": { "$ref": "#/$defs/rect" }, "from": { "enum": ["n", "e", "s", "w"] },
+                                        "treads": { "type": "integer", "minimum": 1, "maximum": 40 } } } } }
+    },
+    "piece": {
+      "type": "object", "required": ["id", "type", "rect"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" },
+                      "type": { "enum": ["bed", "bedside", "wardrobe", "sofa", "coffee_table", "tv_unit", "mandir", "rug", "dining_table", "chair",
+                                         "counter", "hob", "sink", "fridge", "squat_pan", "wc", "basin", "shelf"] },
+                      "rect": { "$ref": "#/$defs/rect" }, "face": { "enum": ["n", "e", "s", "w"] }, "room": { "type": "string", "maxLength": 64 },
+                      "conf": { "type": "number", "minimum": 0, "maximum": 1 } }
+    },
+    "projection": {
+      "type": "object", "required": ["id", "rect"], "additionalProperties": false,
+      "properties": { "id": { "$ref": "#/$defs/id" }, "rect": { "$ref": "#/$defs/rect" }, "tag": { "type": "string", "maxLength": 16 } }
+    },
+    "annotation": {
+      "type": "object", "required": ["kind", "c"], "additionalProperties": false,
+      "properties": { "kind": { "enum": ["tag", "dim", "sill", "note"] }, "text": { "type": "string", "maxLength": 40 }, "ft": { "type": "number", "minimum": 0, "maximum": 1000 },
+                      "c": { "$ref": "#/$defs/point" } }
     },
     "room": {
       "type": "object", "required": ["id", "name", "rects", "ceiling", "floor", "label"], "additionalProperties": false,
