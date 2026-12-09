@@ -1,6 +1,7 @@
 """How much of the drawing an auto-trace captured: recall and precision per element class against a hand-made truth.
 usage: audit_fidelity.py DRAFT.json [--truth data/plan_src.json] [--extra tools/fixtures/floor-plan.truth.json]
                          [--k 1.0] [--json OUT.json] [--min CLASS=RECALL ...] [--quiet]
+       audit_fidelity.py DRAFT.json --checklist tools/fixtures/plan2.checklist.json   (counts only, no hand trace)
 
 DRAFT is a plan_src.json written by tools/auto_trace.py (any version: keys it lacks count as found nothing). The truth is
 the hand trace of the same drawing (data/plan_src.json: walls, doors, windows, rooms, columns, stair runs) plus
@@ -248,6 +249,48 @@ def table(rows):
     return "\n".join(out)
 
 
+def _touch(a, b, tol):
+    return a[0] - tol <= b[2] and b[0] - tol <= a[2] and a[1] - tol <= b[3] and b[1] - tol <= a[3]
+
+
+def checklist_counts(doc):
+    """What a draft holds, in the checklist's terms (counts only)."""
+    furn = doc.get("furniture", [])
+    n = lambda t: sum(1 for f in furn if f["type"] == t)
+    sofas = [f["rect"] for f in furn if f["type"] == "sofa"]
+    tol = 0.1 * doc.get("px_per_m", 100)
+    groups, seen = [], set()
+    for i in range(len(sofas)):                      # touching sofa pieces form one sofa (an L is two arms)
+        if i in seen:
+            continue
+        g, todo = {i}, [i]
+        while todo:
+            j = todo.pop()
+            for k in range(len(sofas)):
+                if k not in g and _touch(sofas[j], sofas[k], tol):
+                    g.add(k)
+                    todo.append(k)
+        seen |= g
+        groups.append(g)
+    return {"stair_flights": sum(len(s["runs"]) for s in doc.get("stairs", [])), "wc_western": n("wc"),
+            "wc_indian": n("squat_pan"), "basins": n("basin"), "beds": n("bed"), "hob": n("hob"), "sink": n("sink"),
+            "fridge": n("fridge"), "l_sofa": sum(1 for g in groups if len(g) >= 2), "tv_unit": n("tv_unit"),
+            "pooja_unit": n("mandir"), "columns": len(doc.get("columns", [])),
+            "unnamed_rooms": sum(1 for r in doc.get("rooms", []) if re.fullmatch(r"Room \d+", r.get("name") or ""))}
+
+
+def check_list(doc, spec):
+    """Rows {item, want, found, ok, note} for a counts-only checklist (a drawing without a hand trace)."""
+    have = checklist_counts(doc)
+    rows = []
+    for k, it in spec["items"].items():
+        want, tol = it["want"], it.get("tol", 0)
+        got = have.get(k)
+        rows.append({"item": k, "want": want, "found": got, "ok": got is not None and abs(got - want) <= tol,
+                     "note": it.get("note", "")})
+    return rows
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("draft")
@@ -257,8 +300,18 @@ def main(argv=None):
     ap.add_argument("--json", help="write the rows (with missed and extra lists) here")
     ap.add_argument("--min", action="append", default=[], help="CLASS=RECALL, e.g. columns=0.8 (exit 1 below it)")
     ap.add_argument("--quiet", action="store_true", help="table only, no missed/extra lists")
+    ap.add_argument("--checklist", help="counts-only checklist (tools/fixtures/plan2.checklist.json) instead of a truth")
     a = ap.parse_args(argv)
     doc = json.loads(pathlib.Path(a.draft).read_text())
+    if a.checklist:
+        rows = check_list(doc, json.loads(pathlib.Path(a.checklist).read_text()))
+        print(f"{'item':16} {'want':>5} {'found':>6}  ok")
+        for r in rows:
+            print(f"{r['item']:16} {r['want']:>5} {str(r['found']):>6}  {'yes' if r['ok'] else 'NO '}  {r['note']}")
+        print(f"{sum(r['ok'] for r in rows)} of {len(rows)} items as drawn")
+        if a.json:
+            pathlib.Path(a.json).write_text(json.dumps(rows, indent=1))
+        return 0
     rows = audit(doc, json.loads(pathlib.Path(a.truth).read_text()), json.loads(pathlib.Path(a.extra).read_text()), a.k)
     print(table(rows))
     if not a.quiet:

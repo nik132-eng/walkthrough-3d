@@ -52,6 +52,10 @@ jobs:
           python tools/test_auto_trace.py
           # auto-trace from phone photos: 17 synthetic photos of both plans, recovery floors + confidence flag (~50 s)
           python tools/test_auto_trace_photo.py
+          # auto-trace fidelity vs the hand trace (recall/precision per element class, full + 60 %, ~8 s)
+          python tools/test_audit_fidelity.py
+          # generic-house stairs, projections, drawn furniture through the Blender builders with bpy stubbed (~5 s)
+          python tools/test_blender_generic_stub.py
           python worker/test_fake_api.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 

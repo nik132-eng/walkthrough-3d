@@ -1,0 +1,18 @@
+{
+ "about": "Expected counts for the owner's second plan (1870x1230 px CAD export). The drawing itself is not in the repo: its title block carries personal details. Counts only; measure locally with tools/audit_fidelity.py DRAFT --checklist tools/fixtures/plan2.checklist.json.",
+ "items": {
+  "stair_flights": {"want": 3, "note": "a straight flight with arrow (bottom right), a small stair at the top, verandah steps"},
+  "wc_western": {"want": 2},
+  "wc_indian": {"want": 1},
+  "basins": {"want": 3},
+  "beds": {"want": 3, "note": "each drawn with 2 pillows (auto_symbols needs both to call it a bed)"},
+  "hob": {"want": 1},
+  "sink": {"want": 1, "note": "sink with drainboard"},
+  "fridge": {"want": 1, "note": "box with an F"},
+  "l_sofa": {"want": 1},
+  "tv_unit": {"want": 1},
+  "pooja_unit": {"want": 1},
+  "columns": {"want": 10, "tol": 3, "note": "about 10"},
+  "unnamed_rooms": {"want": 0, "note": "no 'Room N' where the drawing has a wash area or corridor"}
+ }
+}
