@@ -56,6 +56,8 @@ jobs:
           python tools/test_audit_fidelity.py
           # generic-house stairs, projections, drawn furniture through the Blender builders with bpy stubbed (~5 s)
           python tools/test_blender_generic_stub.py
+          # one command image -> plan.json (stops cleanly before Blender here: no bpy in CI, ~6 s)
+          python tools/test_plan2house.py
           python worker/test_fake_api.py
           # Skipped: tools/check_coplanar.py requires Blender (bpy) and blender/out/scene.blend (gitignored).
 
