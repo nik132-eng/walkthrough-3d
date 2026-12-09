@@ -1,7 +1,7 @@
 """Build worker: turns a traced plan_src.json into a walkable, baked bundle. Meant to run on the admin's own machine.
 
   worker/start.sh                                                   checks the machine (doctor.py), then --loop (Mac/Linux)
-  python worker/run.py --api https://APP --once|--loop [--fast]     env WORKER_TOKEN (Bearer token of the web app)
+  python worker/run.py --api https://APP --once|--loop|--drain [--fast]     env WORKER_TOKEN (Bearer token of the web app)
   python worker/run.py --local trace.json --out DIR [--intake intake.json] [--image plan.png] [--fast]
 
 Pipeline per job (each stage runs this repo's own scripts in a fresh work folder, worker/jobs/<id>/ by default):
@@ -84,6 +84,42 @@ NODE = os.environ.get("NODE", "node")
 
 def say(msg):
     print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+# Typical seconds per step on a laptop CPU (from real runs); only used for the progress bar and the time left.
+STEP_EXPECT = {"textures": 10, "plan": 3, "rules": 1, "scene": 2, "sun": 2, "unwrap": 8,
+               "bake_day": 400, "bake_evening": 430, "pack": 40}
+STEP_LABEL = {"textures": "making textures", "plan": "building the 3D plan", "rules": "checking the design rules",
+              "scene": "building the 3D scene", "sun": "sun study", "unwrap": "unwrapping the lightmaps",
+              "bake_day": "baking the day light (the slowest part)", "bake_evening": "baking the evening light (slow)",
+              "pack": "packing for phones"}
+SAMPLE_RE = re.compile(r"(?:Sample|Rendered|Path Tracing Tile)\s+(\d+)\s*/\s*(\d+)", re.I)
+
+
+def fmt_dur(sec):
+    sec = int(max(sec, 0))
+    return f"{sec // 3600}h{sec % 3600 // 60:02d}m" if sec >= 3600 else f"{sec // 60}m{sec % 60:02d}s"
+
+
+def progress_line(order, expect, times, name, elapsed, frac=None):
+    """One status line: overall percent, step n/N, time spent in the step and a rough time left. Pure function (tested)."""
+    exps = {n: expect.get(n, 30) for n in order}
+    total = sum(exps.values()) or 1
+    done = sum(times.get(n, exps[n]) for n in order[:order.index(name)]) if name in order else 0
+    cur_exp = exps.get(name, 30)
+    if frac is None:
+        frac = min(elapsed / cur_exp, 0.97)
+    frac = max(0.0, min(frac, 0.99))
+    got = done + frac * cur_exp
+    left = max(total - got, 0)
+    if name in order and elapsed > cur_exp * 1.15 and frac >= 0.97:
+        eta = "taking longer than usual, still working"
+    else:
+        eta = f"about {fmt_dur(left)} left"
+    n = order.index(name) + 1 if name in order else 0
+    pct = int(100 * got / total)
+    bar = "#" * (pct // 5) + "." * (20 - pct // 5)
+    return f"[{bar}] {pct:3d}%  step {n}/{len(order)} {STEP_LABEL.get(name, name)}: {fmt_dur(elapsed)} so far, {eta}"
 
 
 class JobError(Exception):
@@ -272,11 +308,17 @@ class Job:
         self.log_path = self.dir / "build.log"
         self.times = {}
         self.skipped = []
+        self.order = []
+        self.expect = dict(STEP_EXPECT)
+        self._inline = False
 
     def log(self, text):
         self.dir.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a") as f:
             f.write(text if text.endswith("\n") else text + "\n")
+        if self._inline:
+            print("\r" + " " * 110 + "\r", end="", flush=True)
+            self._inline = False
         print(text.rstrip("\n"), flush=True)
 
     def tail(self, n=LOG_TAIL):
@@ -289,6 +331,13 @@ class Job:
         self.log(f"$ {' '.join(str(c) for c in cmd)}")
         e = dict(os.environ, **(env or {}))
         kw = {"start_new_session": True} if os.name == "posix" else {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        expect = dict(self.expect)
+        if "bake_day" in self.times and name == "bake_evening":
+            expect["bake_evening"] = self.times["bake_day"] * 1.1     # same samples as the day bake: use how fast this machine is
+        if self.order and name in self.order:
+            self.log(f"[step {self.order.index(name) + 1}/{len(self.order)}] {STEP_LABEL.get(name, name)}")
+        tty = sys.stdout.isatty()
+        last_show = 0.0
         with self.log_path.open("a") as f:
             p = subprocess.Popen([str(c) for c in cmd], cwd=ROOT, env=e, stdout=f, stderr=subprocess.STDOUT, **kw)
             try:
@@ -298,6 +347,22 @@ class Job:
                         break
                     except subprocess.TimeoutExpired:
                         pass
+                    now = time.time()
+                    if self.order and name in self.order and now - last_show >= (5 if tty else 60) and now - t >= 5:
+                        last_show = now
+                        frac = None
+                        try:       # Blender/Cycles prints "Sample 12/64" when it can: use it for the exact percent
+                            m = SAMPLE_RE.findall(self.log_path.read_text(errors="replace")[-4000:])
+                            if m and name.startswith("bake"):
+                                frac = int(m[-1][0]) / max(int(m[-1][1]), 1)
+                        except OSError:
+                            pass
+                        line = progress_line(self.order, expect, self.times, name, now - t, frac)
+                        if tty:
+                            print("\r" + line[:109].ljust(109), end="", flush=True)
+                            self._inline = True
+                        else:
+                            print(line, flush=True)
                     reason = self.cancelled()
                     if reason:
                         kill(p)
@@ -345,6 +410,11 @@ class Job:
         t0 = time.time()
         self.prepare()
         style = self.intake.get("stylePreset") or self.intake.get("style") or "warm"
+        self.order = ["plan", "rules", "scene", "sun", "unwrap", "bake_day"] + ([] if self.fast else ["bake_evening"]) + ["pack"]
+        if not (ROOT / "blender/out/tex/tile_beige.png").exists():
+            self.order.insert(0, "textures")
+        if self.fast:
+            self.expect["bake_day"] = 90
         self.notify("BUILDING", "Building the 3D plan")
         self.run("plan", [PY, "tools/build_plan.py", "--src", d / "plan_src.json", "--out", d / "plan.json", "--style", style])
         plan = json.loads((d / "plan.json").read_text())
@@ -828,6 +898,8 @@ def remote(args):
         if hasattr(signal, "SIGTERM"):
             signal.signal(signal.SIGTERM, _on_signal)
     prune_workdir(args.workdir)
+    if args.drain:
+        say(f"worker: running every queued job on {args.api} ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}), then it stops by itself. Ctrl-C to stop now.")
     if args.loop:
         say(f"worker: polling {args.api} every {args.poll:.0f}s ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}). Ctrl-C to stop.")
     idle_note = 0.0
@@ -839,12 +911,12 @@ def remote(args):
             except NetworkError as e:
                 say(f"web app not reachable: {e}")
                 job = None
-                if args.once:
+                if args.once or args.drain:
                     return 1
             except Exception as e:
                 say(f"claim failed: {e}")
                 job = None
-                if args.once:
+                if args.once or args.drain:
                     return 1
             if job:
                 say(f"claimed {job.get('kind', 'BUILD')} job {job['id']} ({job.get('slug')} v{job.get('version')})")
@@ -854,6 +926,9 @@ def remote(args):
                 continue
             if args.once:
                 say("no job queued")
+                return 0
+            if args.drain:
+                say("queue is empty: all jobs are done, worker stops")
                 return 0
             if time.time() - idle_note > 600:
                 say("waiting for jobs")
@@ -894,6 +969,7 @@ def main(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--once", action="store_true", help="claim at most one job, then exit")
     g.add_argument("--loop", action="store_true", help="keep polling for jobs")
+    g.add_argument("--drain", action="store_true", help="run every queued job, then exit when the queue is empty")
     ap.add_argument("--local", help="build this plan_src.json without the web app")
     ap.add_argument("--out", help="--local: folder for the bundle")
     ap.add_argument("--intake", help="--local: intake.json (stylePreset, rooms types)")
@@ -910,8 +986,8 @@ def main(argv=None):
         if not a.out:
             ap.error("--local needs --out")
         return local(a)
-    if not a.api or not (a.once or a.loop):
-        ap.error("give --api URL (or env WALK_API) with --once or --loop, or --local trace.json --out DIR")
+    if not a.api or not (a.once or a.loop or a.drain):
+        ap.error("give --api URL (or env WALK_API) with --once, --loop or --drain, or --local trace.json --out DIR")
     return remote(a)
 
 

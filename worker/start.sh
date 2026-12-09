@@ -2,6 +2,7 @@
 # Start the build worker on this machine (Mac or Linux): check everything, then keep building jobs until Ctrl-C.
 #   worker/start.sh            check (worker/doctor.py), then run worker/run.py --loop
 #   worker/start.sh --check    only the check
+#   worker/start.sh --drain    run every queued job, then stop by itself (the Mac is kept awake meanwhile)
 #   worker/start.sh --fast     extra flags go to run.py (--fast, --gpu, --keep, --poll N)
 # Settings come from worker/.env (copy worker/.env.example; never commit it): WALK_API, WORKER_TOKEN, WORKER_QUALITY,
 # CYCLES_DEVICE. Ctrl-C once: the running job goes back to the queue and the worker stops. Twice: stop at once.
@@ -42,6 +43,20 @@ case "${WORKER_QUALITY:-best}" in
 esac
 if [ "${WORKER_GPU:-0}" = "1" ]; then FLAGS+=(--gpu); fi
 
+MODE=--loop
+REST=()
+for a in "$@"; do
+  if [ "$a" = "--drain" ]; then MODE=--drain; else REST+=("$a"); fi
+done
+
+# macOS: keep the Mac awake while the worker runs (a sleeping Mac pauses a bake)
+KEEP=()
+if [ "$(uname)" = "Darwin" ] && command -v caffeinate >/dev/null 2>&1; then KEEP=(caffeinate -i); fi
+
 echo
-echo "Starting the worker. Leave this window open; Ctrl-C to stop."
-exec "$PY" worker/run.py --api "$WALK_API" --loop "${FLAGS[@]+"${FLAGS[@]}"}" "$@"
+if [ "$MODE" = "--drain" ]; then
+  echo "Starting the worker: it runs every queued job, then stops by itself. Leave this window open; Ctrl-C to stop now."
+else
+  echo "Starting the worker. Leave this window open; Ctrl-C to stop."
+fi
+exec "${KEEP[@]+"${KEEP[@]}"}" "$PY" worker/run.py --api "$WALK_API" "$MODE" "${FLAGS[@]+"${FLAGS[@]}"}" "${REST[@]+"${REST[@]}"}"
