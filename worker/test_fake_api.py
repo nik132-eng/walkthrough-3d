@@ -244,6 +244,17 @@ def main():
     check("empty queue -> 204, exit 0", rc == 0 and STUB.events[-1] == ("claim", None, 204), STUB.events[-1:])
     rc = W.main(["--api", api, "--drain", "--fast", "--workdir", work])
     check("--drain on an empty queue: exit 0 (stops by itself)", rc == 0 and STUB.events[-1] == ("claim", None, 204), STUB.events[-1:])
+    order = ["plan", "scene", "bake_day", "bake_evening", "pack"]
+    ex = {"plan": 10, "scene": 10, "bake_day": 400, "bake_evening": 400, "pack": 80}
+    l0 = W.progress_line(order, ex, {}, "plan", 0)
+    l1 = W.progress_line(order, ex, {"plan": 10, "scene": 10}, "bake_day", 200)
+    l2 = W.progress_line(order, ex, {"plan": 10, "scene": 10, "bake_day": 400, "bake_evening": 400}, "pack", 40)
+    l3 = W.progress_line(order, ex, {"plan": 10, "scene": 10}, "bake_day", 900)
+    pct = lambda l: int(l.split("]")[1].split("%")[0])
+    check("progress: 0% at the start, rises through the bake, ~96% in the last step",
+          pct(l0) == 0 and 2 <= pct(l1) < 60 and pct(l0) < pct(l1) < pct(l2) < 100, (l0, l1, l2))
+    check("progress: names the step, n/N and the time left; says so when a step runs long",
+          "step 3/5" in l1 and "left" in l1 and "longer than usual" in l3 and W.fmt_dur(3725) == "1h02m", (l1, l3))
     # 3. a good job
     trace = json.loads((ROOT / "tools/fixtures/synth_house.json").read_text())
     STUB.add("job1", trace, {"stylePreset": "cool", "rooms": [{"id": "kitchen", "type": "kitchen"}, {"id": "bedroom", "type": "other"}]})

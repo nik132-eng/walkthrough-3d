@@ -86,6 +86,42 @@ def say(msg):
     print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
+# Typical seconds per step on a laptop CPU (from real runs); only used for the progress bar and the time left.
+STEP_EXPECT = {"textures": 10, "plan": 3, "rules": 1, "scene": 2, "sun": 2, "unwrap": 8,
+               "bake_day": 400, "bake_evening": 430, "pack": 40}
+STEP_LABEL = {"textures": "making textures", "plan": "building the 3D plan", "rules": "checking the design rules",
+              "scene": "building the 3D scene", "sun": "sun study", "unwrap": "unwrapping the lightmaps",
+              "bake_day": "baking the day light (the slowest part)", "bake_evening": "baking the evening light (slow)",
+              "pack": "packing for phones"}
+SAMPLE_RE = re.compile(r"(?:Sample|Rendered|Path Tracing Tile)\s+(\d+)\s*/\s*(\d+)", re.I)
+
+
+def fmt_dur(sec):
+    sec = int(max(sec, 0))
+    return f"{sec // 3600}h{sec % 3600 // 60:02d}m" if sec >= 3600 else f"{sec // 60}m{sec % 60:02d}s"
+
+
+def progress_line(order, expect, times, name, elapsed, frac=None):
+    """One status line: overall percent, step n/N, time spent in the step and a rough time left. Pure function (tested)."""
+    exps = {n: expect.get(n, 30) for n in order}
+    total = sum(exps.values()) or 1
+    done = sum(times.get(n, exps[n]) for n in order[:order.index(name)]) if name in order else 0
+    cur_exp = exps.get(name, 30)
+    if frac is None:
+        frac = min(elapsed / cur_exp, 0.97)
+    frac = max(0.0, min(frac, 0.99))
+    got = done + frac * cur_exp
+    left = max(total - got, 0)
+    if name in order and elapsed > cur_exp * 1.15 and frac >= 0.97:
+        eta = "taking longer than usual, still working"
+    else:
+        eta = f"about {fmt_dur(left)} left"
+    n = order.index(name) + 1 if name in order else 0
+    pct = int(100 * got / total)
+    bar = "#" * (pct // 5) + "." * (20 - pct // 5)
+    return f"[{bar}] {pct:3d}%  step {n}/{len(order)} {STEP_LABEL.get(name, name)}: {fmt_dur(elapsed)} so far, {eta}"
+
+
 class JobError(Exception):
     """A failure to report to the user (message is shown on the project page)."""
 
@@ -272,11 +308,17 @@ class Job:
         self.log_path = self.dir / "build.log"
         self.times = {}
         self.skipped = []
+        self.order = []
+        self.expect = dict(STEP_EXPECT)
+        self._inline = False
 
     def log(self, text):
         self.dir.mkdir(parents=True, exist_ok=True)
         with self.log_path.open("a") as f:
             f.write(text if text.endswith("\n") else text + "\n")
+        if self._inline:
+            print("\r" + " " * 110 + "\r", end="", flush=True)
+            self._inline = False
         print(text.rstrip("\n"), flush=True)
 
     def tail(self, n=LOG_TAIL):
@@ -289,6 +331,13 @@ class Job:
         self.log(f"$ {' '.join(str(c) for c in cmd)}")
         e = dict(os.environ, **(env or {}))
         kw = {"start_new_session": True} if os.name == "posix" else {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        expect = dict(self.expect)
+        if "bake_day" in self.times and name == "bake_evening":
+            expect["bake_evening"] = self.times["bake_day"] * 1.1     # same samples as the day bake: use how fast this machine is
+        if self.order and name in self.order:
+            self.log(f"[step {self.order.index(name) + 1}/{len(self.order)}] {STEP_LABEL.get(name, name)}")
+        tty = sys.stdout.isatty()
+        last_show = 0.0
         with self.log_path.open("a") as f:
             p = subprocess.Popen([str(c) for c in cmd], cwd=ROOT, env=e, stdout=f, stderr=subprocess.STDOUT, **kw)
             try:
@@ -298,6 +347,22 @@ class Job:
                         break
                     except subprocess.TimeoutExpired:
                         pass
+                    now = time.time()
+                    if self.order and name in self.order and now - last_show >= (5 if tty else 60) and now - t >= 5:
+                        last_show = now
+                        frac = None
+                        try:       # Blender/Cycles prints "Sample 12/64" when it can: use it for the exact percent
+                            m = SAMPLE_RE.findall(self.log_path.read_text(errors="replace")[-4000:])
+                            if m and name.startswith("bake"):
+                                frac = int(m[-1][0]) / max(int(m[-1][1]), 1)
+                        except OSError:
+                            pass
+                        line = progress_line(self.order, expect, self.times, name, now - t, frac)
+                        if tty:
+                            print("\r" + line[:109].ljust(109), end="", flush=True)
+                            self._inline = True
+                        else:
+                            print(line, flush=True)
                     reason = self.cancelled()
                     if reason:
                         kill(p)
@@ -345,6 +410,11 @@ class Job:
         t0 = time.time()
         self.prepare()
         style = self.intake.get("stylePreset") or self.intake.get("style") or "warm"
+        self.order = ["plan", "rules", "scene", "sun", "unwrap", "bake_day"] + ([] if self.fast else ["bake_evening"]) + ["pack"]
+        if not (ROOT / "blender/out/tex/tile_beige.png").exists():
+            self.order.insert(0, "textures")
+        if self.fast:
+            self.expect["bake_day"] = 90
         self.notify("BUILDING", "Building the 3D plan")
         self.run("plan", [PY, "tools/build_plan.py", "--src", d / "plan_src.json", "--out", d / "plan.json", "--style", style])
         plan = json.loads((d / "plan.json").read_text())
