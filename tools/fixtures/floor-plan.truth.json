@@ -1,0 +1,75 @@
+{
+ "about": "Ground truth for tools/audit_fidelity.py: what plan/floor-plan.png draws that data/plan_src.json (the hand trace) does not hold. Pixels of plan/floor-plan.png (x right, y down), rect = [x0, y0, x1, y1]. Walls, doors, windows, rooms, columns and stair runs come from data/plan_src.json; this file adds drawn furniture symbols, free tags, box projections, dimension strings, the compass and the stair flights' walking direction. Coordinates were measured with pixel scans of the drawing (ink component bounding boxes, dark-line row/column profiles), the same way plan_src.py was traced. 'face' is the way a piece looks (bed: from the headboard toward the foot).",
+ "image": "plan/floor-plan.png",
+ "furniture": [
+  {"id": "bed_bedroom", "type": "bed", "rect": [220, 310, 402, 463], "face": "e"},
+  {"id": "bed_mbed", "type": "bed", "rect": [220, 950, 402, 1103], "face": "e"},
+  {"id": "bedside_bed_n", "type": "bedside", "rect": [214, 280, 247, 310]},
+  {"id": "bedside_bed_s", "type": "bedside", "rect": [214, 463, 247, 493]},
+  {"id": "bedside_mbed_n", "type": "bedside", "rect": [214, 921, 247, 950]},
+  {"id": "bedside_mbed_s", "type": "bedside", "rect": [214, 1103, 247, 1133]},
+  {"id": "wardrobe_bedroom", "type": "wardrobe", "rect": [594, 230, 642, 342], "face": "w"},
+  {"id": "wardrobe_mbed", "type": "wardrobe", "rect": [614, 1036, 664, 1177], "face": "w"},
+  {"id": "sofa_long", "type": "sofa", "rect": [820, 720, 1077, 773], "face": "n"},
+  {"id": "sofa_side", "type": "sofa", "rect": [1023, 563, 1077, 720], "face": "w"},
+  {"id": "coffee_table", "type": "coffee_table", "rect": [867, 633, 983, 691]},
+  {"id": "tv_unit", "type": "tv_unit", "rect": [818, 380, 974, 417], "face": "s"},
+  {"id": "mandir", "type": "mandir", "rect": [1036, 244, 1071, 354], "face": "w"},
+  {"id": "pooja_mat", "type": "rug", "rect": [929, 258, 976, 342]},
+  {"id": "dining_table", "type": "dining_table", "rect": [740, 857, 822, 985]},
+  {"id": "chair_w1", "type": "chair", "rect": [700, 857, 740, 900], "face": "e"},
+  {"id": "chair_w2", "type": "chair", "rect": [700, 900, 740, 943], "face": "e"},
+  {"id": "chair_w3", "type": "chair", "rect": [700, 943, 740, 985], "face": "e"},
+  {"id": "chair_e1", "type": "chair", "rect": [822, 857, 862, 900], "face": "w"},
+  {"id": "chair_e2", "type": "chair", "rect": [822, 900, 862, 943], "face": "w"},
+  {"id": "chair_e3", "type": "chair", "rect": [822, 943, 862, 985], "face": "w"},
+  {"id": "counter_n", "type": "counter", "rect": [909, 801, 1078, 862], "face": "s"},
+  {"id": "counter_e", "type": "counter", "rect": [1015, 862, 1078, 1092], "face": "w"},
+  {"id": "hob", "type": "hob", "rect": [1021, 900, 1070, 952]},
+  {"id": "sink", "type": "sink", "rect": [1027, 997, 1068, 1065]},
+  {"id": "squat_pan", "type": "squat_pan", "rect": [237, 585, 280, 637], "face": "e"},
+  {"id": "wc", "type": "wc", "rect": [245, 752, 280, 810], "face": "n"},
+  {"id": "basin_lobby", "type": "basin", "rect": [474, 557, 515, 585], "face": "s"},
+  {"id": "basin_toilet", "type": "basin", "rect": [310, 794, 348, 820], "face": "n"}
+ ],
+ "stair_flights": [
+  {"id": "ext", "rect": [258, 124, 570, 208], "up_from": "w", "treads": 11},
+  {"id": "kit_lower", "rect": [783, 1079, 930, 1177], "up_from": "e", "treads": 6},
+  {"id": "kit_upper", "rect": [684, 833, 783, 1079], "up_from": "s", "treads": 10},
+  {"id": "verandah_steps", "rect": [1324, 380, 1437, 521], "up_from": "e", "treads": 4}
+ ],
+ "projections": [
+  {"id": "box_w1_w", "rect": [158, 264, 193, 503]},
+  {"id": "box_v1_a", "rect": [165, 556, 193, 654]},
+  {"id": "box_v1_b", "rect": [165, 700, 193, 798]},
+  {"id": "box_w2_w", "rect": [151, 851, 193, 956]},
+  {"id": "box_w1_s", "rect": [320, 1198, 558, 1233]},
+  {"id": "box_w4_e", "rect": [1099, 838, 1134, 1077]},
+  {"id": "box_w2_n", "rect": [901, 166, 1006, 208]}
+ ],
+ "tags": [
+  {"text": "D2", "c": [735, 218]}, {"text": "D1", "c": [1088, 442]}, {"text": "D2", "c": [592, 552]},
+  {"text": "D3", "c": [447, 632]}, {"text": "D2", "c": [614, 791]}, {"text": "D3", "c": [403, 827]},
+  {"text": "D2", "c": [1028, 1188]},
+  {"text": "W2", "c": [541, 195]}, {"text": "W2", "c": [953, 193]}, {"text": "W1", "c": [171, 383]},
+  {"text": "W3", "c": [1112, 607]}, {"text": "W4", "c": [1121, 930]}, {"text": "W2", "c": [179, 902]},
+  {"text": "W1", "c": [441, 1213]}, {"text": "W2", "c": [907, 1211]},
+  {"text": "V1", "c": [180, 603]}, {"text": "V1", "c": [180, 747]},
+  {"text": "B1", "c": [184, 520]}, {"text": "B1", "c": [180, 1035]}, {"text": "B1", "c": [281, 1209]},
+  {"text": "B1", "c": [1128, 1105]}, {"text": "CB1", "c": [652, 1253]}, {"text": "CB1", "c": [1114, 1257]}
+ ],
+ "sills": [{"tag": "W4", "in": 40}],
+ "dims": [
+  {"ft": 32.25, "c": [690, 60]}, {"ft": 8.0, "c": [1217, 92]}, {"ft": 35.25, "c": [125, 710]}, {"ft": 4.0, "c": [125, 1250]},
+  {"ft": 5.0, "c": [1420, 450]}, {"ft": 3.0, "c": [456, 165]}, {"ft": 3.0, "c": [497, 666]}, {"ft": 3.0, "c": [540, 718]},
+  {"ft": 3.5, "c": [893, 1125]}
+ ],
+ "compass": {"c": [1357, 1210], "north_deg": 0},
+ "labels": [
+  {"room": "bedroom", "text": "BEDROOM", "c": [492, 368]}, {"room": "pooja", "text": "POOJA", "c": [883, 288]},
+  {"room": "living", "text": "LIVING ROOM", "c": [844, 527]}, {"room": "verandah", "text": "VERANDAH", "c": [1215, 523]},
+  {"room": "ctoilet", "text": "C.TOILET", "c": [351, 600]}, {"room": "toilet", "text": "TOILET", "c": [342, 734]},
+  {"room": "mbed", "text": "M.BEDROOM", "c": [518, 998]}, {"room": "kitchen", "text": "KITCHEN / DINING", "c": [916, 998]},
+  {"room": "wash", "text": "WASH AREA", "c": [875, 1243]}
+ ]
+}

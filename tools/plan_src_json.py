@@ -142,6 +142,11 @@ def namespace(doc):
         S.B_ROOMS = [(r["id"], r["name"], [T(q) for q in r["rects"]]) for r in b["rooms"]]
     S.SITE = json.loads(json.dumps(doc["site"])) if doc.get("site") else None
     S.IMAGE = doc.get("image")
+    # what auto_trace read from the drawing beyond walls/openings/rooms (optional; plan_src.py has none of it)
+    S.DET_STAIRS = json.loads(json.dumps(doc.get("stairs", [])))
+    S.DET_FURNITURE = json.loads(json.dumps(doc.get("furniture", [])))
+    S.PROJECTIONS = json.loads(json.dumps(doc.get("projections", [])))
+    S.NORTH = json.loads(json.dumps(doc["north"])) if doc.get("north") else None
     return S
 
 

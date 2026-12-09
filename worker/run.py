@@ -122,6 +122,42 @@ def progress_line(order, expect, times, name, elapsed, frac=None):
     return f"[{bar}] {pct:3d}%  step {n}/{len(order)} {STEP_LABEL.get(name, name)}: {fmt_dur(elapsed)} so far, {eta}"
 
 
+TRACE_EXPECT = 20          # seconds: auto-trace on the plan image
+UPLOAD_EXPECT = 150        # seconds: sending a ~7 MB bundle
+
+
+def job_expect(job, fast, seen=None):
+    """Rough seconds for one queued job. A BUILD this run already finished tells how fast this machine is."""
+    if (job.get("kind") or "BUILD") == "TRACE":
+        return TRACE_EXPECT
+    if seen:
+        return seen
+    sec = sum(v for k, v in STEP_EXPECT.items() if k not in ("textures", "bake_evening" if fast else ""))
+    return sec - (STEP_EXPECT["bake_day"] - 90 if fast else 0) + UPLOAD_EXPECT
+
+
+def plan_text(jobs, fast):
+    """The list shown before a --drain run starts: number, kind, project, rough time, and the total."""
+    if not jobs:
+        return "nothing is waiting"
+    rows, total = [], 0
+    for n, j in enumerate(jobs, 1):
+        e = job_expect(j, fast)
+        total += e
+        what = "auto-trace" if (j.get("kind") or "BUILD") == "TRACE" else "build"
+        rows.append(f"  {n:>2}. {what:<10} {str(j.get('slug')):<28} v{j.get('version')}   about {fmt_dur(e)}")
+    return f"{len(jobs)} job(s) waiting, about {fmt_dur(total)} in all:\n" + "\n".join(rows)
+
+
+def summary_text(done):
+    """The list shown when --drain stops: every job with its result and the time it really took."""
+    if not done:
+        return "no jobs were run"
+    rows = [f"  {n:>2}. {d['what']:<10} {d['slug']:<28} {'done  ' if d['ok'] else 'FAILED'}  {fmt_dur(d['sec'])}" for n, d in enumerate(done, 1)]
+    ok = sum(1 for d in done if d["ok"])
+    return f"{ok} of {len(done)} job(s) done, {fmt_dur(sum(d['sec'] for d in done))} in all:\n" + "\n".join(rows)
+
+
 class JobError(Exception):
     """A failure to report to the user (message is shown on the project page)."""
 
@@ -173,6 +209,16 @@ class Api:
         if code >= 300:
             raise RuntimeError(f"{method} {path} -> HTTP {code}: {raw[:300].decode(errors='replace')}")
         return json.loads(raw) if raw else {}
+
+    def queue(self):
+        """The waiting jobs [{id, kind, slug, version}], oldest first; [] when the web app is older and does not list them."""
+        code, raw, _ = self.req("GET", "/api/worker/ping", None)
+        if code != 200:
+            return []
+        try:
+            return [j for j in json.loads(raw).get("jobs", []) if isinstance(j, dict) and j.get("id")]
+        except ValueError:
+            return []
 
     def claim(self):
         code, raw, _ = self.req("POST", "/api/worker/jobs/claim", {})
@@ -309,6 +355,7 @@ class Job:
         self.times = {}
         self.skipped = []
         self.order = []
+        self.prefix = os.environ.get("WORKER_JOB_PREFIX", "")
         self.expect = dict(STEP_EXPECT)
         self._inline = False
 
@@ -357,7 +404,7 @@ class Job:
                                 frac = int(m[-1][0]) / max(int(m[-1][1]), 1)
                         except OSError:
                             pass
-                        line = progress_line(self.order, expect, self.times, name, now - t, frac)
+                        line = self.prefix + progress_line(self.order, expect, self.times, name, now - t, frac)
                         if tty:
                             print("\r" + line[:109].ljust(109), end="", flush=True)
                             self._inline = True
@@ -898,7 +945,13 @@ def remote(args):
         if hasattr(signal, "SIGTERM"):
             signal.signal(signal.SIGTERM, _on_signal)
     prune_workdir(args.workdir)
+    plan, done_jobs, seen = [], [], None
     if args.drain:
+        try:
+            plan = api.queue()
+        except Exception:
+            plan = []
+        say(plan_text(plan, args.fast) if plan else "worker: checking the queue")
         say(f"worker: running every queued job on {args.api} ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}), then it stops by itself. Ctrl-C to stop now.")
     if args.loop:
         say(f"worker: polling {args.api} every {args.poll:.0f}s ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}). Ctrl-C to stop.")
@@ -912,6 +965,8 @@ def remote(args):
                 say(f"web app not reachable: {e}")
                 job = None
                 if args.once or args.drain:
+                    if args.drain and done_jobs:
+                        say(summary_text(done_jobs))
                     return 1
             except Exception as e:
                 say(f"claim failed: {e}")
@@ -920,7 +975,20 @@ def remote(args):
                     return 1
             if job:
                 say(f"claimed {job.get('kind', 'BUILD')} job {job['id']} ({job.get('slug')} v{job.get('version')})")
+                if args.drain:
+                    left = [j for j in plan if j["id"] not in {d["id"] for d in done_jobs} and j["id"] != job["id"]]
+                    say(f"job {len(done_jobs) + 1} of {max(len(plan), len(done_jobs) + 1)}; "
+                        f"{len(left)} more waiting after this one, about {fmt_dur(sum(job_expect(j, args.fast, seen) for j in left))} more")
+                    os.environ["WORKER_JOB_PREFIX"] = f"job {len(done_jobs) + 1}/{max(len(plan), len(done_jobs) + 1)} | "
+                t_job = time.time()
                 ok = run_remote_job(api, job, args, outbox)
+                if args.drain:
+                    sec = time.time() - t_job
+                    kind_job = job.get("kind") or "BUILD"
+                    done_jobs.append({"id": job["id"], "what": "auto-trace" if kind_job == "TRACE" else "build",
+                                      "slug": str(job.get("slug")), "ok": bool(ok), "sec": sec})
+                    if kind_job != "TRACE" and ok:
+                        seen = sec
                 if args.once:
                     return 0 if ok else 1
                 continue
@@ -928,14 +996,17 @@ def remote(args):
                 say("no job queued")
                 return 0
             if args.drain:
-                say("queue is empty: all jobs are done, worker stops")
-                return 0
+                say("queue is empty: nothing more to do, worker stops")
+                say(summary_text(done_jobs))
+                return 0 if all(d["ok"] for d in done_jobs) else 1
             if time.time() - idle_note > 600:
                 say("waiting for jobs")
                 idle_note = time.time()
             time.sleep(args.poll)
     except KeyboardInterrupt:
         say("worker stopped")
+        if args.drain and done_jobs:
+            say(summary_text(done_jobs))
         return 130
 
 

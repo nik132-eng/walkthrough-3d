@@ -42,6 +42,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import auto_symbols as SY  # noqa: E402
 import plan_photo as PP  # noqa: E402
 import plan_src_json as P  # noqa: E402
 
@@ -746,7 +747,16 @@ ABBREV = {"M": "Master", "C": "Common", "G": "Guest", "MB": "Master Bedroom", "B
 
 
 def ocr(rgb):
-    """[(text, (x0, y0, x1, y1), confidence)] or None when no OCR engine is installed. Small plans are upscaled."""
+    """[(text, (x0, y0, x1, y1), confidence)] or None when no OCR engine is installed. Small plans are upscaled.
+    Two passes, upright and turned a quarter (vertical tags such as V1 or B1 beside a wall, written dimensions along the
+    side of the plan, small tags squeezed between lines are often read only one way); the passes are merged so each
+    piece of text is listed once (de-duplicated by overlap, the more confident reading wins)."""
+    passes = ocr_passes(rgb)
+    return None if passes is None else dedupe_text(passes[0] + passes[1])
+
+
+def ocr_passes(rgb):
+    """(upright, turned) OCR readings in image pixels, or None without an OCR engine (see ocr())."""
     eng = PP.ocr_engine()
     if eng is None:
         return None
@@ -754,13 +764,53 @@ def ocr(rgb):
     if max(rgb.shape[:2]) < 1400:
         k = min(2.5, 1400 / max(rgb.shape[:2]))
     img = cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1 else rgb
-    res, _ = eng(cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
-    out = []
-    for box, text, conf in res or []:
-        xs = [p[0] / k for p in box]
-        ys = [p[1] / k for p in box]
-        out.append((str(text).strip(), (min(xs), min(ys), max(xs), max(ys)), float(conf)))
-    return out
+    Hk = img.shape[0]
+    out, up = [], []
+    for turned in (False, True):
+        src = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE) if turned else img
+        res, _ = eng(cv2.cvtColor(src, cv2.COLOR_RGB2BGR))
+        for box, text, conf in res or []:
+            xs = [p[0] for p in box]
+            ys = [p[1] for p in box]
+            if turned:      # rotated frame: x' = H - 1 - y, y' = x
+                bx = (min(ys) / k, (Hk - 1 - max(xs)) / k, max(ys) / k, (Hk - 1 - min(xs)) / k)
+                if bx[3] - bx[1] < bx[2] - bx[0] and len(str(text).strip()) > 3:
+                    continue    # words running across the image read sideways: the upright pass reads them properly
+                                # (short tags stay: a tag crossed by a line is sometimes read only this way)
+            else:
+                bx = (min(xs) / k, min(ys) / k, max(xs) / k, max(ys) / k)
+                if bx[3] - bx[1] > 1.5 * (bx[2] - bx[0]) and len(str(text).strip()) > 2:
+                    continue    # text running down the image read upright: left to the turned pass
+            (out if turned else up).append((str(text).strip(), bx, float(conf)))
+    return up, out
+
+
+def _iou(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+
+
+def dedupe_text(items):
+    """One reading per piece of text: boxes that overlap by half (of the smaller) are the same text; keep the more
+    confident one, or the longer one when one reading is a part of the other ('BEDROOM' and 'BED')."""
+    norm = lambda t: re.sub(r"[^a-z0-9]", "", t.lower())
+    keep = []
+    for it in sorted(items, key=lambda t: -t[2]):
+        dup = False
+        for j, q in enumerate(keep):
+            if _iou(it[1], q[1]) >= 0.5:
+                a, b = norm(it[0]), norm(q[0])
+                if len(a) > len(b) and b in a and it[2] >= q[2] - 0.15:
+                    keep[j] = it
+                dup = True
+                break
+        if not dup:
+            keep.append(it)
+    return sorted(keep, key=lambda t: (t[1][1], t[1][0]))
 
 
 def _inch(whole, frac):
@@ -836,7 +886,7 @@ def _split_words(s):
 
 def read_texts(items):
     """Sort OCR items into labels, sizes, tags, dims, sills."""
-    out = {"labels": [], "sizes": [], "tags": [], "dims": [], "sills": []}
+    out = {"labels": [], "sizes": [], "tags": [], "dims": [], "sills": [], "letters": []}
     for text, box, conf in items or []:
         if conf < 0.5:
             continue
@@ -856,7 +906,10 @@ def read_texts(items):
             continue
         d = parse_dim(text)
         if d:
-            out["dims"].append({"ft": d, "c": (cx, cy), "box": box, "vertical": (box[3] - box[1]) > 1.5 * (box[2] - box[0])})
+            out["dims"].append({"ft": d, "text": text, "c": (cx, cy), "box": box, "vertical": (box[3] - box[1]) > 1.5 * (box[2] - box[0])})
+            continue
+        if re.fullmatch(r"[A-Za-z]", compact):            # a single letter inside a symbol (F = fridge, N = north)
+            out["letters"].append({"text": compact.upper(), "c": (cx, cy), "box": box})
             continue
         nm = room_name(text)
         if nm:
@@ -1306,9 +1359,12 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     H, W = rgb.shape[:2]
     m0 = colours(rgb)
     mono = prep.photo and mono_fallback(m0, rgb)
-    items = ocr(rgb) if use_ocr else None
+    passes = ocr_passes(rgb) if use_ocr else None
+    items = dedupe_text(passes[0] + passes[1]) if passes else None
     texts = read_texts(items) if items is not None else None
-    m = erase_text(m0, items)
+    # erase only the upright readings: the turned pass also "reads" wall stubs and hatching as text, and erasing
+    # those boxes cuts the walls running across them
+    m = erase_text(m0, passes[0] if passes else None)
     minlen0 = max(8, int(round(0.011 * min(H, W))))
     runs, T, hist, ladders = find_bands(m, minlen0)
     report = {"tool": VERSION, "image": {"w": W, "h": H}, "warnings": []}
@@ -1339,7 +1395,28 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
         report["warnings"].append(f"scale guessed from the wall thickness ({detail.get('assumed_wall_m')} m walls, "
                                   "often 5-10 % off): set it with the editor's Scale tool")
     doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
-    report["counts"] = {k: len(doc[k]) for k in ("walls", "doors", "windows", "rooms", "headers")}
+    det = SY.detect(rgb, m, T, doc, texts, items)
+    inner = walls_in_symbols(walls, det, T, doc)
+    if inner:                       # a wardrobe or stair outline taken for a wall: drop it, then rooms again
+        walls = [b for b in walls if b not in inner]
+        gs = gaps(walls, T)
+        doors, passages = classify_doors(gs, m, T)
+        windows = find_windows(walls, m, T)
+        extend_exterior(walls, doors, windows, T, W, H)
+        rooms, beams = build_rooms(walls, doors, windows, passages, texts, m, T, W, H)
+        doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
+        det = SY.detect(rgb, m, T, doc, texts, items)
+        report["walls_in_symbols"] = [[round(v, 1) for v in b.rect()] for b in inner]
+    name_passages(doc)
+    SY.apply(doc, det, W, H)
+    report["counts"] = {k: len(doc[k]) for k in ("walls", "doors", "windows", "rooms", "headers", "columns", "stairs",
+                                                   "furniture", "projections")}
+    report["captured"] = SY.checklist(doc, det)
+    report["symbols"] = {"show_at": SY.SHOW,
+                         "low_confidence": [dict(kind=k, **{kk: vv for kk, vv in d.items() if kk in ("type", "rect", "conf", "why", "from")})
+                                            for k in ("columns", "stairs", "projections", "furniture") for d in det[k] if d["conf"] < SY.SHOW],
+                         "furniture": [{kk: f[kk] for kk in ("type", "room", "conf", "why") if kk in f} for f in det["furniture"]],
+                         "stairs": [{kk: f[kk] for kk in ("rect", "from", "treads", "conf", "direction_from", "step_m")} for f in det["stairs"]]}
     report["confidence"] = confidence(walls, rooms, texts, how, ppm, T, prep, items is not None)
     report["scale"]["confidence"] = report["confidence"]["scale_confidence"]
     if report["confidence"]["needs_manual"]:
@@ -1355,7 +1432,62 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     if errs:
         raise RuntimeError("auto_trace produced an invalid document: " + "; ".join(errs[:5]))
     return doc, report, {"walls": walls, "doors": doors, "windows": windows, "beams": beams, "texts": texts, "T": T,
-                         "rgb": rgb, "prep": prep}
+                         "rgb": rgb, "prep": prep, "items": items, "symbols": det}
+
+
+def walls_in_symbols(walls, det, T, doc, share=0.7):
+    """Wall bands that lie (by `share` of their area) inside a confident furniture symbol (wardrobe, counter, bed...):
+    the symbol's outline, not a wall. A band with a different room on each side (a symbol drawn
+    over a real wall, or detected a little off) stays."""
+    def room_at(x, y):
+        return next((r["id"] for r in doc["rooms"] if any(q[0] <= x <= q[2] and q[1] <= y <= q[3] for q in r["rects"])), None)
+
+    def divides(r):
+        d = 1.5 * T
+        if (r[2] - r[0]) >= (r[3] - r[1]):
+            pts = [((r[0] + r[2]) / 2 + f * (r[2] - r[0]) / 2, y) for f in (-0.6, 0, 0.6) for y in (r[1] - d, r[3] + d)]
+        else:
+            pts = [(x, (r[1] + r[3]) / 2 + f * (r[3] - r[1]) / 2) for f in (-0.6, 0, 0.6) for x in (r[0] - d, r[2] + d)]
+        a = {room_at(*p) for p in pts[0::2]} - {None}
+        b = {room_at(*p) for p in pts[1::2]} - {None}
+        return bool(a and b and not (a & b))
+
+    boxes = [f["rect"] for f in det.get("furniture", []) if f["conf"] >= SY.SHOW]   # not stairs: walls box them in
+    pad = 0.3 * T
+    out = []
+    for b in walls:
+        r = b.rect()
+        a = max(1e-6, (r[2] - r[0]) * (r[3] - r[1]))
+        for q in boxes:
+            ix = max(0, min(r[2], q[2] + pad) - max(r[0], q[0] - pad))
+            iy = max(0, min(r[3], q[3] + pad) - max(r[1], q[1] - pad))
+            if ix * iy >= share * a and not divides(r):
+                out.append(b)
+                break
+    return out
+
+
+def name_passages(doc):
+    """An unlabelled region ("Room N") that several doors open into, or a long narrow one, is a passage."""
+    n = 0
+    for r in doc["rooms"]:
+        if not re.fullmatch(r"Room \d+", r["name"] or ""):
+            continue
+        rs = r["rects"]
+        box = [min(q[0] for q in rs), min(q[1] for q in rs), max(q[2] for q in rs), max(q[3] for q in rs)]
+        doors = sum(1 for d in doc["doors"] if any(_touch(d["rect"], q, 4) for q in rs))
+        w, h = box[2] - box[0], box[3] - box[1]
+        if doors >= 2 or max(w, h) >= 3 * min(w, h):
+            n += 1
+            r["name"] = "Passage" if n == 1 else f"Passage {n}"
+            r["type"] = "lobby"
+            ids = {q["id"] for q in doc["rooms"]}
+            rid = "passage" if n == 1 else f"passage_{n}"
+            r["id"] = rid if rid not in ids else r["id"]
+
+
+def _touch(a, b, tol):
+    return a[0] - tol <= b[2] and b[0] - tol <= a[2] and a[1] - tol <= b[3] and b[1] - tol <= a[3]
 
 
 def _clip_rect(r, W, H):
@@ -1464,32 +1596,122 @@ def to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src):
 
 
 # ------------------------------------------------------------------------------------------------ debug overlay
-def overlay(rgb, doc, path, extra=None):
+PAL = {"room": (90, 170, 255), "wall": (230, 30, 30), "door": (0, 170, 60), "window": (0, 90, 255), "beam": (200, 0, 200),
+       "column": (140, 0, 0), "stair": (120, 40, 200), "proj": (0, 150, 150), "furniture": (255, 120, 0), "north": (0, 0, 0),
+       "text": (110, 110, 110), "low": (150, 150, 150)}
+SHORT = {"bed": "bed", "bedside": "side", "wardrobe": "wardrobe", "sofa": "sofa", "coffee_table": "table", "tv_unit": "TV",
+         "mandir": "pooja", "rug": "rug", "dining_table": "dining", "chair": "ch", "counter": "counter", "hob": "hob",
+         "sink": "sink", "fridge": "fridge", "squat_pan": "Ind. WC", "wc": "WC", "basin": "basin", "shelf": "shelf"}
+
+
+def overlay(rgb, doc, path, extra=None, report=None):
+    """What the tracer captured, colour-coded on the faded drawing, with a legend. Room names go in a chip at the room's
+    corner (not over the drawing's own label, which read as the text twice). extra: the symbol detections (low-confidence
+    ones in grey)."""
     img = (rgb.astype(np.float32) * 0.45 + 140).astype(np.uint8)
+    H, W = img.shape[:2]
+    s = max(1.0, min(H, W) / 1300)
+    lw = max(1, int(round(2 * s)))
+    fs = 0.42 * s
     ov = img.copy()
-    pal = {"room": (90, 170, 255), "wall": (230, 30, 30), "door": (0, 170, 60), "window": (0, 90, 255), "beam": (200, 0, 200)}
+    I = lambda v: int(round(float(v)))
     for r in doc["rooms"]:
         for q in r["rects"]:
-            cv2.rectangle(ov, (int(q[0]), int(q[1])), (int(q[2]), int(q[3])), pal["room"], -1)
-    img = cv2.addWeighted(ov, 0.35, img, 0.65, 0)
+            cv2.rectangle(ov, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["room"], -1)
+    img = cv2.addWeighted(ov, 0.30, img, 0.70, 0)
     for w in doc["walls"]:
         q = w["rect"]
-        cv2.rectangle(img, (int(q[0]), int(q[1])), (int(round(q[2])), int(round(q[3]))), pal["wall"], -1)
+        cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["wall"], -1)
     for h in doc["headers"]:
         if h["id"].startswith("beam"):
             q = h["rect"]
-            cv2.rectangle(img, (int(q[0]), int(q[1])), (int(q[2]), int(q[3])), pal["beam"], 2)
+            cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["beam"], lw)
     for d in doc["doors"]:
         q = d["rect"]
-        cv2.rectangle(img, (int(q[0]), int(q[1])), (int(q[2]), int(q[3])), pal["door"], -1)
-        cv2.line(img, tuple(int(v) for v in d["hinge"]), tuple(int(v) for v in d["leaf_end"]), pal["door"], 2)
+        cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["door"], -1)
+        cv2.line(img, (I(d["hinge"][0]), I(d["hinge"][1])), (I(d["leaf_end"][0]), I(d["leaf_end"][1])), PAL["door"], lw)
     for w in doc["windows"]:
         q = w["rect"]
-        cv2.rectangle(img, (int(q[0]), int(q[1])), (int(q[2]), int(q[3])), pal["window"], -1)
-    fs = max(0.35, min(img.shape[:2]) / 2600)
-    for r in doc["rooms"]:
-        x, y = int(r["label"][0]), int(r["label"][1])
-        cv2.putText(img, r["name"][:24], (x - 40, y), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), 1, cv2.LINE_AA)
+        cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["window"], -1)
+    for q in doc.get("columns", []):
+        cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["column"], -1)
+    for p in doc.get("projections", []):
+        q = p["rect"]
+        cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["proj"], lw)
+    for st in doc.get("stairs", []):
+        for run in st["runs"]:
+            q = run["rect"]
+            cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["stair"], lw)
+            n = run.get("treads", 1)
+            along_x = run["from"] in "ew"
+            for k in range(1, n):
+                if along_x:
+                    x = q[0] + (q[2] - q[0]) * k / n
+                    cv2.line(img, (I(x), I(q[1])), (I(x), I(q[3])), PAL["stair"], 1)
+                else:
+                    y = q[1] + (q[3] - q[1]) * k / n
+                    cv2.line(img, (I(q[0]), I(y)), (I(q[2]), I(y)), PAL["stair"], 1)
+            cx, cy = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
+            a = {"w": (q[0], cy), "e": (q[2], cy), "n": (cx, q[1]), "s": (cx, q[3])}[run["from"]]
+            b = {"w": (q[2], cy), "e": (q[0], cy), "n": (cx, q[3]), "s": (cx, q[1])}[run["from"]]
+            cv2.arrowedLine(img, (I(a[0]), I(a[1])), (I(b[0]), I(b[1])), PAL["stair"], lw + 1, tipLength=0.12)
+    for f in doc.get("furniture", []):
+        q = f["rect"]
+        cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["furniture"], lw)
+        if f.get("face"):
+            cx, cy = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
+            dx, dy = {"n": (0, -1), "s": (0, 1), "e": (1, 0), "w": (-1, 0)}[f["face"]]
+            L = 0.3 * min(q[2] - q[0], q[3] - q[1]) + 3
+            cv2.arrowedLine(img, (I(cx), I(cy)), (I(cx + dx * L), I(cy + dy * L)), PAL["furniture"], 1, tipLength=0.4)
+        cv2.putText(img, SHORT.get(f["type"], f["type"]), (I(q[0]) + 2, I(q[1]) + I(12 * s)), cv2.FONT_HERSHEY_SIMPLEX,
+                    fs * 0.8, (150, 60, 0), 1, cv2.LINE_AA)
+    for k, lst in (extra or {}).items():                     # low-confidence detections: grey, not in the draft
+        if k not in ("columns", "stairs", "projections", "furniture"):
+            continue
+        for d in lst:
+            if d.get("conf", 1) < SY.SHOW:
+                q = d["rect"]
+                cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["low"], 1)
+    for a in doc.get("annotations", []):
+        if a["kind"] == "tag":
+            cv2.circle(img, (I(a["c"][0]), I(a["c"][1])), I(4 * s), PAL["text"], 1)
+    nth = doc.get("north")
+    if nth:
+        cx, cy = nth["at"]
+        L = 40 * s
+        ang = math.radians(nth["deg"])
+        cv2.arrowedLine(img, (I(cx), I(cy)), (I(cx + L * math.sin(ang)), I(cy - L * math.cos(ang))), PAL["north"], lw + 1, tipLength=0.3)
+    for r in doc["rooms"]:                                   # name chip in the room's top-left corner
+        q = min(r["rects"], key=lambda q: (q[1], q[0]))
+        txt = r["name"][:24]
+        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, fs, 1)
+        x, y = I(q[0]) + 3, I(q[1]) + 3
+        cv2.rectangle(img, (x, y), (x + tw + 6, y + th + 6), (255, 255, 255), -1)
+        cv2.rectangle(img, (x, y), (x + tw + 6, y + th + 6), PAL["room"], 1)
+        cv2.putText(img, txt, (x + 3, y + th + 2), cv2.FONT_HERSHEY_SIMPLEX, fs, (20, 60, 140), 1, cv2.LINE_AA)
+    # legend
+    rows = [("wall", "walls"), ("door", "doors + leaf"), ("window", "windows"), ("beam", "beams"), ("column", "columns"),
+            ("stair", "stairs (arrow = up)"), ("proj", "box windows / sunshades"), ("furniture", "furniture (arrow = front)"),
+            ("room", "rooms (name chip)"), ("text", "tags read"), ("low", "unsure (not in draft)")]
+    cnt = {"wall": len(doc["walls"]), "door": len(doc["doors"]), "window": len(doc["windows"]), "column": len(doc.get("columns", [])),
+           "stair": len(doc.get("stairs", [])), "proj": len(doc.get("projections", [])), "furniture": len(doc.get("furniture", [])),
+           "room": len(doc["rooms"]), "text": sum(1 for a in doc.get("annotations", []) if a["kind"] == "tag"),
+           "beam": sum(1 for h in doc["headers"] if h["id"].startswith("beam"))}
+    lh = I(18 * s)
+    pw = I(300 * s)
+    ph = lh * (len(rows) + 1) + 8
+    canvas = np.full((max(H, ph + 12), W + pw + 12, 3), 255, np.uint8)  # legend in a strip right of the drawing
+    canvas[:H, :W] = img
+    img = canvas
+    ox = W
+    cv2.rectangle(img, (ox + 6, 6), (ox + 6 + pw, 6 + ph), (0, 0, 0), 1)
+    cv2.putText(img, "auto_trace: what was captured", (ox + 12, 6 + lh), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), 1, cv2.LINE_AA)
+    for i, (k, label) in enumerate(rows, 2):
+        y = 6 + lh * i
+        cv2.rectangle(img, (ox + 12, y - lh + 6), (ox + 12 + lh - 4, y - 2), PAL[k], -1)
+        n = cnt.get(k)
+        cv2.putText(img, f"{label}" + (f": {n}" if n is not None else ""), (ox + 12 + lh + 4, y - 4), cv2.FONT_HERSHEY_SIMPLEX,
+                    fs * 0.9, (0, 0, 0), 1, cv2.LINE_AA)
     cv2.imwrite(str(path), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
 
 
@@ -1542,7 +1764,7 @@ def main(argv=None):
         return 2
     pathlib.Path(a.out).write_text(json.dumps(doc, indent=1))
     if a.debug_overlay:
-        overlay(dbg["rgb"], doc, a.debug_overlay)
+        overlay(dbg["rgb"], doc, a.debug_overlay, dbg.get("symbols"))
     if a.compare:
         rep["compare"] = compare(doc, json.loads(pathlib.Path(a.compare).read_text()), a.ref_image_scale)
     text = json.dumps(rep, indent=1, default=str)

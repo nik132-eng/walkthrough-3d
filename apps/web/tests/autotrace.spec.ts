@@ -105,10 +105,14 @@ test("owner presses Auto-trace; the worker drafts the trace; the page shows coun
   expect((await post(job.id, { trace: DRAFT.trace, report: { notes: "x".repeat(70_000) } })).status()).toBe(413);
   expect((await post(job.id, { trace: { format: "plan_src/1" }, report: {} })).status()).toBe(400);
   const conf = { score: 0.42, level: "needs manual", needs_manual: true, reasons: ["only 2 room names read"], parts: { walls: 1 } };
-  const ok = await post(job.id, { trace: DRAFT.trace, report: { ...DRAFT.report, warnings: [WARN, "\u0007bell"], confidence: conf, photo: { mode: "photo" } } });
+  const captured = [{ item: "Stair flights", found: 2, low: 0, status: "captured" }, { item: "Wardrobes", found: 0, low: 0, status: "not found" },
+    { item: "Fridges", found: 0, low: 1, status: "unsure" }, { item: "\u0007Beds", found: 3, low: 0, status: "captured", note: "2 pillows" }];
+  const ok = await post(job.id, { trace: DRAFT.trace, report: { ...DRAFT.report, warnings: [WARN, "\u0007bell"], confidence: conf, photo: { mode: "photo" }, captured } });
   expect(ok.status()).toBe(200);
   expect((await ok.json()).summary).toMatchObject({ counts: { walls: 27, doors: 8, windows: 10, rooms: 9 }, scale: "room sizes", warnings: [WARN, "bell"],
-    confidence: { score: 0.42, level: "needs manual", needsManual: true, reasons: ["only 2 room names read"] }, photo: true });
+    confidence: { score: 0.42, level: "needs manual", needsManual: true, reasons: ["only 2 room names read"] }, photo: true,
+    captured: [{ item: "Stair flights", found: 2, status: "captured", note: "" }, { item: "Wardrobes", found: 0, status: "not found", note: "" },
+      { item: "Fridges", found: 0, status: "unsure", note: "" }, { item: "Beds", found: 3, status: "captured", note: "2 pillows" }] });
   expect((await post(job.id, { trace: DRAFT.trace, report: {} })).status()).toBe(409);  // finished
 
   const row = (await sql<{ status: string; kind: string }>(`SELECT status, kind FROM "BuildJob" WHERE id = $1`, [job.id]))[0];
@@ -127,6 +131,10 @@ test("owner presses Auto-trace; the worker drafts the trace; the page shows coun
   await expect(page.getByTestId("trace-status")).toContainText(WARN);
   await expect(page.getByTestId("trace-confidence")).toContainText("Confidence 42 % (from a photo): low. Review carefully, or trace this plan by hand");
   await expect(page.getByTestId("trace-confidence")).toContainText("only 2 room names read");
+  await expect(page.getByTestId("trace-captured")).toContainText("Captured from your drawing: 2 of 4 kinds; not found: 2");
+  await expect(page.getByTestId("trace-captured")).toContainText("Stair flights: 2");
+  await expect(page.getByTestId("trace-captured")).toContainText("Wardrobes: not found");
+  await expect(page.getByTestId("trace-captured")).toContainText("Fridges: seen but unsure");
   await expect(page.getByText(/27 walls · 8 doors · 10 windows · 9 rooms/)).toBeVisible({ timeout: 10_000 });
   await expect(page.getByLabel("Type of Kitchen / Dining")).toBeVisible();              // step 3 lists the drafted rooms
   await expect(page.getByRole("button", { name: "Build my walkthrough" })).toBeEnabled();

@@ -128,9 +128,20 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
       g.stroke();
     }
     g.font = `${12 * px}px system-ui`;
+    for (const r of d.rooms) for (const q of r.rects) box(q, "rgba(60,160,255,.13)", "rgba(60,120,220,.6)");
+    // what auto-trace read from the drawing (read-only here, passed through on save): faint outlines
+    for (const q of d.columns ?? []) box(q, "rgba(140,0,0,.35)", "rgba(140,0,0,.8)");
+    for (const p of d.projections ?? []) box(p.rect, null, "rgba(0,150,150,.9)", 1.5);
+    for (const st of d.stairs ?? []) for (const run of st.runs) box(run.rect, "rgba(120,40,200,.10)", "rgba(120,40,200,.9)", 1.5);
+    for (const f of d.furniture ?? []) box(f.rect, null, "rgba(255,120,0,.9)", 1.2);
+    // room name in a chip at the room's top-left corner, not on the label point: the drawing's own label is there,
+    // and writing the name over it read as the text twice ("Master Bedroom" over "M.BEDROOM")
     for (const r of d.rooms) {
-      for (const q of r.rects) box(q, "rgba(60,160,255,.13)", "rgba(60,120,220,.6)");
-      g.fillStyle = "#1a4f9c"; g.fillText(r.name, r.label[0], r.label[1]);
+      if (!r.rects.length) continue;
+      const q = r.rects.reduce((a, b) => (b[1] < a[1] || (b[1] === a[1] && b[0] < a[0]) ? b : a));
+      const tw = g.measureText(r.name).width, th = 12 * px, pad = 3 * px;
+      g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(q[0] + pad, q[1] + pad, tw + 2 * pad, th + 2 * pad);
+      g.fillStyle = "#1a4f9c"; g.fillText(r.name, q[0] + 2 * pad, q[1] + pad + th);
     }
     for (const w of d.walls) box(w.rect, w.z1 !== undefined && w.z1 < 2 ? "rgba(200,60,200,.45)" : "rgba(230,40,40,.5)", "rgba(160,0,0,.9)");
     for (const h of d.headers ?? []) box(h.rect, "rgba(255,150,0,.45)", "rgba(200,100,0,.9)");

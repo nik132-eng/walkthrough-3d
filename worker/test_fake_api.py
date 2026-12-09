@@ -255,6 +255,13 @@ def main():
           pct(l0) == 0 and 2 <= pct(l1) < 60 and pct(l0) < pct(l1) < pct(l2) < 100, (l0, l1, l2))
     check("progress: names the step, n/N and the time left; says so when a step runs long",
           "step 3/5" in l1 and "left" in l1 and "longer than usual" in l3 and W.fmt_dur(3725) == "1h02m", (l1, l3))
+    jobs3 = [{"id": "a", "kind": "TRACE", "slug": "alkesh-home", "version": 1}, {"id": "b", "kind": "BUILD", "slug": "new-qqyw", "version": 2}]
+    pt = W.plan_text(jobs3, False)
+    check("--drain plan: lists every waiting job, its kind, project and a time, and the total",
+          "2 job(s) waiting" in pt and "auto-trace" in pt and "alkesh-home" in pt and "build" in pt and "new-qqyw" in pt and "about" in pt, pt)
+    check("--drain plan: empty queue says so", W.plan_text([], False) == "nothing is waiting")
+    st = W.summary_text([{"what": "build", "slug": "x", "ok": True, "sec": 900.0}, {"what": "auto-trace", "slug": "y", "ok": False, "sec": 8.0}])
+    check("--drain summary: result and real time per job, totals", "1 of 2 job(s) done" in st and "FAILED" in st and "15m00s" in st, st)
     # 3. a good job
     trace = json.loads((ROOT / "tools/fixtures/synth_house.json").read_text())
     STUB.add("job1", trace, {"stylePreset": "cool", "rooms": [{"id": "kitchen", "type": "kitchen"}, {"id": "bedroom", "type": "other"}]})

@@ -150,11 +150,25 @@ def _ids_in(msg):
     return m.group(1) if m else None
 
 
-def furniture(plan, log=print):
-    """Each room on its own (one bad room does not stop the house), then drop what check_rules flags."""
+def furniture(plan, log=print, drawn=None):
+    """Each room on its own (one bad room does not stop the house), then drop what check_rules flags. A room with
+    furniture read from the drawing (drawn: room id -> pieces) gets those pieces instead of its template (plus the
+    template's fan, AC and curtains)."""
     import furnish
     items = []
+    drawn = drawn or {}
+    source = {}
     for r in plan["rooms"]:
+        if r["id"] in drawn:
+            source[r["id"]] = "drawing"
+            items += drawn[r["id"]]
+            try:
+                extra = furnish.furnish(plan, {r["id"]: [(t, "tpl" + r["id"][:9], o) for t, o in (PROGRAM.get(r["type"]) or [[]])[0]]}, {})
+            except Exception:
+                extra = []
+            items += [f for f in extra if f["type"] in KEEP_FROM_TEMPLATE]
+            continue
+        source[r["id"]] = "template"
         prefix = re.sub(r"[^A-Za-z0-9]", "", r["id"])[:12] or "r"
         chains = PROGRAM.get(r["type"], [])
         placed = None
@@ -169,8 +183,161 @@ def furniture(plan, log=print):
             log(f"furnish: room {r['id']} ({r['type']}) left empty: {errs[-1][:160]}")
         items += placed or []
     plan["furniture"] = items
+    if drawn:
+        plan["meta"]["furniture_source"] = source
+        free_views(plan)
     dropped = prune(plan, log)
     return plan["furniture"], dropped
+
+
+# what auto_trace reads from the drawing -> plan.json furniture: (plan type, height, solid, movable, z0)
+DRAWN = {"bed": ("bed", 0.95, True, True, 0.0), "bedside": ("bedside", 0.5, True, True, 0.0),
+         "wardrobe": ("wardrobe", 2.3, True, False, 0.0), "sofa": ("sofa", 0.8, True, True, 0.0),
+         "coffee_table": ("coffee_table", 0.4, True, True, 0.0), "tv_unit": ("tv_unit", 0.42, True, True, 0.0),
+         "mandir": ("mandir", 2.1, True, False, 0.0), "rug": ("rug", 0.012, False, False, 0.0),
+         "dining_table": ("dining_table", 0.75, True, True, 0.0), "chair": ("chair", 0.82, True, True, 0.0),
+         "counter": ("base_cabinet", 0.9, True, False, 0.0), "fridge": ("fridge", 1.85, True, False, 0.0),
+         "wc": ("wc", 0.8, True, False, 0.0), "squat_pan": ("squat_pan", 0.2, True, False, 0.0),
+         "basin": ("vanity", 0.85, True, False, 0.0), "shelf": ("wall_shelf", 0.04, False, False, 1.4)}
+KEEP_FROM_TEMPLATE = {"fan", "ac", "curtain_rod", "curtain", "blind"}   # ceiling and window dressing beside drawn pieces
+OPP = {"n": "s", "s": "n", "e": "w", "w": "e"}
+
+
+def _face_from_walls(r, plan):
+    """Front of a piece with no drawn front: away from the closest wall."""
+    best = (9e9, "s")
+    for w in plan["walls"]:
+        q = w["rect"]
+        if q[1] < r[3] and r[1] < q[3]:                       # wall beside the piece east/west
+            best = min(best, (abs(r[0] - q[2]), "e"), (abs(q[0] - r[2]), "w"))
+        if q[0] < r[2] and r[0] < q[2]:
+            best = min(best, (abs(r[1] - q[3]), "s"), (abs(q[1] - r[3]), "n"))
+    return best[1]
+
+
+def _trim_into(q, rects, step=0.02, keep=0.6):
+    """Shrink rect q side by side (the side with most of its edge outside the room first) until it lies in the union
+    of the room's rects, keeping at least `keep` of each dimension; q unchanged if that is not enough."""
+    import check_rules
+    if check_rules.inside(q, rects):
+        return q
+    w0, d0 = q[2] - q[0], q[3] - q[1]
+    r = list(q)
+
+    def out_share(side):
+        n = 12
+        pts = {"w": [(r[0], r[1] + (r[3] - r[1]) * k / n) for k in range(n + 1)], "e": [(r[2], r[1] + (r[3] - r[1]) * k / n) for k in range(n + 1)],
+               "n": [(r[0] + (r[2] - r[0]) * k / n, r[1]) for k in range(n + 1)], "s": [(r[0] + (r[2] - r[0]) * k / n, r[3]) for k in range(n + 1)]}[side]
+        return sum(not in_rects(x, y, rects, 0.06) for x, y in pts) / (n + 1)
+
+    for _ in range(400):
+        if check_rules.inside(r, rects):
+            return [round(v, 3) for v in r]
+        side = max("wens", key=out_share)
+        if out_share(side) == 0:
+            break
+        i, sgn = {"w": (0, 1), "e": (2, -1), "n": (1, 1), "s": (3, -1)}[side]
+        r[i] += sgn * step
+        if r[2] - r[0] < keep * w0 or r[3] - r[1] < keep * d0:
+            break
+    return q
+
+
+def drawn_furniture(plan, S, log=print):
+    """Furniture symbols auto_trace found in the drawing (plan_src.json "furniture", image pixels) as plan.json pieces,
+    by room id. A hob or sink inside a counter becomes the counter's hob/sink range; one on its own gets a short counter."""
+    det = getattr(S, "DET_FURNITURE", None) or []
+    if not det:
+        return {}
+    k, (ox, oy) = S.PX_PER_M, S.ORIGIN
+    R = lambda q: [round((q[0] - ox) / k, 3), round((q[1] - oy) / k, 3), round((q[2] - ox) / k, 3), round((q[3] - oy) / k, 3)]
+    by_id = {r["id"]: r for r in plan["rooms"]}
+    pieces = [dict(f, m=R(f["rect"])) for f in det]
+    counters = [f for f in pieces if f["type"] == "counter"]
+    for f in pieces:                                          # hob / sink -> the counter they sit in
+        if f["type"] in ("hob", "sink"):
+            cx, cy = (f["m"][0] + f["m"][2]) / 2, (f["m"][1] + f["m"][3]) / 2
+            host = next((c for c in counters if in_rects(cx, cy, [c["m"]], 0.05)), None)
+            if host is None:                                  # drawn on its own: a counter 0.6 m deep around it
+                q = f["m"]
+                face = f.get("face") or _face_from_walls(q, plan)
+                if face in "ns":
+                    q = [q[0] - 0.05, min(q[1], q[3] - 0.6) if face == "n" else q[1], q[2] + 0.05, max(q[3], q[1] + 0.6) if face == "s" else q[3]]
+                else:
+                    q = [min(q[0], q[2] - 0.6) if face == "w" else q[0], q[1] - 0.05, max(q[2], q[0] + 0.6) if face == "e" else q[2], q[3] + 0.05]
+                host = {"id": f["id"] + "_counter", "type": "counter", "m": q, "face": face, "room": f.get("room")}
+                counters.append(host)
+                pieces.append(host)
+            host.setdefault("parts", []).append(f)
+    out = {}
+    n = 0
+    for f in pieces:
+        if f["type"] not in DRAWN:
+            continue
+        q = f["m"]
+        q = [q[0], q[1], max(q[2], q[0] + 0.15), max(q[3], q[1] + 0.15)]
+        cx, cy = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
+        room = room_at(plan, cx, cy) or by_id.get(f.get("room"))
+        if room is None:
+            continue
+        q = _trim_into(q, room["rects"])                         # drawn into a wall or past the room's edge: trim
+        cx, cy = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
+        typ, h, solid, movable, z0 = DRAWN[f["type"]]
+        face = f.get("face") or _face_from_walls(q, plan)
+        it = {"id": "dr_" + re.sub(r"[^A-Za-z0-9_]", "", f["id"]), "room": room["id"], "type": typ, "h": h, "face": face,
+              "z0": z0, "solid": solid, "movable": movable, "x": round(cx, 3), "y": round(cy, 3),
+              "w": round(q[2] - q[0], 3), "d": round(q[3] - q[1], 3), "from_drawing": True}
+        if typ == "sofa":
+            it["seats"] = max(1, min(4, round((max(it["w"], it["d"]) - 0.32) / 0.6)))
+        for part in f.get("parts", []):                       # hob / sink ranges along the counter
+            pq = part["m"]
+            if face in "ew":
+                it[part["type"]] = [round(pq[1], 3), round(pq[3], 3)]
+            else:
+                it[part["type"] + "_x"] = [round(pq[0], 3), round(pq[2], 3)]
+        items = out.setdefault(room["id"], [])
+        items.append(it)
+        n += 1
+        if typ == "tv_unit":                                  # the screen on the wall above the unit
+            W = it["w"] if face in "ns" else it["d"]
+            back = {"n": (0, 1), "s": (0, -1), "e": (-1, 0), "w": (1, 0)}[face]
+            D = min(it["w"], it["d"])
+            tx, ty = cx + back[0] * (D / 2 - 0.03), cy + back[1] * (D / 2 - 0.03)
+            sw, sd = (0.8 * W, 0.054) if face in "ns" else (0.054, 0.8 * W)
+            items.append({"id": it["id"] + "_tv", "room": room["id"], "type": "tv", "h": 0.68, "face": face, "z0": 0.78,
+                          "solid": False, "movable": False, "x": round(tx, 3), "y": round(ty, 3), "w": round(sw, 3),
+                          "d": round(sd, 3), "from_drawing": True})
+    log(f"furnish: {n} pieces from the drawing in {len(out)} rooms ({', '.join(sorted(out))})")
+    return out
+
+
+def free_views(plan, clear=0.45, step=0.1):
+    """Move a room's jump point off drawn furniture: the nearest spot in the room clear of solid pieces and walls by
+    `clear` m (views are placed before the furniture; a drawn bed can sit where the template expected floor)."""
+    walls = [w["rect"] for w in plan["walls"] if w["z0"] <= 1.0 and w["z1"] >= 0.5]
+    for r in plan["rooms"]:
+        v = plan["views"][r["id"]]
+        sol = [[f["x"] - f["w"] / 2, f["y"] - f["d"] / 2, f["x"] + f["w"] / 2, f["y"] + f["d"] / 2]
+               for f in plan["furniture"] if f.get("solid") and f["room"] == r["id"]]
+        blocked = lambda x, y: any(q[0] - clear < x < q[2] + clear and q[1] - clear < y < q[3] + clear for q in sol + walls)
+        px, py = v["pos"]
+        if not blocked(px, py):
+            continue
+        best = None
+        for q in r["rects"]:
+            nx, ny = int((q[2] - q[0]) / step), int((q[3] - q[1]) / step)
+            for i in range(nx + 1):
+                for j in range(ny + 1):
+                    x, y = q[0] + i * step, q[1] + j * step
+                    if in_rects(x, y, r["rects"], -clear + 0.05) and not blocked(x, y):
+                        d = math.dist((x, y), (px, py))
+                        if best is None or d < best[0] - 1e-9:
+                            best = (d, x, y)
+        if best:
+            v["pos"] = [round(best[1], 3), round(best[2], 3)]
+            if math.dist(v["pos"], v["look"]) < 0.5:
+                main = max(r["rects"], key=area)
+                v["look"] = [round((main[0] + main[2]) / 2, 3), round((main[1] + main[3]) / 2, 3)]
 
 
 def rule_failures(plan):
@@ -179,20 +346,26 @@ def rule_failures(plan):
 
 
 def prune(plan, log=print, rounds=6):
+    """Drop template pieces that break a rule. Pieces read from the drawing stay (the drawing is the owner's design):
+    their conflicts go to meta.drawn_conflicts, and they are dropped only when a room cannot be reached at all."""
     dropped = []
+    drawn = {f["id"] for f in plan["furniture"] if f.get("from_drawing")}
+    conflicts = []
     for _ in range(rounds):
         fails = rule_failures(plan)
         if not fails:
             break
-        kill = {i for i in map(_ids_in, fails) if i}          # pieces named by a rule go first
+        named = {i for i in map(_ids_in, fails) if i}
+        conflicts = [m for m in fails if _ids_in(m) in drawn]
+        kill = named - drawn                                  # template pieces named by a rule go first
         if not kill:                                          # then, for paths still blocked, the room's solid pieces
             for m in fails:
                 g = re.match(r"path: room (\S+) unreachable", m)
                 if g:
-                    kill |= {f["id"] for f in plan["furniture"] if f["room"] == g.group(1) and f.get("solid")}
+                    kill |= _blockers(plan, g.group(1))
                 if m.startswith("path: entrance blocked"):
                     er = room_at(plan, *plan["meta"]["entry"])
-                    kill |= {f["id"] for f in plan["furniture"] if er and f["room"] == er["id"] and f.get("solid")}
+                    kill |= _blockers(plan, er["id"]) if er else set()
         if not kill:
             break
         # a lamp or a piece positioned on a dropped one goes with it (bedside -> lamp share the suffix)
@@ -201,7 +374,20 @@ def prune(plan, log=print, rounds=6):
         plan["furniture"] = [f for f in plan["furniture"] if f["id"] not in kill]
     if dropped:
         log(f"furnish: dropped {len(dropped)} pieces that broke a design rule: {', '.join(dropped[:20])}")
+    if drawn:
+        conflicts = [m for m in rule_failures(plan) if _ids_in(m) in drawn]
+        plan["meta"]["drawn_conflicts"] = conflicts
+        plan["meta"]["drawn_dropped"] = sorted(set(dropped) & drawn)
+        if conflicts:
+            log(f"furnish: {len(conflicts)} drawn pieces kept although a rule flags them: " + "; ".join(conflicts[:6]))
     return dropped
+
+
+def _blockers(plan, room_id):
+    """Solid pieces of a room to drop when it cannot be reached: the template's first, the drawing's only if none."""
+    sol = [f for f in plan["furniture"] if f["room"] == room_id and f.get("solid")]
+    tpl = {f["id"] for f in sol if not f.get("from_drawing")}
+    return tpl or {f["id"] for f in sol}
 
 
 def complete(plan, S, preset=None, log=print):
@@ -219,7 +405,16 @@ def complete(plan, S, preset=None, log=print):
     plan["lights"] = lights(plan, plan["meta"]["slab"])
     plan["furniture"] = []
     import build_plan
-    plan["collision"] = build_plan.collision(plan)
-    furniture(plan, log)
-    plan["collision"] = build_plan.collision(plan)
+    plan["collision"] = collision(plan, build_plan)
+    furniture(plan, log, drawn_furniture(plan, S, log))
+    plan["collision"] = collision(plan, build_plan)
     return plan
+
+
+def collision(plan, build_plan):
+    """build_plan.collision plus the columns and every stair flight (the viewer's generic mode walks around them)."""
+    c = build_plan.collision(plan)
+    extra = [q for q in plan.get("columns", [])] + [run["rect"] for st in plan.get("stairs", []) for run in st["runs"]]
+    for q in extra:
+        c["segments"] += [[round(v, 3) for v in s_] for s_ in build_plan.rect_segments(q)]
+    return c

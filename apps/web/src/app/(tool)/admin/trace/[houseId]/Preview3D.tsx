@@ -6,7 +6,8 @@
 import { useEffect, useRef } from "react";
 import { previewBoxes, type PlanSrc } from "@/lib/trace/model";
 
-const COLORS: Record<string, number> = { wall: 0xf3efe7, header: 0xe0c9a6, glass: 0x7fb4e0, leaf: 0x8a5a3c };
+const COLORS: Record<string, number> = { wall: 0xf3efe7, header: 0xe0c9a6, glass: 0x7fb4e0, leaf: 0x8a5a3c, column: 0xb9a48a,
+  stair: 0xc9c2b6, furniture: 0xd08a4a, sunshade: 0xbfb6a8 };
 const FLOORS = [0xd9c4a3, 0xc8d6c0, 0xd6c6d9, 0xc2d3df, 0xe0d2b8, 0xcfd9c9, 0xe3cfc7, 0xc9cbe0];
 
 /** walk: first-person mode (eye height 1.6 m, starts in the first room): drag to look around, the arrow buttons or

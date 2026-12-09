@@ -164,7 +164,10 @@ test("worker routes: ping checks the token; heartbeat and release only for runni
   const ping = await w.get("/api/worker/ping");
   expect(ping.status()).toBe(200);
   expect(ping.headers()["cache-control"]).toBe("no-store");
-  expect(typeof (await ping.json()).queued).toBe("number");
+  const pj = await ping.json();
+  expect(typeof pj.queued).toBe("number");
+  expect(Array.isArray(pj.jobs)).toBe(true);
+  for (const j of pj.jobs) expect(Object.keys(j).sort()).toEqual(["id", "kind", "slug", "version"]);
   // a TRACE job for the admin's project, claimed by "a worker"
   await sql(`UPDATE "BuildJob" SET status = 'FAILED' WHERE status IN ('QUEUED','BUILDING','LIGHTING','PACKING')`);
   const id = "ctestjobrelease0000000001";
