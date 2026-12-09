@@ -751,6 +751,12 @@ def ocr(rgb):
     Two passes, upright and turned a quarter (vertical tags such as V1 or B1 beside a wall, written dimensions along the
     side of the plan, small tags squeezed between lines are often read only one way); the passes are merged so each
     piece of text is listed once (de-duplicated by overlap, the more confident reading wins)."""
+    passes = ocr_passes(rgb)
+    return None if passes is None else dedupe_text(passes[0] + passes[1])
+
+
+def ocr_passes(rgb):
+    """(upright, turned) OCR readings in image pixels, or None without an OCR engine (see ocr())."""
     eng = PP.ocr_engine()
     if eng is None:
         return None
@@ -759,7 +765,7 @@ def ocr(rgb):
         k = min(2.5, 1400 / max(rgb.shape[:2]))
     img = cv2.resize(rgb, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1 else rgb
     Hk = img.shape[0]
-    out = []
+    out, up = [], []
     for turned in (False, True):
         src = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE) if turned else img
         res, _ = eng(cv2.cvtColor(src, cv2.COLOR_RGB2BGR))
@@ -768,10 +774,15 @@ def ocr(rgb):
             ys = [p[1] for p in box]
             if turned:      # rotated frame: x' = H - 1 - y, y' = x
                 bx = (min(ys) / k, (Hk - 1 - max(xs)) / k, max(ys) / k, (Hk - 1 - min(xs)) / k)
+                if bx[3] - bx[1] < bx[2] - bx[0] and len(str(text).strip()) > 3:
+                    continue    # words running across the image read sideways: the upright pass reads them properly
+                                # (short tags stay: a tag crossed by a line is sometimes read only this way)
             else:
                 bx = (min(xs) / k, min(ys) / k, max(xs) / k, max(ys) / k)
-            out.append((str(text).strip(), bx, float(conf)))
-    return dedupe_text(out)
+                if bx[3] - bx[1] > 1.5 * (bx[2] - bx[0]) and len(str(text).strip()) > 2:
+                    continue    # text running down the image read upright: left to the turned pass
+            (out if turned else up).append((str(text).strip(), bx, float(conf)))
+    return up, out
 
 
 def _iou(a, b):
@@ -1348,9 +1359,12 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     H, W = rgb.shape[:2]
     m0 = colours(rgb)
     mono = prep.photo and mono_fallback(m0, rgb)
-    items = ocr(rgb) if use_ocr else None
+    passes = ocr_passes(rgb) if use_ocr else None
+    items = dedupe_text(passes[0] + passes[1]) if passes else None
     texts = read_texts(items) if items is not None else None
-    m = erase_text(m0, items)
+    # erase only the upright readings: the turned pass also "reads" wall stubs and hatching as text, and erasing
+    # those boxes cuts the walls running across them
+    m = erase_text(m0, passes[0] if passes else None)
     minlen0 = max(8, int(round(0.011 * min(H, W))))
     runs, T, hist, ladders = find_bands(m, minlen0)
     report = {"tool": VERSION, "image": {"w": W, "h": H}, "warnings": []}
@@ -1382,6 +1396,18 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
                                   "often 5-10 % off): set it with the editor's Scale tool")
     doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
     det = SY.detect(rgb, m, T, doc, texts, items)
+    inner = walls_in_symbols(walls, det, T, doc)
+    if inner:                       # a wardrobe or stair outline taken for a wall: drop it, then rooms again
+        walls = [b for b in walls if b not in inner]
+        gs = gaps(walls, T)
+        doors, passages = classify_doors(gs, m, T)
+        windows = find_windows(walls, m, T)
+        extend_exterior(walls, doors, windows, T, W, H)
+        rooms, beams = build_rooms(walls, doors, windows, passages, texts, m, T, W, H)
+        doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
+        det = SY.detect(rgb, m, T, doc, texts, items)
+        report["walls_in_symbols"] = [[round(v, 1) for v in b.rect()] for b in inner]
+    name_passages(doc)
     SY.apply(doc, det, W, H)
     report["counts"] = {k: len(doc[k]) for k in ("walls", "doors", "windows", "rooms", "headers", "columns", "stairs",
                                                    "furniture", "projections")}
@@ -1407,6 +1433,61 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
         raise RuntimeError("auto_trace produced an invalid document: " + "; ".join(errs[:5]))
     return doc, report, {"walls": walls, "doors": doors, "windows": windows, "beams": beams, "texts": texts, "T": T,
                          "rgb": rgb, "prep": prep, "items": items, "symbols": det}
+
+
+def walls_in_symbols(walls, det, T, doc, share=0.7):
+    """Wall bands that lie (by `share` of their area) inside a confident furniture symbol (wardrobe, counter, bed...):
+    the symbol's outline, not a wall. A band with a different room on each side (a symbol drawn
+    over a real wall, or detected a little off) stays."""
+    def room_at(x, y):
+        return next((r["id"] for r in doc["rooms"] if any(q[0] <= x <= q[2] and q[1] <= y <= q[3] for q in r["rects"])), None)
+
+    def divides(r):
+        d = 1.5 * T
+        if (r[2] - r[0]) >= (r[3] - r[1]):
+            pts = [((r[0] + r[2]) / 2 + f * (r[2] - r[0]) / 2, y) for f in (-0.6, 0, 0.6) for y in (r[1] - d, r[3] + d)]
+        else:
+            pts = [(x, (r[1] + r[3]) / 2 + f * (r[3] - r[1]) / 2) for f in (-0.6, 0, 0.6) for x in (r[0] - d, r[2] + d)]
+        a = {room_at(*p) for p in pts[0::2]} - {None}
+        b = {room_at(*p) for p in pts[1::2]} - {None}
+        return bool(a and b and not (a & b))
+
+    boxes = [f["rect"] for f in det.get("furniture", []) if f["conf"] >= SY.SHOW]   # not stairs: walls box them in
+    pad = 0.3 * T
+    out = []
+    for b in walls:
+        r = b.rect()
+        a = max(1e-6, (r[2] - r[0]) * (r[3] - r[1]))
+        for q in boxes:
+            ix = max(0, min(r[2], q[2] + pad) - max(r[0], q[0] - pad))
+            iy = max(0, min(r[3], q[3] + pad) - max(r[1], q[1] - pad))
+            if ix * iy >= share * a and not divides(r):
+                out.append(b)
+                break
+    return out
+
+
+def name_passages(doc):
+    """An unlabelled region ("Room N") that several doors open into, or a long narrow one, is a passage."""
+    n = 0
+    for r in doc["rooms"]:
+        if not re.fullmatch(r"Room \d+", r["name"] or ""):
+            continue
+        rs = r["rects"]
+        box = [min(q[0] for q in rs), min(q[1] for q in rs), max(q[2] for q in rs), max(q[3] for q in rs)]
+        doors = sum(1 for d in doc["doors"] if any(_touch(d["rect"], q, 4) for q in rs))
+        w, h = box[2] - box[0], box[3] - box[1]
+        if doors >= 2 or max(w, h) >= 3 * min(w, h):
+            n += 1
+            r["name"] = "Passage" if n == 1 else f"Passage {n}"
+            r["type"] = "lobby"
+            ids = {q["id"] for q in doc["rooms"]}
+            rid = "passage" if n == 1 else f"passage_{n}"
+            r["id"] = rid if rid not in ids else r["id"]
+
+
+def _touch(a, b, tol):
+    return a[0] - tol <= b[2] and b[0] - tol <= a[2] and a[1] - tol <= b[3] and b[1] - tol <= a[3]
 
 
 def _clip_rect(r, W, H):
