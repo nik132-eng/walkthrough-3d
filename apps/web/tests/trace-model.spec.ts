@@ -72,3 +72,24 @@ test("model: preview cuts window openings out of walls and leaves no roof", () =
   expect(real.filter((x) => x.kind === "leaf")).toHaveLength(REAL.doors.filter((x) => x.state === "open").length);
   expect(Math.max(...real.map((x) => x.z1))).toBeLessThanOrEqual(3.0);
 });
+
+test("model: auto-traced stairs, columns, furniture and sunshades show in the preview and pass through export", () => {
+  const d: PlanSrc = { ...emptyDoc(), px_per_m: 100, walls: [{ id: "w1", rect: [0, 0, 400, 20] }],
+    columns: [[0, 0, 20, 20]], stairs: [{ id: "stair1", runs: [{ id: "flight", rect: [100, 100, 200, 300], from: "s", treads: 8 }] }],
+    furniture: [{ id: "bed1", type: "bed", rect: [250, 100, 400, 300], face: "e", room: "r1", conf: 0.9 }],
+    projections: [{ id: "proj1", rect: [100, -50, 200, 0], tag: "B1" }], north: { deg: 0, at: [500, 500] },
+    annotations: [{ kind: "tag", text: "W1", c: [150, 10] }] };
+  expect(validateDoc(d)).toEqual([]);
+  const b = previewBoxes(d);
+  const treads = b.filter((x) => x.kind === "stair");
+  expect(treads).toHaveLength(8);
+  expect(treads[0].y1).toBeCloseTo(3, 5);                  // from the south: the first tread is at the south end
+  expect(treads[7].z1).toBeGreaterThan(treads[0].z1);
+  expect(b.filter((x) => x.kind === "column")).toHaveLength(1);
+  expect(b.filter((x) => x.kind === "furniture")[0].z1).toBeCloseTo(0.5, 5);
+  expect(b.filter((x) => x.kind === "sunshade")).toHaveLength(1);
+  const out = exportDoc(d);
+  expect(out.stairs).toEqual(d.stairs);
+  expect(out.furniture).toEqual(d.furniture);
+  expect(out.annotations).toEqual(d.annotations);
+});

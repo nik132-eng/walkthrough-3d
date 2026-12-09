@@ -234,6 +234,22 @@ export default function ProjectClient(p: Props) {
                   {ts.confidence.reasons.length > 0 && <span className="muted"> ({ts.confidence.reasons.join("; ")})</span>}
                 </p>
               )}
+              {ts.captured && ts.captured.length > 0 && (
+                <details data-testid="trace-captured" open>
+                  <summary>Captured from your drawing: {ts.captured.filter((c) => c.status === "captured").length} of {ts.captured.length} kinds
+                    {ts.captured.some((c) => c.status !== "captured") ? `; not found: ${ts.captured.filter((c) => c.status !== "captured").length}` : ""}</summary>
+                  <ul className="captured">
+                    {ts.captured.map((c) => (
+                      <li key={c.item} className={c.status === "captured" ? undefined : "muted"}>
+                        {c.status === "captured" ? "\u2713" : c.status === "unsure" ? "?" : "\u2717"} {c.item}
+                        {c.status === "captured" ? `: ${c.found}` : c.status === "unsure" ? ": seen but unsure (not drawn in 3D)" : ": not found"}
+                        {c.note ? <span className="muted"> ({c.note})</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted">Not found means not drawn, or missed: check the drawing and add what is missing in the editor.</p>
+                </details>
+              )}
               {ts.warnings.length > 0 && <ul className="err">{ts.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
               <p><a className="button" href={`/admin/trace/${p.id}?v=${p.version}`}>Review and fix in the editor</a></p>
               <p className="muted">Usually missed or wrong: thin or single-line walls, doors without a drawn swing, furniture read as walls,

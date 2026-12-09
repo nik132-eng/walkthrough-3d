@@ -86,7 +86,10 @@ export function hasTraceContent(data: unknown): boolean {
 export type TraceConfidence = { score: number; level: string; needsManual: boolean; reasons: string[] };
 export type TraceSummary = { counts: { walls: number; doors: number; windows: number; rooms: number }; scale: string; pxPerM: number; warnings: string[]; seconds: number | null;
   /** tools/auto_trace.py's self-check (0..1, reasons); null for reports from before it existed */
-  confidence: TraceConfidence | null; photo: boolean };
+  confidence: TraceConfidence | null; photo: boolean;
+  /** "Captured from your drawing / not found" (report.captured); empty for reports from before it existed */
+  captured: TraceCaptured[] };
+export type TraceCaptured = { item: string; found: number; status: "captured" | "unsure" | "not found"; note: string };
 export function traceSummary(doc: PlanSrc, report: unknown): TraceSummary {
   const r = (report && typeof report === "object" ? report : {}) as Record<string, unknown>;
   const sc = (r.scale && typeof r.scale === "object" ? r.scale : {}) as Record<string, unknown>;
@@ -98,7 +101,22 @@ export function traceSummary(doc: PlanSrc, report: unknown): TraceSummary {
     seconds: typeof r.seconds === "number" && Number.isFinite(r.seconds) ? Math.round(r.seconds * 10) / 10 : null,
     confidence: confidenceOf(r.confidence, text),
     photo: Boolean(r.photo && typeof r.photo === "object"),
+    captured: capturedOf(r.captured, text),
   };
+}
+
+function capturedOf(c: unknown, text: (x: unknown, n: number) => string): TraceCaptured[] {
+  if (!Array.isArray(c)) return [];
+  const out: TraceCaptured[] = [];
+  for (const x of c.slice(0, 40)) {
+    if (!x || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    const item = text(o.item, 60);
+    const found = typeof o.found === "number" && Number.isFinite(o.found) ? Math.max(0, Math.round(o.found)) : 0;
+    const status = o.status === "captured" || o.status === "unsure" ? o.status : "not found";
+    if (item) out.push({ item, found, status, note: text(o.note, 80) });
+  }
+  return out;
 }
 
 function confidenceOf(c: unknown, text: (x: unknown, n: number) => string): TraceConfidence | null {

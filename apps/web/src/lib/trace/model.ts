@@ -17,10 +17,19 @@ export const ROOM_TYPES = ["bedroom", "living", "kitchen", "dining", "toilet", "
 export type RoomType = (typeof ROOM_TYPES)[number];
 export type Room = { id: string; name: string; written_size?: string; rects: Rect[]; ceiling: number; floor: string; label: Pt; type?: RoomType };
 export type EditorMeta = { scale?: { a: Pt; b: Pt; m: number }; grid?: Pt; lines_sha256?: string };
+/* What tools/auto_trace.py reads from the drawing beyond walls/openings/rooms (optional; the editor shows them and
+ * passes them through unchanged; the generic build turns them into stairs, furniture and sunshades). */
+export type Side = "n" | "e" | "s" | "w";
+export type StairRun = { id: string; rect: Rect; from: Side; treads: number };
+export type Stair = { id: string; runs: StairRun[]; conf?: number };
+export type Piece = { id: string; type: string; rect: Rect; face?: Side; room?: string; conf?: number };
+export type Projection = { id: string; rect: Rect; tag?: string };
+export type Annotation = { kind: "tag" | "dim" | "sill" | "note"; text: string; c: Pt; ft?: number };
 export type PlanSrc = {
   $schema?: string; format: "plan_src/1"; image?: string; px_per_m: number; origin: Pt;
   slab?: number; slab_t?: number; door_head?: number; ground_z?: number; riser?: number;
   walls: Wall[]; headers?: Header[]; windows: Win[]; doors: Door[]; rooms: Room[];
+  columns?: Rect[]; stairs?: Stair[]; furniture?: Piece[]; projections?: Projection[]; north?: { deg: number; at: Pt }; annotations?: Annotation[];
   editor?: EditorMeta; [k: string]: unknown;
 };
 export type Lines = { format: "scan_lines/1"; h: [number, number, number][]; v: [number, number, number][]; image?: { w: number; h: number; sha256?: string }; params?: unknown };
@@ -256,7 +265,7 @@ export function exportDoc(src: PlanSrc, image = "plan/floor-plan.png"): PlanSrc 
 
 /* ------------------------------------------------------------------------------------------------ 3D preview */
 /** A box from (x0, y0, z0) to (x1, y1, z1); for kind "leaf" (x0, y0) -> (x1, y1) is the leaf's line, 4 cm thick. */
-export type Box = { kind: "wall" | "header" | "glass" | "leaf" | "floor"; x0: number; y0: number; x1: number; y1: number; z0: number; z1: number; room?: string };
+export type Box = { kind: "wall" | "header" | "glass" | "leaf" | "floor" | "column" | "stair" | "furniture" | "sunshade"; x0: number; y0: number; x1: number; y1: number; z0: number; z1: number; room?: string };
 
 /** Boxes in metres (x east, y south, z up) for the fast preview: walls with door and window openings cut out,
  *  headers and beams, glass, open door leaves, room floors. No roof (dollhouse). */
@@ -295,6 +304,23 @@ export function previewBoxes(src: PlanSrc): Box[] {
     out.push({ kind: "leaf", x0: hx, y0: hy, x1: lx, y1: ly, z0: 0, z1: o.head });   // a segment, hinge -> open leaf end
   }
   for (const r of d.rooms) for (const q of r.rects) out.push({ kind: "floor", ...m(q), z0: -0.02, z1: 0, room: r.id });
+  // what auto-trace read from the drawing: columns, stair treads, furniture blocks, sunshades (rough heights)
+  for (const q of d.columns ?? []) out.push({ kind: "column", ...m(q), z0: 0, z1: slab });
+  for (const st of d.stairs ?? []) for (const run of st.runs) {
+    const b = m(run.rect), n = Math.max(1, Math.min(30, Math.round(run.treads || 1))), rise = n <= 6 ? 0.15 : 0.175;
+    for (let i = 0; i < n; i++) {
+      const a0 = i / n, a1 = (i + 1) / n, w = b.x1 - b.x0, h = b.y1 - b.y0;
+      const t = run.from === "w" ? { x0: b.x0 + w * a0, x1: b.x0 + w * a1, y0: b.y0, y1: b.y1 }
+        : run.from === "e" ? { x0: b.x1 - w * a1, x1: b.x1 - w * a0, y0: b.y0, y1: b.y1 }
+        : run.from === "n" ? { x0: b.x0, x1: b.x1, y0: b.y0 + h * a0, y1: b.y0 + h * a1 }
+        : { x0: b.x0, x1: b.x1, y0: b.y1 - h * a1, y1: b.y1 - h * a0 };
+      out.push({ kind: "stair", ...t, z0: 0, z1: Math.min(slab - 0.2, rise * (i + 1)) });
+    }
+  }
+  const H: Record<string, number> = { bed: 0.5, bedside: 0.5, wardrobe: 2.1, sofa: 0.8, coffee_table: 0.4, tv_unit: 0.45, mandir: 1.8, rug: 0.01,
+    dining_table: 0.75, chair: 0.85, counter: 0.9, hob: 0.95, sink: 0.92, fridge: 1.8, squat_pan: 0.15, wc: 0.75, basin: 0.85, shelf: 1.8 };
+  for (const f of d.furniture ?? []) out.push({ kind: "furniture", ...m(f.rect), z0: 0, z1: H[f.type] ?? 0.6 });
+  for (const p of d.projections ?? []) out.push({ kind: "sunshade", ...m(p.rect), z0: 2.1, z1: 2.2 });
   return out;
 }
 
