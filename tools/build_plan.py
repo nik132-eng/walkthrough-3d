@@ -130,6 +130,12 @@ def build():
         if S.STAIR:
             plan["stairs"] = [stair()]
         plan["columns"] = [rect_m(c) for c in S.COLUMNS]
+        plan["stairs"] += detected_stairs()
+        if getattr(S, "PROJECTIONS", None):          # box windows / sunshades read from the drawing (auto_trace)
+            plan["projections"] = [dict({"id": p["id"], "rect": rect_m(p["rect"])}, **({"tag": p["tag"]} if p.get("tag") else {}))
+                                   for p in S.PROJECTIONS]
+        if getattr(S, "NORTH", None):
+            plan["meta"]["north_deg"] = S.NORTH["deg"]
         plan["furniture"], plan["lights"], plan["views"] = [], [], {}
         plan["collision"] = collision(plan)
         return plan
@@ -169,6 +175,70 @@ def stair():
         "headroom_block_from_y": my(st["headroom_block_from_y"]),
         "shaft": {"z1": st["shaft"]["z1"], "rect": rect_m(st["shaft"]["rect"])},
     }
+
+
+def detected_stairs():
+    """Stairs auto_trace read from the drawing (plan_src.json "stairs"), as plan.json stairs. A flight inside the rooms'
+    bounding box rises from the floor (0 m); a short one outside (verandah steps, up to 6 treads) climbs from the ground to the
+    floor, a longer one outside (to the roof) from the ground up. Flights that meet
+    through a landing chain: the next starts one riser above the last tread of the previous one. Run ids are not
+    "upper", so check_paths/check_rules block the whole flight."""
+    det = getattr(S, "DET_STAIRS", None) or []
+    if not det:
+        return []
+    R = S.RISER
+    rr = [rect_m(q) for r in S.ROOMS for q in r[3]] or [rect_m(q) for q in S.FLOOR_SLABS]
+    house = [[min(q[0] for q in rr), min(q[1] for q in rr), max(q[2] for q in rr), max(q[3] for q in rr)]]
+    flights = []
+    for st in det:
+        for run in st["runs"]:
+            r = rect_m(run["rect"])
+            cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
+            inside = any(q[0] <= cx <= q[2] and q[1] <= cy <= q[3] for q in house)
+            flights.append({"st": st, "run": run, "rect": r, "inside": inside})
+
+    def top_zone(f):                               # where the next flight (or a landing) starts: past the top end
+        r, fr = f["rect"], f["run"]["from"]
+        wid = (r[3] - r[1]) if fr in "ew" else (r[2] - r[0])
+        L, t = min(wid, 1.2) + 0.15, 0.15
+        return {"w": [r[2] - t, r[1] - t, r[2] + L, r[3] + t], "e": [r[0] - L, r[1] - t, r[0] + t, r[3] + t],
+                "n": [r[0] - t, r[3] - t, r[2] + t, r[3] + L], "s": [r[0] - t, r[1] - L, r[2] + t, r[1] + t]}[fr]
+
+    def touches(a, b):
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+    nxt = {}
+    for i, a in enumerate(flights):
+        for j, b in enumerate(flights):
+            if i != j and a["inside"] and b["inside"] and j not in nxt.values() and touches(top_zone(a), b["rect"]) \
+                    and not touches(top_zone(b), a["rect"]):
+                nxt[i] = j
+                break
+    h0 = {}
+    for i, f in enumerate(flights):
+        if f["inside"] and i not in nxt.values():
+            z, k, seen = 0.0, i, set()
+            while k is not None and k not in seen:
+                seen.add(k)
+                h0[k] = z
+                z += (flights[k]["run"]["treads"] + 1) * R
+                k = nxt.get(k)
+    out = []
+    for i, f in enumerate(flights):
+        n = int(f["run"]["treads"])
+        if f["inside"]:
+            a = round(h0.get(i, 0.0), 3)
+            b = round(min(a + n * R, S.SLAB - S.SLAB_T), 3)
+        elif n <= 6:                                  # steps up to the floor (verandah, porch)
+            b = 0.0
+            a = round(max(S.GROUND_Z, -n * R), 3)
+        else:                                         # an outside stair to the roof: from the ground up
+            a = S.GROUND_Z
+            b = round(a + n * R, 3)
+        out.append({"id": f"{f['st']['id']}_{f['run']['id']}" if len(f["st"]["runs"]) > 1 else f["st"]["id"], "riser": R,
+                    "detected": True, "outside": not f["inside"],
+                    "runs": [{"id": f["run"]["id"], "rect": f["rect"], "from": f["run"]["from"], "h0": a, "h1": b, "treads": n}]})
+    return out
 
 
 def rect_segments(r):
