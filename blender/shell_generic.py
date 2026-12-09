@@ -1,5 +1,6 @@
 """Building shell for a SaaS house (plan.json from tools/generic_plan.py): walls, floors, ceilings, roof slab, plinth,
-doors, windows and a plain ground plane. Single floor, no basement, stair, verandah or site.
+doors, windows, columns, a plain ground plane, and what auto_trace read from the drawing: stair flights (tread by
+tread) and box-window / sunshade projections. Single floor, no basement, verandah or site.
 
 Same method as shell.py (solids minus voids on a compressed grid, only faces between solid and empty cells), without
 the house-specific materials and pieces, so shell.py (and the original house's look) stays untouched."""
@@ -202,8 +203,54 @@ def build_ground(B, margin=8.0):
         B.box(q[0], q[1], GZ - 0.05, q[2], q[3], GZ, "grass", "land")
 
 
+def stair_treads(run, gz=GZ):
+    """Boxes (x0, y0, z0, x1, y1, z1), Builder.box's order, for one flight: n treads climbing away from run["from"], h0 -> h1. Steps that
+    start at or below the floor are solid down to their base; a flight that starts higher keeps 0.2 m of waist, so
+    the space under it stays open."""
+    x0, y0, x1, y1 = run["rect"]
+    n = max(1, int(run["treads"]))
+    h0, h1 = run["h0"], run["h1"]
+    base = gz if h0 < 0 else 0.0
+    out = []
+    for k in range(n):
+        z = h0 + (h1 - h0) * (k + 1) / n
+        a, b = k / n, (k + 1) / n
+        fr = run["from"]
+        if fr == "w":
+            q = (x0 + (x1 - x0) * a, y0, x0 + (x1 - x0) * b, y1)
+        elif fr == "e":
+            q = (x1 - (x1 - x0) * b, y0, x1 - (x1 - x0) * a, y1)
+        elif fr == "n":
+            q = (x0, y0 + (y1 - y0) * a, x1, y0 + (y1 - y0) * b)
+        else:
+            q = (x0, y1 - (y1 - y0) * b, x1, y1 - (y1 - y0) * a)
+        z0 = base if h0 <= 0.01 else max(base, z - 0.2)
+        out.append((q[0], q[1], z0, q[2], q[3], z))
+    return out
+
+
+def build_stairs(B):
+    for st in PLAN.get("stairs", []):
+        for run in st["runs"]:
+            mat = "step_stone" if st.get("outside") else "stone_sill"
+            for q in stair_treads(run):
+                B.box(*q, mat, "walls")
+
+
+def build_projections(B, t=0.1):
+    """Box windows / sunshades: a slab at the window head height over the projection's footprint."""
+    for p in PLAN.get("projections", []):
+        x0, y0, x1, y1 = p["rect"]
+        heads = [w["head"] for w in PLAN["windows"] if w["rect"][0] < x1 + 0.3 and x0 - 0.3 < w["rect"][2]
+                 and w["rect"][1] < y1 + 0.3 and y0 - 0.3 < w["rect"][3]]
+        z = max(heads) if heads else PLAN["meta"].get("door_head", 2.1)
+        B.box(x0, y0, z, x1, y1, z + t, "ext_accent", "walls")
+
+
 def build(B):
     build_shell(B)
     build_doors(B)
     build_windows(B)
+    build_stairs(B)
+    build_projections(B)
     build_ground(B)

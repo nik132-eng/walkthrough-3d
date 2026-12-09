@@ -566,6 +566,18 @@ def base_cabinet(p):
         B.rod((x + 0.24, (y0 + y1) / 2, H + 0.30), (x + 0.06, (y0 + y1) / 2, H + 0.26), 0.012, "steel")
         B.cyl(x + 0.1, y1 + 0.16, H, H + 0.2, 0.045, "terracotta", rad_top=0.055, seg=16)   # herb pot
         B.sph(x + 0.1, y1 + 0.16, H + 0.27, 0.09, "leaf", seg=10)
+    y = p.cy                                   # counters facing n/s (auto-traced plans): ranges along x
+    if "hob_x" in p.f:
+        x0, x1 = p.f["hob_x"]
+        B.box(x0 - 0.06, y - 0.20, H, x1 + 0.06, y + 0.20, H + 0.012, "screen", r=0.004)
+        for dy in (-0.1, 0.1):
+            for xx in (x0 + 0.08, x1 - 0.08):
+                B.cyl(xx, y + dy, H + 0.012, H + 0.03, 0.055, "metal_dark", seg=16)
+                B.cyl(xx, y + dy, H + 0.03, H + 0.034, 0.03, "brass", seg=12)
+    if "sink_x" in p.f:
+        x0, x1 = p.f["sink_x"]
+        B.box(x0, y - 0.21, H - 0.001, x1, y + 0.21, H + 0.006, "steel", r=0.004)
+        B.box(x0 + 0.03, y - 0.18, H + 0.004, x1 - 0.03, y + 0.18, H + 0.008, "metal_dark", r=0.02)
     if p.f["id"] == "kt_base_n":
         for i, (m, hh) in enumerate((("ceramic", 0.22), ("ceramic", 0.17), ("terracotta", 0.13))):
             p.cyl(-W + 0.14 + i * 0.13, -D + 0.14, H, H + hh, 0.05, m, seg=16)

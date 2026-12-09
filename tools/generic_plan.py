@@ -215,6 +215,34 @@ def _face_from_walls(r, plan):
     return best[1]
 
 
+def _trim_into(q, rects, step=0.02, keep=0.6):
+    """Shrink rect q side by side (the side with most of its edge outside the room first) until it lies in the union
+    of the room's rects, keeping at least `keep` of each dimension; q unchanged if that is not enough."""
+    import check_rules
+    if check_rules.inside(q, rects):
+        return q
+    w0, d0 = q[2] - q[0], q[3] - q[1]
+    r = list(q)
+
+    def out_share(side):
+        n = 12
+        pts = {"w": [(r[0], r[1] + (r[3] - r[1]) * k / n) for k in range(n + 1)], "e": [(r[2], r[1] + (r[3] - r[1]) * k / n) for k in range(n + 1)],
+               "n": [(r[0] + (r[2] - r[0]) * k / n, r[1]) for k in range(n + 1)], "s": [(r[0] + (r[2] - r[0]) * k / n, r[3]) for k in range(n + 1)]}[side]
+        return sum(not in_rects(x, y, rects, 0.06) for x, y in pts) / (n + 1)
+
+    for _ in range(400):
+        if check_rules.inside(r, rects):
+            return [round(v, 3) for v in r]
+        side = max("wens", key=out_share)
+        if out_share(side) == 0:
+            break
+        i, sgn = {"w": (0, 1), "e": (2, -1), "n": (1, 1), "s": (3, -1)}[side]
+        r[i] += sgn * step
+        if r[2] - r[0] < keep * w0 or r[3] - r[1] < keep * d0:
+            break
+    return q
+
+
 def drawn_furniture(plan, S, log=print):
     """Furniture symbols auto_trace found in the drawing (plan_src.json "furniture", image pixels) as plan.json pieces,
     by room id. A hob or sink inside a counter becomes the counter's hob/sink range; one on its own gets a short counter."""
@@ -252,11 +280,8 @@ def drawn_furniture(plan, S, log=print):
         room = room_at(plan, cx, cy) or by_id.get(f.get("room"))
         if room is None:
             continue
-        host = max(room["rects"], key=lambda r: max(0, min(q[2], r[2]) - max(q[0], r[0])) * max(0, min(q[3], r[3]) - max(q[1], r[1])))
-        c = [max(q[0], host[0]), max(q[1], host[1]), min(q[2], host[2]), min(q[3], host[3])]   # drawn into a wall: trim
-        if c[2] - c[0] >= 0.12 and c[3] - c[1] >= 0.12:
-            q = c
-            cx, cy = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
+        q = _trim_into(q, room["rects"])                         # drawn into a wall or past the room's edge: trim
+        cx, cy = (q[0] + q[2]) / 2, (q[1] + q[3]) / 2
         typ, h, solid, movable, z0 = DRAWN[f["type"]]
         face = f.get("face") or _face_from_walls(q, plan)
         it = {"id": "dr_" + re.sub(r"[^A-Za-z0-9_]", "", f["id"]), "room": room["id"], "type": typ, "h": h, "face": face,
