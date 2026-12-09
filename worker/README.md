@@ -9,7 +9,7 @@ build host is needed: the site only queues jobs and receives the finished files.
 cp worker/.env.example worker/.env      # once: fill in WALK_API (the site, https) and WORKER_TOKEN (same as on Vercel)
 worker/start.sh                         # checks this machine, then builds jobs until Ctrl-C
 worker/start.sh --check                 # only the check
-worker/start.sh --drain                 # runs every queued job, then stops by itself (Mac stays awake via caffeinate)
+worker/start.sh --drain                 # shows the waiting jobs and rough times, runs them all with progress, prints a summary, stops by itself (Mac stays awake via caffeinate)
 ```
 
 The check (`worker/doctor.py`) looks at Python, the plan tools venv (numpy, scipy, pillow, OpenCV), the OCR package for
