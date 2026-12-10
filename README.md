@@ -142,6 +142,11 @@ Clients never make accounts. Public sign-up is **off** unless the env var `ALLOW
    drafts). Only the finished, packed files (`house.glb`, `*.ktx2`, lightmap previews, `plan.json` and the viewer's json files, 30 MB at most) are
    uploaded; the Blender files stay on your computer. If the internet drops, the finished build waits in `worker/outbox/`
    and is uploaded when the site answers again. Ctrl-C puts the job back in the queue.
+   The terminal shows one progress line that fits the window: `[########............]  42%  step 6/8 baking the evening light: 3m10s so far, about 6 min left`.
+   The percent never goes back and stays at 99 until the site has accepted the files (then `100%  done`); when a step runs
+   longer than this machine usually takes it says "taking longer than usual" instead of going past 100. The worker learns
+   this computer's real step times (`worker/.timings.json`, last 5 runs) so the time left gets better with each build.
+   The project page shows the same, live: see "Watching a build" below.
 5. **Choose how to share** in "5. Share" on the project page: **Private**, **Open link**, or **Link with username and password**.
 6. **Send it**: "Copy link", or for the password mode "Copy credentials message" (link, username and, right after you set it, the password).
 
@@ -170,7 +175,11 @@ With sign-up turned on, anyone can make their own walkthrough; payments are not 
      - Auto-trace replaces the current trace, so if you have already traced something the page asks first. If you save in the editor while it runs, your save wins and the auto-trace stops with a message. At most 10 auto-traces per project a day; not on a published version.
    - **By hand**: "Open the trace editor". Set the scale (two taps + the length), tap the corners of walls, doors and windows, name each room, Save. Back on the project page, "Quick 3D preview" turns the trace around; "Walk inside" puts you at eye height (drag to look, arrows to step).
 5. **Details**: style (warm, cool, natural) and what each room is (bedroom, kitchen, ...; guessed from its name). Save details.
-6. **Build my walkthrough**: the page checks the trace (scale, a wall, a room) and queues the build. The status line updates every 5 seconds: Queued, Building, Lighting, Packing, (Waiting for a final check), Ready, or Failed with the reason.
+6. **Build my walkthrough**: the page checks the trace (scale, a wall, a room) and queues the build. **Watching a build**: the status line refreshes by itself (every 5 seconds while something is queued or running) and says in plain words what is happening:
+   - "Waiting for your build machine (nothing is running yet; it starts when you run worker/start.sh)": queued; nothing happens until the admin's computer runs the worker.
+   - "Building 42 % - step 6/8 baking the evening light - about 6 min left - updated 10 s ago", with a progress bar: the worker's own numbers, sent with its heartbeat.
+   - "The build machine stopped answering (last heard 4 min ago) ...": nothing heard for more than 3 minutes while running (the computer slept, was closed or lost the internet). Start it again; the build goes back to the queue by itself 3 hours after it started.
+   - "Ready" (open the walkthrough), "Built; waiting for an admin to check it" (with `APPROVAL_REQUIRED=1`) or "Failed: <reason>". `/admin` shows the same line for every job and refreshes itself while one is queued or running.
 7. **Share** (section "5. Share" on the project page). Choose how the walkthrough link works:
    - **Private link** (the default, also for every project made before this option): only people who sign in and were invited (and you) can open it. Anyone else is sent to the login page.
    - **Open link**: anyone who has the link can view it, with no sign-in and no invite. The page warns: "Anyone with this link can see inside your home. Switch to Private to stop sharing."
@@ -182,11 +191,16 @@ With sign-up turned on, anyone can make their own walkthrough; payments are not 
    - The link name ends in 4 random characters, which makes it hard to guess but not impossible: treat an Open link like a house key and switch to Private when you are done sharing.
 
    To change the plan later, "start version 2" on the project page and build again. The link stays the same and shows the newest live version.
+8. **Storage and deleting** (section "6. Storage and deleting" on the project page; owner or admin):
+   - **Stored for this project: 12.4 MB** counts every file kept for it (built versions, plan images, the photo). `/projects` shows it per project and for all your projects; `/admin` per house and for the whole site.
+   - **Delete old builds** keeps only the live version (and the version you are working on, or one being built) and deletes the files of every older build, after a confirmation. Older versions cannot be switched back to afterwards. Traces and plan images stay.
+   - **Delete this project**: type the project's name to unlock the button. It deletes the project, its plan, trace, every build, the walkthrough link and all its stored files, for good. A build or auto-trace in progress is cancelled: the worker hears "project deleted" on its next heartbeat (within a minute), stops and deletes its local copy. The audit log keeps a line of what was deleted.
 
 Owner (admin) steps:
 - `/admin` lists the last 50 build and auto-trace jobs (auto-traces are marked; they never publish anything). With `APPROVAL_REQUIRED=1`, finished builds wait in REVIEW: press "Approve" to make them live. A failed build has "Retry".
 - Run a worker on your own computer (Blender, the repo and its `.venv`/`.venv-bpy`): set `WORKER_TOKEN` (16+ random characters, e.g. `openssl rand -hex 24`) in Vercel env vars **and** in `worker/.env` with `WALK_API` (the site URL), then `worker/start.sh` (see `worker/README.md`). The worker asks `POST /api/worker/jobs/claim` for work with `Authorization: Bearer <WORKER_TOKEN>`, uploads the bundle and reports done or failed. A job a worker claimed but did not finish in 3 hours goes back in the queue (it fails after 3 claims).
-- Env vars (names in `apps/web/.env.example`): `WORKER_TOKEN` (unset = worker API closed), `APPROVAL_REQUIRED` (`1` = review before going live), `ALLOW_SIGNUP` (`1` = public sign-up; default off).
+- Env vars (names in `apps/web/.env.example`): `WORKER_TOKEN` (unset = worker API closed), `APPROVAL_REQUIRED` (`1` = review before going live), `ALLOW_SIGNUP` (`1` = public sign-up; default off), `MAX_PROJECTS_TOTAL` and `MAX_STORAGE_MB` (free-tier guard; unset = no cap: when reached, creating a project, uploading an image or queueing a build is refused with a message that says what to delete).
+- Free space on the build computer: `worker/start.sh --clean` lists `worker/jobs`, `worker/outbox`, `worker/logs` and `worker/.timings.json` with their sizes and asks y/N (`--dry-run` only lists, `--yes` does not ask). It never touches `worker/.env` or anything outside `worker/`.
 
 ### 8. Check list for the owner
 
