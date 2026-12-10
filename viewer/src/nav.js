@@ -221,7 +221,9 @@ export class Nav {
     }
     for (let j = 0; j < G.gh; j++) for (let i = 0; i < G.gw; i++) {
       const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
-      if (!this.indoor(px, py) && !plan.doors.some((d) => inR(px, py, d.rect, 0.05))) G.blocked[j * G.gw + i] = 1;
+      // indoors: a room, a door, or a strip between two rooms no wider than a wall (a wall the trace left out: Nav.move lets you
+      // through there, so tap-to-walk and the room buttons must too); never off the slab
+      if (!inR(px, py, H) || (!this.indoor(px, py, 0.36) && !plan.doors.some((d) => inR(px, py, d.rect, 0.05)))) G.blocked[j * G.gw + i] = 1;
     }
     const e = plan.meta.entry || Object.values(plan.views)[0].pos, s0 = G.nearestFree(e[0], e[1], 2.0) || e;
     G.keepConnected(s0[0], s0[1]);
@@ -284,7 +286,7 @@ export class Nav {
     if (this.steps && inR(x, y, this.steps)) return gz * clamp01((x - this.steps[0]) / (this.steps[2] - this.steps[0]));
     return this.indoor(x, y) ? 0 : gz;
   }
-  indoor(x, y) { for (const r of this.plan.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return true; return false; }
+  indoor(x, y, pad = 0.12) { for (const r of this.plan.rooms) for (const q of r.rects) if (inR(x, y, q, pad)) return true; return false; }
   heightB(x, y) {
     const s = this.bs, fz = s.fz, rel = (r, t) => r.h0 + (r.h1 - r.h0) * clamp01(t);
     const sr = s.south.rect, lr = s.landing.rect, fr = s.flight.rect, pr = s.plat;

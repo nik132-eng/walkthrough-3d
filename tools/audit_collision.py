@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 from shapely.geometry import LineString, Point, box
-from shapely.ops import nearest_points, unary_union
+from shapely.ops import unary_union
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 R = 0.3
@@ -61,6 +61,20 @@ def on_end(r, p, tol=1e-3):
     return abs(p.y - r[1]) < tol or abs(p.y - r[3]) < tol
 
 
+def rect_nearest(a, b):
+    """Closest points of two axis-aligned rects, in the middle of the overlap where their extents overlap."""
+    def axis(a0, a1, b0, b1):
+        if a1 < b0:
+            return a1, b0
+        if b1 < a0:
+            return a0, b1
+        m = (max(a0, b0) + min(a1, b1)) / 2
+        return m, m
+    px, qx = axis(a[0], a[2], b[0], b[2])
+    py, qy = axis(a[1], a[3], b[1], b[3])
+    return Point(px, py), Point(qx, qy)
+
+
 def room_of(plan, x, y, pad=0.05):
     for r in plan["rooms"]:
         for q in r["rects"]:
@@ -86,14 +100,12 @@ def exact(plan):
             d = pa.distance(pb)
             if d < 1e-4 or d > 2.6:
                 continue
-            p, q = nearest_points(pa, pb)
+            p, q = rect_nearest(ra, rb)
             v = (q.x - p.x, q.y - p.y)
             along = lambda r: abs(v[0] * long_axis(r)[0] + v[1] * long_axis(r)[1]) >= 0.7 * d
             if not ((on_end(ra, p) and along(ra)) or (on_end(rb, q) and along(rb))):
                 continue                                          # parallel faces across a room or corridor: not a gap
-            bridge = LineString([p, q]).buffer(0.02, cap_style=2)
-            rest = bridge.difference(U)
-            if rest.area < 0.02 * bridge.area:                    # something else fills it (a door, another piece)
+            if LineString([p, q]).difference(U).length < 0.5 * d:   # something else fills it (a door, another piece)
                 continue
             mx, my = (p.x + q.x) / 2, (p.y + q.y) / 2
             if d < 2 * R:
@@ -148,7 +160,7 @@ def exact(plan):
         for st in plan.get("stairs", []):
             for run in st["runs"]:
                 solid.append(box(*run["rect"]))
-        free = slabs.difference(unary_union(solid)).buffer(-R + 0.005)
+        free = slabs.difference(unary_union(solid)).buffer(-(R + 0.02))   # the path grid keeps R + 2 cm (nav.js)
         parts = list(getattr(free, "geoms", [free]))
         e = Point(*plan["meta"]["entry"])
         home = min(parts, key=lambda g: g.distance(e)) if parts else None

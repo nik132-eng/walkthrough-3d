@@ -283,7 +283,9 @@ for (const d of plan.doors) {
   // straight through, both ways, from 0.25 m past the walker radius on each side
   const off = deep / 2 + R + 0.25, ux = horiz ? 0 : 1, uy = horiz ? 1 : 0;
   let pass = false, tried = 0;
-  for (const sgn of [1, -1]) {
+  const outer = SLABS && (!onSlab(cx + ux * (deep / 2 + 0.05), cy + uy * (deep / 2 + 0.05)) || !onSlab(cx - ux * (deep / 2 + 0.05), cy - uy * (deep / 2 + 0.05)));
+  rec.exterior = !!outer;                               // a door on the slab edge: the house ends there (no stepping off the plinth)
+  for (const sgn of outer ? [] : [1, -1]) {
     const sx = cx - ux * off * sgn, sy = cy - uy * off * sgn;
     if (!standable(sx, sy)) continue;
     tried++;

@@ -673,6 +673,20 @@ def verandah(R):
         R.add("planter_" + n, "plant", fe.box(pc + du - size / 2, pc + du + size / 2, 0.24 - size / 2, 0.24 + size / 2), h=h)
 
 
+def porch(R):
+    """A verandah, porch or balcony of any house (the verandah template needs house 1's parapets): a doormat at its door and
+    two planters at the ends of the far side."""
+    V = R.main
+    de = R.entrance_edge("porch")
+    d = de.of_kind("door")[0]
+    dc = (d.lo + d.hi) / 2
+    R.add("mat", "rug", de.box(dc - 0.358, dc + 0.358, 0.053, 0.552), h=0.012, pattern="mat")
+    fe = R.side(V, OPP[de.name])
+    if fe.hi - fe.lo >= 1.6 and min(V[2] - V[0], V[3] - V[1]) >= 1.4:
+        for n, u in (("a", fe.lo + 0.3), ("b", fe.hi - 0.3)):
+            R.add("planter_" + n, "plant", fe.box(u - 0.17, u + 0.17, 0.06, 0.4), h=1.0)
+
+
 def wash(R):
     """Washing machine in the corner of the door wall away from the door, wash platform along the opposite wall beside it,
     a clothes line along the door wall, a floor drain past the platform and a bucket in the far corner."""
@@ -696,7 +710,7 @@ def wash(R):
     R.add("bucket", "bucket", se.box(ba, bb, 0.076, 0.379), h=0.32)
 
 
-TEMPLATES = dict(bedroom=bedroom, living=living, kitchen=kitchen, dining=dining, toilet=toilet, pooja=pooja, wash=wash, lobby=lobby, verandah=verandah)
+TEMPLATES = dict(bedroom=bedroom, living=living, kitchen=kitchen, dining=dining, toilet=toilet, pooja=pooja, wash=wash, lobby=lobby, verandah=verandah, porch=porch)
 
 
 def furnish(plan, program, overrides=None):

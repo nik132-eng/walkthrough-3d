@@ -34,7 +34,7 @@ PROGRAM = {
     "pooja": [[("pooja", {})]],
     "wash": [[("wash", {})]],
     "lobby": [],
-    "verandah": [[("verandah", {})]],
+    "verandah": [[("porch", {})]],              # furnish.verandah is house 1's (its parapets): KeyError on any other house
     "other": [],
 }
 STYLE_IDS = {"warm": "warm", "cool": "cool", "natural": "earthy", "earthy": "earthy"}
@@ -387,6 +387,22 @@ def _blockers(plan, room_id):
     """Solid pieces of a room to drop when it cannot be reached: the template's first, the drawing's only if none."""
     sol = [f for f in plan["furniture"] if f["room"] == room_id and f.get("solid")]
     tpl = {f["id"] for f in sol if not f.get("from_drawing")}
+    # the fewest pieces that open the way: one piece (template first, then the drawing's, nearest the room's doors first),
+    # else every template piece, else everything
+    import check_paths
+    doors = [((d["rect"][0] + d["rect"][2]) / 2, (d["rect"][1] + d["rect"][3]) / 2) for d in plan["doors"]]
+    near = lambda f: min((math.dist((f["x"], f["y"]), p) for p in doors), default=0.0)
+    order = sorted(sol, key=lambda f: (f.get("from_drawing", False), near(f)))
+    keep = plan["furniture"]
+    try:
+        for f in order[:12]:
+            plan["furniture"] = [g for g in keep if g["id"] != f["id"]]
+            check_paths.plan = plan
+            res, ok = check_paths.check(0.68)
+            if ok and res.get(room_id):
+                return {f["id"]}
+    finally:
+        plan["furniture"] = keep
     return tpl or {f["id"] for f in sol}
 
 

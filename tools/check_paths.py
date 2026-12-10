@@ -50,6 +50,12 @@ def check(width):
                 r[1] = st["headroom_block_from_y"]
             d.rectangle([c(r[0], OX), c(r[1], OY), c(r[2], OX), c(r[3], OY)], fill=255)
     blocked = np.array(img) > 0
+    if entry and plan.get("floor_slabs"):      # SaaS house: the viewer fences the walker to the floor slab (no stepping off the
+        on = Image.new("L", (W, H), 0)         # plinth), so a path round the outside of the house does not count
+        do = ImageDraw.Draw(on)
+        for q in plan["floor_slabs"]:
+            do.rectangle([c(q[0], OX), c(q[1], OY), c(q[2], OX) - 1, c(q[3], OY) - 1], fill=255)
+        blocked |= np.array(on) == 0
     dist = ndimage.distance_transform_edt(~blocked) * CELL
     free = dist >= width / 2 - 1e-6
     lab, _ = ndimage.label(free)
