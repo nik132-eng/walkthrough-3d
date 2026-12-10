@@ -176,6 +176,10 @@ def furniture(plan, log=print, drawn=None):
         for chain in chains:
             try:
                 placed = furnish.furnish(plan, {r["id"]: [(t, prefix, o) for t, o in chain]}, {})
+                flat = [f["id"] for f in placed if not (f["w"] > 0.01 and f["d"] > 0.01)]
+                if flat:                            # a template squeezed past its limits in a tiny room
+                    placed = None
+                    raise ValueError(f"pieces of no size: {', '.join(flat[:4])}")
                 break
             except Exception as e:                  # a template that cannot cope with this room's shape (e.g. an
                 errs.append(f"{type(e).__name__}: {e}")   # auto-traced draft) leaves the room empty, not the build failed
@@ -459,7 +463,25 @@ def complete(plan, S, preset=None, log=print):
     furniture(plan, log, drawn_furniture(plan, S, log))
     free_views(plan)
     plan["collision"] = collision(plan, build_plan)
+    plan["meta"].setdefault("warnings", []).extend(owner_warnings(plan))
     return plan
+
+
+def owner_warnings(plan):
+    """What the owner should look at in the trace: rooms no door opens into, no front door, rooms a walker cannot reach."""
+    import check_paths
+    out = []
+    for r in plan["rooms"]:
+        if not any(room_at(plan, *p) is r for d in plan["doors"] for p in door_sides(d, 0.5)):
+            out.append(f"room {r['id']} ({r['name']}) has no door: add one in the trace or the walker only sees it from outside")
+    if plan["meta"].get("entry_door") is None:
+        out.append("no door to the outside: the walk starts inside the first room")
+    check_paths.plan = plan
+    res, ok = check_paths.check(0.68)
+    bad = [k for k, v in res.items() if not v]
+    if bad or not ok:
+        out.append(f"rooms a 0.68 m walker cannot reach from the entry: {', '.join(bad) or 'all (the entry is blocked)'}")
+    return out
 
 
 def _rect_nearest(a, b):

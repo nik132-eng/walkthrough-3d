@@ -419,7 +419,8 @@ function readHash() {
     if (f) { S.level = lvl; S.x = f[0]; S.y = f[1]; S.yaw = p[2]; S.pitch = Math.max(-1.2, Math.min(1.2, p[3])); S.h = nav.height(f[0], f[1], S); }
   } else {
     const v = plan.views.living || Object.values(plan.views)[0];
-    S.x = v.pos[0]; S.y = v.pos[1]; S.yaw = Math.atan2(-(v.look[0] - v.pos[0]), -(v.look[1] - v.pos[1]));
+    const f = nav.nearestFree(v.pos[0], v.pos[1], 3, 'g') || v.pos;    // never start inside furniture (a free view is kept as is)
+    S.x = f[0]; S.y = f[1]; S.yaw = Math.atan2(-(v.look[0] - v.pos[0]), -(v.look[1] - v.pos[1]));
   }
   if (q.get('m') === 'evening' && lmInfo.evening) S.mode = 'evening';
   const o = (q.get('o') || '').split(',').map(Number);

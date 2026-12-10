@@ -29,7 +29,7 @@ R = 0.3
 BODY = (0.3, 1.75)
 ERRORS = ("leak", "inside", "outside", "camera", "spawn", "stair", "unreachable", "door_blocked", "window", "low_wall",
           "high_wall")
-WARNINGS = ("seam", "opening", "exterior_opening", "door_narrow", "door_leaf")
+WARNINGS = ("ghost", "seam", "opening", "exterior_opening", "door_narrow", "door_leaf")
 
 
 def blocking(plan):
@@ -255,7 +255,7 @@ def overlay(plan, findings, path, px=70):
     for dd in plan["doors"]:
         d.rectangle(Q(dd["rect"]), fill=(60, 200, 90) if dd["state"] != "closed" else (20, 110, 40))
         d.line([P(*dd["hinge"]), P(*dd["leaf_end"])], fill=(0, 120, 50), width=2)
-    col = {"leak": (230, 0, 0), "inside": (255, 140, 0), "outside": (150, 0, 200), "camera": (230, 0, 200), "spawn": (255, 140, 0),
+    col = {"leak": (230, 0, 0), "inside": (255, 140, 0), "ghost": (255, 200, 120), "outside": (150, 0, 200), "camera": (230, 0, 200), "spawn": (255, 140, 0),
            "door_blocked": (220, 190, 0), "door_narrow": (220, 190, 0), "door_leaf": (220, 190, 0), "seam": (140, 0, 0),
            "opening": (0, 190, 200), "exterior_opening": (0, 120, 200), "stair": (150, 0, 200), "unreachable": (90, 90, 90),
            "window": (230, 0, 0), "low_wall": (230, 0, 0), "high_wall": (230, 0, 0)}

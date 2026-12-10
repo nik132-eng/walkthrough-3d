@@ -66,6 +66,8 @@ for (const f of plan.furniture || []) {
 }
 const SLABS = generic ? plan.floor_slabs : null;     // the original house has its own plot/basement rules (audit_nav.mjs)
 const WALLISH = new Set(['wall', 'window', 'door', 'leaf']);
+// a wall piece is a leak; a solid piece an error; a piece the plan marks not solid (a floor lamp) only a warning ('ghost')
+const clsOf = (s) => (WALLISH.has(s.kind) ? 'leak' : s.soft ? 'ghost' : 'inside');
 
 // ------------------------------------------------------------------ geometry helpers
 const inside = (x, y, r, e = EPS) => x > r[0] + e && x < r[2] - e && y > r[1] + e && y < r[3] - e;
@@ -132,7 +134,7 @@ function checkMove(ax, ay, bx, by, probe) {
     const s = solids[k];
     const into = solidInside(bx, by, s), thru = !into && crosses(ax, ay, bx, by, s);
     if (into || thru) {
-      const cls = WALLISH.has(s.kind) ? 'leak' : 'inside';
+      const cls = clsOf(s);
       report(cls, s.kind, bx, by, `${probe}: walker centre ${thru ? 'passed through' : 'inside'} ${s.kind} ${s.id}`, s.id);
     } else if (s.tall && WALLISH.has(s.kind)) {
       const d = solidDist(bx, by, s);
@@ -145,8 +147,10 @@ function checkMove(ax, ay, bx, by, probe) {
 // drive the walker like main.js: one Nav.move per frame
 function drive(st, dx, dy, probe) {
   const ax = st.x, ay = st.y;
+  const was = (st.level || 'g') + !!st.onStair;
   nav.move(st, dx, dy);
-  checkMove(ax, ay, st.x, st.y, probe);
+  // house 1's basement and stair (the walker is up on a flight, above the dining chairs under it): audit_nav.mjs covers them
+  if (was === 'gfalse' && (st.level || 'g') === 'g' && !st.onStair) checkMove(ax, ay, st.x, st.y, probe);
 }
 
 // ------------------------------------------------------------------ probes
@@ -208,7 +212,7 @@ for (const [label, p] of starts) {
 // ------------------------------------------------------------------ spawn points
 function spawnCheck(label, x, y) {
   for (const s of solids) {
-    if (solidInside(x, y, s)) { report(WALLISH.has(s.kind) ? 'leak' : 'inside', s.kind, x, y, `${label}: starts inside ${s.kind} ${s.id}`, s.id); return; }
+    if (solidInside(x, y, s)) { report(clsOf(s), s.kind, x, y, `${label}: starts inside ${s.kind} ${s.id}`, s.id); return; }
     const d = solidDist(x, y, s);
     if (d < R - 0.02) report('spawn', s.kind, x, y, `${label}: starts ${d.toFixed(2)} m from ${s.kind} ${s.id} (overlaps the walker)`, s.id);
   }
@@ -232,7 +236,7 @@ for (let k = 0; k < G.gw * G.gh; k++) {
   if (G.blocked[k]) continue;
   freeCells++;
   const [x, y] = G.cellPos(k);
-  for (const i of near(x, y)) { const s = solids[i]; if (solidInside(x, y, s)) report(WALLISH.has(s.kind) ? 'leak' : 'inside', s.kind, x, y, `path grid: walkable cell inside ${s.kind} ${s.id} (tap-to-walk can put you there)`, s.id); }
+  for (const i of near(x, y)) { const s = solids[i]; if (solidInside(x, y, s)) report(clsOf(s), s.kind, x, y, `path grid: walkable cell inside ${s.kind} ${s.id} (tap-to-walk can put you there)`, s.id); }
   if (SLABS && !onSlab(x, y)) report('outside', 'slab', x, y, 'path grid: walkable cell off the floor slab');
 }
 const rooms = {};
@@ -313,7 +317,7 @@ if (generic) for (const st of plan.stairs || []) for (const run of st.runs) {
 }
 
 // ------------------------------------------------------------------ out
-const cls = ['leak', 'inside', 'outside', 'camera', 'spawn', 'door', 'stair', 'unreachable'];
+const cls = ['leak', 'inside', 'ghost', 'outside', 'camera', 'spawn', 'door', 'stair', 'unreachable'];
 const out = {
   plan: planPath, generic, radius: R, camera_need_m: Math.round(CAM_NEED * 1000) / 1000,
   min_eye_to_wall_m: Math.round(minWall * 1000) / 1000, min_eye_to_wall_at: minWallAt,

@@ -17,6 +17,7 @@ usage: build_plan.py                                  plan_src.py -> data/plan.j
 import argparse
 import json
 import math
+import os
 import pathlib
 import sys
 
@@ -426,17 +427,27 @@ def main(argv):
     if a.base and not a.src:
         ap.error("--base needs --src")
     if a.src:
-        use_json(a.src, a.base)
+        try:
+            use_json(a.src, a.base)
+        except (ValueError, KeyError, TypeError) as e:     # a bad trace: say why, write nothing
+            print(f"error: {e}", file=sys.stderr)
+            return 2
     GEOMETRY_ONLY = a.geometry_only or not (S.STAIR and S.VERANDAH and S.EXT_STAIR and S.SITE and getattr(S, "HAS_BASEMENT", True))
     plan = build()
     generic = GEOMETRY_ONLY and not a.geometry_only
     if generic:                              # a new house: derive the design from the geometry (tools/generic_plan.py)
         import generic_plan
+        import plan_src_json
+        plan["meta"]["warnings"] = list(getattr(plan_src_json.load, "warnings", []))
         generic_plan.complete(plan, S, a.style)
         GEOMETRY_ONLY = False
+        for w in plan["meta"]["warnings"]:
+            print(f"warning: {w}")
     out = pathlib.Path(a.out) if a.out else ROOT / "data/plan.json"
     out.parent.mkdir(exist_ok=True, parents=True)
-    out.write_text(json.dumps(plan, indent=1))
+    tmp = out.with_name(out.name + ".tmp")   # never leave a half-written plan.json behind
+    tmp.write_text(json.dumps(plan, indent=1))
+    os.replace(tmp, out)
     if not a.src and not a.out:              # keep the JSON copy of plan_src.py in step (CI: plan_src_to_json.py --check)
         import plan_src_to_json
         (ROOT / "data/plan_src.json").write_text(plan_src_to_json.text())
@@ -458,4 +469,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

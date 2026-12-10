@@ -202,7 +202,7 @@ export class Nav {
     this.ground = segs;
     this.st = null; this.stair = []; this.steps = null;
     this.plot = H;
-    const c = 0.1, ox = H[0] - 0.25, oy = H[1] - 0.25;
+    const c = 0.05, ox = H[0] - 0.25, oy = H[1] - 0.25;          // 5 cm: a 0.7 m gap between a door leaf and a table stays passable
     const G = (this.G = new Grid(ox, oy, Math.ceil((H[2] - H[0] + 0.5) / c), Math.ceil((H[3] - H[1] + 0.5) / c), c));
     const pad = this.R + 0.02;
     for (const s of segs) {
