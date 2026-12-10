@@ -14,5 +14,7 @@ blender/out/
 worker/jobs/
 worker/outbox/
 worker/logs/
+worker/.timings.json
+worker/.timings.tmp
 worker/.env
 !worker/.env.example

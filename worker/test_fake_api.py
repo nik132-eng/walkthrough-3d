@@ -385,6 +385,8 @@ def main():
     if not REAL:
         extra(api, work, trace)
 
+    clean_checks()
+
     # 8. a short token is refused by the worker itself
     os.environ["WORKER_TOKEN"] = "short"
     try:
@@ -556,6 +558,64 @@ def progress_checks():
     check("terminal (old redraw reproduced): an 80-column terminal wrapped it and kept leftovers", len(t_old.screen()) > 1)
     import shutil
     shutil.rmtree(tmp, ignore_errors=True)
+
+
+def clean_checks():
+    """worker/clean.py (worker/start.sh --clean) on a stand-in worker folder: lists sizes, --dry-run deletes nothing,
+    'N' deletes nothing, --yes deletes only its own targets; worker/.env, the scripts and a symlinked folder's target stay."""
+    import contextlib
+    import io
+    import subprocess
+    import clean as C
+    root = pathlib.Path(tempfile.mkdtemp(prefix="clean-"))
+    wk, outside = root / "worker", root / "outside"
+    for d in ("jobs/j1/out", "outbox/j2/bundle", "logs"):
+        (wk / d).mkdir(parents=True)
+    outside.mkdir()
+    (wk / "jobs/j1/out/scene.blend").write_bytes(b"b" * 300_000)
+    (wk / "outbox/j2/bundle/house.glb").write_bytes(b"g" * 2000)
+    (wk / "logs/a.log").write_text("log")
+    (wk / ".timings.json").write_text("{}")
+    (wk / ".env").write_text("WORKER_TOKEN=secret-not-to-delete")
+    (wk / "run.py").write_text("# script")
+    (outside / "keep.txt").write_text("outside worker/")
+    (wk / "jobs/link").symlink_to(outside, target_is_directory=True)
+    old = C.WORKER
+    C.WORKER = wk
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = C.main(["--dry-run"])
+        out = buf.getvalue()
+        check("clean --dry-run: lists jobs, outbox, logs, timings with sizes and a total; deletes nothing",
+              rc == 0 and "worker/jobs/" in out and "293.0 kB" in out and "worker/outbox/" in out and "worker/.timings.json" in out
+              and "in all" in out and "Dry run" in out and (wk / "jobs/j1/out/scene.blend").exists(), out)
+        import builtins
+        real_input = builtins.input
+        builtins.input = lambda _p="": "n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = C.main([])
+        builtins.input = real_input
+        check("clean: answering N deletes nothing", rc == 1 and (wk / "logs/a.log").exists())
+        with contextlib.redirect_stdout(io.StringIO()) as buf2:
+            rc = C.main(["--yes"])
+        check("clean --yes: its targets go; worker/.env, scripts and a symlinked folder's target outside worker/ stay",
+              rc == 0 and not any((wk / n).exists() for n in ("jobs", "outbox", "logs", ".timings.json"))
+              and (wk / ".env").read_text().startswith("WORKER_TOKEN") and (wk / "run.py").exists()
+              and (outside / "keep.txt").exists() and "freed" in buf2.getvalue(), sorted(os.listdir(wk)))
+        try:
+            C.remove(wk / ".env")
+            refused = False
+        except RuntimeError:
+            refused = True
+        check("clean: refuses to delete worker/.env or anything not on its list", refused and (wk / ".env").exists())
+    finally:
+        C.WORKER = old
+    r = subprocess.run(["bash", str(ROOT / "worker/start.sh"), "--clean", "--dry-run"], capture_output=True, text=True, timeout=60, cwd=ROOT)
+    check("start.sh --clean --dry-run runs worker/clean.py (lists, deletes nothing)", r.returncode == 0
+          and ("Dry run" in r.stdout or "Nothing to clean" in r.stdout), (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+    import shutil
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def extra(api, work, trace):
