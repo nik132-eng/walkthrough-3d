@@ -22,7 +22,9 @@ Nothing heavy (no Blender, no image processing) ever runs on the site. That is w
 1. **File storage** (Blob). One house is about 7 MB (Alkesh bundle: 6.77 MB) up to the 30 MB budget. Every extra
    *version* of a house keeps its own files. So: storage = houses x versions x size.
    Controls: "Delete old builds" (keeps only the live version), "Delete project", a storage total per project and for
-   the site, and the env caps `MAX_PROJECTS_TOTAL` and `MAX_STORAGE_MB` (task in progress, see STATE.md).
+   the site, and the env caps `MAX_PROJECTS_TOTAL` and `MAX_STORAGE_MB` (done 2026-12-10; unset = no cap; checked on
+   project creation, image upload and build queueing). The storage totals come from listing the Blob store (one `list`
+   call per 1000 files, cached 2 minutes per server process); check in the Blob dashboard how list calls are counted.
 2. **Download traffic.** Files are private, so the site streams them through a function
    (`/api/h/<slug>/asset/...`); the Vercel docs say private blobs are served through your functions. Members get a
    1-year browser cache (`max-age=31536000, immutable`) so a house is downloaded once per phone. Open and
@@ -30,7 +32,8 @@ Nothing heavy (no Blender, no image processing) ever runs on the site. That is w
    costly case. If traffic becomes a problem: give Open links a short private cache (for example 10 minutes),
    or serve from a public Blob store with unguessable file names.
 3. **Function time and calls.** The worker polls every 15 s only while it runs (`--loop`); `--drain` asks once, runs
-   the jobs, and stops. Progress is sent about once a minute. Uploads go one file at a time, each file at most
+   the jobs, and stops. Progress rides on the heartbeat: about once a minute, plus once per step start (at most one
+   per 10 s). The project page polls every 5 s only while a job is queued or running, every 30 s otherwise. Uploads go one file at a time, each file at most
    4.4 MB (the request-size limit of functions: check the current number in the Vercel limits page).
 4. **Database size and hours** (Neon free plan: check the console). Rows are tiny; the audit log grows with every
    page view of an Open link. Prune it (for example keep 90 days).
