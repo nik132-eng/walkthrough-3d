@@ -68,6 +68,12 @@ def check(width):
         vx, vy = plan["views"][room["id"]]["pos"]
         sub = lab[int(c(vy - 0.4, OY)):int(c(vy + 0.4, OY)) + 1, int(c(vx - 0.4, OX)):int(c(vx + 0.4, OX)) + 1]
         res[room["id"]] = bool(start and (sub == start).any())
+        if entry and res[room["id"]]:        # SaaS: and a walker can stand somewhere in the room, not only in its doorway
+            inside = np.zeros_like(free)     # (tools/audit_collision.py calls a room unreachable under 0.3 m2)
+            for q in room["rects"]:
+                inside[int(c(q[1], OY)):int(c(q[3], OY)), int(c(q[0], OX)):int(c(q[2], OX))] = True
+            got = float((inside & (lab == start)).sum()) * CELL * CELL
+            res[room["id"]] = got >= min(0.3, 0.1 * float(inside.sum()) * CELL * CELL)
     return res, start != 0
 
 

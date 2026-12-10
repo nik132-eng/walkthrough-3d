@@ -561,15 +561,22 @@ def fix_leaves(plan, build_plan, log=print):
 
     rects = [q for r in plan["rooms"] for q in r["rects"]]
 
-    def through_wall(a, b):
-        """The leaf would cross a wall or window, or stand outside every room (out of the house)."""
+    def exterior(d):
+        x0, y0, x1, y1 = d["rect"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        ux, uy, half = (1, 0, (x1 - x0) / 2) if x1 - x0 < y1 - y0 else (0, 1, (y1 - y0) / 2)
+        far = half + 0.3
+        return not (in_rects(cx + ux * far, cy + uy * far, rects) and in_rects(cx - ux * far, cy - uy * far, rects))
+
+    def through_wall(a, b, outside_ok=False):
+        """The leaf would cross a wall or window, or stand outside every room (out of the house; an outer door may)."""
         n = max(4, int(math.dist(a, b) / 0.02))
         for k in range(1, n + 1):
             t = k / n
             x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
             if any(q[0] + 0.005 < x < q[2] - 0.005 and q[1] + 0.005 < y < q[3] - 0.005 for q in walls):
                 return True
-            if t >= 0.2 and not in_rects(x, y, rects, 0.06):
+            if t >= 0.2 and not outside_ok and not in_rects(x, y, rects, 0.06):
                 return True
         return False
 
@@ -585,12 +592,13 @@ def fix_leaves(plan, build_plan, log=print):
     for _ in range(3):
         if best[0] == 0:
             break
+        before = best
         for d in plan["doors"]:
             if d["state"] == "closed":
                 continue
             here = (list(d["hinge"]), list(d["leaf_end"]))
             for a, b in leaf_options(d)[1:]:
-                if through_wall(a, b):
+                if through_wall(a, b, exterior(d)):
                     continue
                 d["hinge"], d["leaf_end"] = a, b
                 s = score()
@@ -601,10 +609,38 @@ def fix_leaves(plan, build_plan, log=print):
             d["hinge"], d["leaf_end"] = here
             if best[0] == 0:
                 break
+        if best == before:
+            best = turn_pair(plan, best, score, lambda d, o: through_wall(*o, exterior(d)), turned)
+            if best == before:
+                break
     plan["collision"] = collision(plan, build_plan)
     if turned:
         log(f"doors: turned the open leaf of {', '.join(sorted(set(turned)))} so it does not shut a room off")
     return turned
+
+
+def turn_pair(plan, best, score, through_wall, turned):
+    """Two leaves that together close a small hall (a front door and a side door both swinging in) and that neither
+    alone can open: try both turned at once, for leaves less than 0.9 m apart. Returns the new best score."""
+    from shapely.geometry import LineString
+    open_ = [d for d in plan["doors"] if d["state"] != "closed"]
+    seg = {d["id"]: LineString([d["hinge"], d["leaf_end"]]) for d in open_}
+    for i, d in enumerate(open_):
+        for e in open_[i + 1:]:
+            if seg[d["id"]].distance(seg[e["id"]]) > 0.9:
+                continue
+            here_d, here_e = (d["hinge"], d["leaf_end"]), (e["hinge"], e["leaf_end"])
+            od = [o for o in leaf_options(d)[1:] if not through_wall(d, o)]
+            oe = [o for o in leaf_options(e)[1:] if not through_wall(e, o)]
+            for a in od:
+                for b in oe:
+                    (d["hinge"], d["leaf_end"]), (e["hinge"], e["leaf_end"]) = a, b
+                    s = score()
+                    if s < best:
+                        turned += [d["id"], e["id"]]
+                        return s
+            (d["hinge"], d["leaf_end"]), (e["hinge"], e["leaf_end"]) = here_d, here_e
+    return best
 
 
 BODY = (0.3, 1.75)      # a wall felt by the walker: its top above 0.3 m and its bottom below eye height + 0.15 m
