@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { storageCapError } from "@/lib/quota";
 import { getFile, putFile } from "@/lib/storage";
 import { LIMITS } from "@/lib/trace/model";
 import { ensureTrace, guard, json } from "@/lib/trace/server";
@@ -33,6 +34,8 @@ export async function PUT(req: Request, { params }: Ctx) {
   if (body === null) return json({ error: `Image must be at most ${LIMITS.imageBytes} bytes` }, 413);
   const k = imageKind(body);
   if (!k) return json({ error: "PNG, JPEG or WebP only" }, 415);
+  const full = await storageCapError(body.byteLength);
+  if (full) return json({ error: full }, 507);
   const key = `traces/${houseId}/v${g.version}/plan.${k}`;
   await putFile(key, toArrayBuffer(body));
   await ensureTrace(houseId, g.version, g.user.id);

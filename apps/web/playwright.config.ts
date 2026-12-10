@@ -36,5 +36,12 @@ export default defineConfig({
     env: { ...env, ALLOW_SIGNUP: "" },
     timeout: 120_000,
     reuseExistingServer: false,
+  }, {
+    // the same build and database with the free-tier caps on and already reached (tests/progress-storage.spec.ts)
+    command: "npx next start --port 3104",
+    url: "http://localhost:3104/login",
+    env: { ...env, MAX_PROJECTS_TOTAL: "1", MAX_STORAGE_MB: "0.0001" },
+    timeout: 120_000,
+    reuseExistingServer: false,
   }],
 });

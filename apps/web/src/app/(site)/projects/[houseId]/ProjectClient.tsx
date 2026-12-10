@@ -5,25 +5,25 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inferRoomType, ROOM_TYPES, type PlanSrc, type RoomType } from "@/lib/trace/model";
 import type { Intake, TraceSummary } from "@/lib/project";
+import { fmtBytes, statusView, type JobProgress } from "@/lib/jobstatus";
 
 const Preview3D = dynamic(() => import("@/app/(tool)/admin/trace/[houseId]/Preview3D"), { ssr: false, loading: () => <p className="muted">Loading 3D…</p> });
 
-type Job = { id: string; version: number; status: string; message: string | null; attempts: number; updatedAt: string } | null;
+type Job = { id: string; version: number; status: string; message: string | null; attempts: number; updatedAt: string;
+  progress: JobProgress | null; heardAgoSec: number; progressAgoSec: number | null } | null;
 type TraceJob = { id: string; version: number; status: string; message: string | null; updatedAt: string; summary: TraceSummary | null } | null;
 type Props = {
   id: string; name: string; slug: string; version: number; frozen: boolean; activeVersion: number;
   hasImage: boolean; hasExterior: boolean; doc: PlanSrc | null; intake: Intake | null; viewers: string[];
   shareMode: Mode; shareUsername: string | null;
+  /** bytes stored for this project (all versions, plan images, photo) and the built versions besides the live one */
+  storageBytes: number | null; oldBuilds: number;
 };
 type Mode = "PRIVATE" | "OPEN" | "CREDENTIALS";
 const MODE_TEXT: Record<Mode, string> = {
   PRIVATE: "Private link: only people you invited can view",
   OPEN: "Open link: anyone with the link can view",
   CREDENTIALS: "Link with username and password",
-};
-const LABEL: Record<string, string> = {
-  QUEUED: "Queued: waiting for a build machine", BUILDING: "Building the 3D model", LIGHTING: "Lighting (baking light and shadow)",
-  PACKING: "Packing for phones", REVIEW: "Built; waiting for a final check", READY: "Ready", FAILED: "Failed",
 };
 const ACTIVE = ["QUEUED", "BUILDING", "LIGHTING", "PACKING", "REVIEW"];
 const TRACE_LABEL: Record<string, string> = {
@@ -72,11 +72,20 @@ export default function ProjectClient(p: Props) {
     const key = j.trace ? `${j.trace.id}:${j.trace.status}` : null;
     if (lastTrace.current && key !== lastTrace.current && j.trace?.status === "READY") router.refresh();
     lastTrace.current = key;
+    return Boolean((j.job && ACTIVE.includes(j.job.status)) || (j.trace && ["QUEUED", "BUILDING"].includes(j.trace.status)));
   }, [api, router]);
+  // every 5 s while something is queued or running (as the last answer said), every 30 s otherwise (fewer requests on
+  // a free host); a build or auto-trace started from this page polls at once (build(), autoTrace())
+  const busy = useRef(true);
   useEffect(() => {
-    void poll();
-    const t = setInterval(() => { if (document.visibilityState === "visible") void poll(); }, 5000);
-    return () => clearInterval(t);
+    let t: ReturnType<typeof setTimeout>;
+    let stop = false;
+    const tick = async () => {
+      if (document.visibilityState === "visible") busy.current = (await poll().catch(() => busy.current)) ?? busy.current;
+      if (!stop) t = setTimeout(tick, busy.current ? 5000 : 30000);
+    };
+    void tick();
+    return () => { stop = true; clearTimeout(t); };
   }, [poll]);
 
   async function upload(url: string, file: File | undefined, done: () => void, what: string) {
@@ -100,15 +109,36 @@ export default function ProjectClient(p: Props) {
     if (replace && !window.confirm("Replace your current trace with an automatic draft? Your walls, doors, windows and rooms will be overwritten.")) return;
     const r = await fetch(`${api}/autotrace`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ replace }) });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { setMsg("Auto-trace queued"); void poll(); } else setMsg(`Auto-trace: ${j.error ?? r.status}`);
+    if (r.ok) { setMsg("Auto-trace queued"); busy.current = true; void poll(); } else setMsg(`Auto-trace: ${j.error ?? r.status}`);
   }
 
   async function build() {
     setProblems([]);
     const r = await fetch(`${api}/build`, { method: "POST" });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { setMsg("Build queued"); void poll(); }
+    if (r.ok) { setMsg("Build queued"); busy.current = true; void poll(); }
     else { setMsg(`Build: ${j.error ?? r.status}`); setProblems(j.details ?? []); }
+  }
+
+  const [pruning, setPruning] = useState(false);
+  const [confirmName, setConfirmName] = useState("");
+  async function pruneBuilds() {
+    if (!window.confirm("Delete every old build of this project and keep only the live version? Older versions cannot be opened again.")) return;
+    setPruning(true);
+    const r = await fetch(`${api}/prune`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: true }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    setPruning(false);
+    if (!r?.ok) { setMsg(`Delete old builds: ${j.error ?? r?.status ?? "network error"}`); return; }
+    setMsg(j.removed?.length ? `Deleted old builds v${j.removed.join(", v")}: ${fmtBytes(j.bytes)} freed` : "No old builds to delete");
+    router.refresh();
+  }
+
+  async function deleteProject(e: React.FormEvent) {
+    e.preventDefault();
+    const r = await fetch(api, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmName }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setMsg(`Delete: ${j.error ?? r?.status ?? "network error"}`); return; }
+    window.location.assign(`/projects?deleted=${encodeURIComponent(p.name)}`);
   }
 
   async function newVersion() {
@@ -186,6 +216,7 @@ export default function ProjectClient(p: Props) {
 
   const tracing = Boolean(tjob && ["QUEUED", "BUILDING"].includes(tjob.status));
   const running = Boolean(job && ACTIVE.includes(job.status)) || tracing;
+  const view = job ? statusView({ status: job.status, kind: "BUILD", message: job.message, progress: job.progress ?? null, heardAgoSec: job.heardAgoSec ?? 0, progressAgoSec: job.progressAgoSec ?? null }) : null;
   const hasContent = Boolean(p.doc && (p.doc.walls.length || p.doc.doors.length || p.doc.windows.length || rooms.length || p.doc.editor?.scale));
   const ts = tjob?.summary;
   const stats = p.doc ? `${p.doc.walls.length} walls · ${p.doc.doors.length} doors · ${p.doc.windows.length} windows · ${rooms.length} rooms${p.doc.editor?.scale ? "" : " · scale not set"}` : "nothing traced yet";
@@ -291,9 +322,14 @@ export default function ProjectClient(p: Props) {
         <p><button type="button" onClick={build} disabled={Boolean(running)}>Build my walkthrough</button></p>
       )}
       {problems.length > 0 && <ul className="err">{problems.map((x) => <li key={x}>{x}</li>)}</ul>}
-      <p data-testid="job-status">
-        {job ? <>Build v{job.version}: <strong>{LABEL[job.status] ?? job.status}</strong>{job.message ? <span className="muted"> · {job.message}</span> : null}</> : "Not built yet."}
-      </p>
+      <div data-testid="job-status" data-tone={view?.tone ?? "none"} aria-live="polite">
+        {job && view ? (
+          <>
+            <p className={view.tone === "stuck" || view.tone === "fail" ? "err" : undefined}>Build v{job.version}: <strong>{view.text}</strong></p>
+            {view.percent !== null && view.tone !== "ok" && <progress max={100} value={view.percent} aria-label="Build progress">{view.percent} %</progress>}
+          </>
+        ) : <p>Not built yet.</p>}
+      </div>
       {live > 0 && <p><a className="button" href={`/h/${p.slug}`}>Open the walkthrough (v{live})</a></p>}
 
       <h2>5. Share</h2>
@@ -345,6 +381,21 @@ export default function ProjectClient(p: Props) {
           <li key={v}>{v} <form style={{ display: "inline" }} onSubmit={(e) => invite(e, true, v)}><button className="quiet" type="submit">Remove</button></form></li>
         ))}</ul>
       )}
+
+      <h2>6. Storage and deleting</h2>
+      <p data-testid="storage">Stored for this project: <strong>{p.storageBytes === null ? "unknown" : fmtBytes(p.storageBytes)}</strong>
+        {" "}<span className="muted">(built versions, plan images and the photo{p.oldBuilds > 0 ? `; ${p.oldBuilds} older build${p.oldBuilds > 1 ? "s" : ""} besides the live one` : ""})</span></p>
+      <p><button type="button" className="quiet" onClick={pruneBuilds} disabled={pruning}>Delete old builds</button>{" "}
+        <span className="muted">Keeps only the live version (and the one you are working on). Older versions cannot be opened again.</span></p>
+      <details className="danger" data-testid="delete-project">
+        <summary>Delete this project</summary>
+        <form onSubmit={deleteProject}>
+          <p>This deletes {p.name} for good: its plan, trace, every build, the walkthrough link and all stored files.
+            {running ? " The build or auto-trace in progress is cancelled." : ""} It cannot be undone.</p>
+          <label>Type the project name to confirm<input name="confirmName" autoComplete="off" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} /></label>
+          <button type="submit" className="danger" disabled={confirmName.trim() !== p.name.trim()}>Delete project for good</button>
+        </form>
+      </details>
     </>
   );
 }

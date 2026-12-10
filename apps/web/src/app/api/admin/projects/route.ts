@@ -2,6 +2,7 @@ import { adminGuard } from "@/lib/admin-server";
 import { db } from "@/lib/db";
 import { slugFor } from "@/lib/project";
 import { readJson } from "@/lib/project-server";
+import { projectCapError } from "@/lib/quota";
 import { emptyDoc } from "@/lib/trace/model";
 import { HOUSE_ID, json } from "@/lib/trace/server";
 
@@ -17,6 +18,8 @@ export async function POST(req: Request) {
   const b = (r.body ?? {}) as { name?: unknown; clientId?: unknown; clientCanEdit?: unknown };
   const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
   if (!name) return json({ error: "Name is required" }, 400);
+  const capped = await projectCapError();
+  if (capped) return json({ error: capped }, 409);
   let clientId: string | null = null;
   if (typeof b.clientId === "string" && b.clientId) {
     const c = HOUSE_ID.test(b.clientId) ? await db.user.findUnique({ where: { id: b.clientId } }) : null;

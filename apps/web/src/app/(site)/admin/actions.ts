@@ -5,6 +5,7 @@ import { SLUG } from "@/lib/access";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ACTIVE } from "@/lib/project";
+import { projectCapError } from "@/lib/quota";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const done = () => revalidatePath("/admin");
@@ -13,6 +14,8 @@ export async function createHouse(f: FormData) {
   await requireAdmin();
   const slug = text(f, "slug"), name = text(f, "name");
   if (!SLUG.test(slug) || slug.length > 60 || !name) throw new Error("Slug: lower-case letters, digits and single dashes. Name is required.");
+  const capped = await projectCapError();
+  if (capped) throw new Error(capped);
   await db.house.create({ data: { slug, name } });
   done();
 }
