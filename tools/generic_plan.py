@@ -474,6 +474,11 @@ def owner_warnings(plan):
     for r in plan["rooms"]:
         if not any(room_at(plan, *p) is r for d in plan["doors"] for p in door_sides(d, 0.5)):
             out.append(f"room {r['id']} ({r['name']}) has no door: add one in the trace or the walker only sees it from outside")
+    walls = [w for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]]
+    for d in plan["doors"]:
+        hit = next((w["id"] for p in door_sides(d, 0.15) for w in walls if in_rects(*p, [w["rect"]], -0.01)), None)
+        if hit:
+            out.append(f"door {d['id']} opens straight onto wall {hit}: a doubled wall in the trace? the door cannot be walked through")
     if plan["meta"].get("entry_door") is None:
         out.append("no door to the outside: the walk starts inside the first room")
     check_paths.plan = plan
@@ -602,11 +607,25 @@ def fix_leaves(plan, build_plan, log=print):
                 return True
         return False
 
+    from shapely.geometry import LineString
+
+    def crossings():
+        """Straight walks through each open door (0.6 m each side of its middle) that another door's leaf cuts."""
+        out = []
+        for d in plan["doors"]:
+            if d["state"] == "closed":
+                continue
+            a, b = door_sides(d, 0.6)
+            out.append((d["id"], LineString([a, b])))
+        return out
+
     def score():
         plan["collision"] = collision(plan, build_plan)
         check_paths.plan = plan
         res, ok = check_paths.check(0.68)
         bad = (0 if ok else 1000) + sum(not v for v in res.values())
+        leaves = [(e["id"], LineString([e["hinge"], e["leaf_end"]])) for e in plan["doors"] if e["state"] != "closed"]
+        bad += sum(any(i != j and w.intersects(l) for j, l in leaves) for i, w in crossings())   # a leaf across another door
         return (bad, -round(check_paths.check.reach_m2, 2)) if bad else (0, 0)   # more floor reached breaks a tie
 
     best = score()
