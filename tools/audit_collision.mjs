@@ -56,7 +56,7 @@ const generic = !plan.basement;
 if (generic) for (const st of plan.stairs || []) for (const run of st.runs) add('stair', `${st.id}/${run.id}`, run.rect, { tall: true });
 // furniture: every solid piece, and a floor-standing piece the house shows (a floor lamp, a plant) even when not marked solid;
 // cloth (curtains), flat things (rugs) and pieces hung on a wall are passable
-const SOFT = new Set(['curtain', 'curtain_rod', 'rug', 'blind', 'drain', 'clothes_rack', 'wall_art', 'slat_panel', 'panel', 'tv', 'ac', 'fan', 'pendant', 'bell']);
+const SOFT = new Set(['curtain', 'curtain_rod', 'rug', 'blind', 'drain', 'clothes_rack', 'wall_art', 'slat_panel', 'panel', 'tv', 'ac', 'fan', 'pendant', 'bell', 'table_lamp', 'wall_light']);
 for (const f of plan.furniture || []) {
   const z0 = f.z0 || 0, z1 = z0 + (f.h || 0);
   if (z1 <= 0.25 || z0 >= BODY[1]) continue;

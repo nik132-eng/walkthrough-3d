@@ -35,7 +35,8 @@ def build_shell(B):
     for q in PLAN["floor_slabs"]:
         solids.append((*q, GZ, 0.0))                            # plinth + floor slab: the house stands on it
     for w in PLAN["walls"]:
-        solids.append((*w["rect"], min(w["z0"], 0.0), w["z1"]))
+        z0 = w["z0"] if w["z0"] > 0.3 else min(w["z0"], 0.0)     # a beam traced as a wall hangs from its z0, not the floor
+        solids.append((*w["rect"], z0, w["z1"]))
     for h in PLAN["headers"]:
         solids.append((*h["rect"], h["z0"], h["z1"]))
     for r in ROOMS:

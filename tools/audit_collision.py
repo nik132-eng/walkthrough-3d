@@ -105,7 +105,10 @@ def exact(plan):
             along = lambda r: abs(v[0] * long_axis(r)[0] + v[1] * long_axis(r)[1]) >= 0.7 * d
             if not ((on_end(ra, p) and along(ra)) or (on_end(rb, q) and along(rb))):
                 continue                                          # parallel faces across a room or corridor: not a gap
-            if LineString([p, q]).difference(U).length < 0.5 * d:   # something else fills it (a door, another piece)
+            line = LineString([p, q])
+            if line.difference(U).length < 0.5 * d:              # something else fills it (another piece)
+                continue
+            if any(line.distance(g) < 0.02 for _, g in doors):    # the gap of a door (its jambs face each other)
                 continue
             mx, my = (p.x + q.x) / 2, (p.y + q.y) / 2
             if d < 2 * R:
@@ -129,11 +132,22 @@ def exact(plan):
         if not rect_ok(w["rect"]):
             c = g.centroid
             add("window", c.x, c.y, f"window {w['id']} has no thickness (rect {w['rect']}): nothing blocks it")
-    # 3. walls the collision list leaves out although the house shows them
+    # 3. walls and windows the collision list leaves out although the house shows them in the body band
+    have = {tuple(round(v, 3) for v in s) for s in plan.get("collision", {}).get("segments", [])}
+    edges = lambda r: [(r[0], r[1], r[2], r[1]), (r[2], r[1], r[2], r[3]), (r[2], r[3], r[0], r[3]), (r[0], r[3], r[0], r[1])]
+    listed = lambda r: all(tuple(round(v, 3) for v in e) in have for e in edges(r))
+    generic = "basement" not in plan
+    for w in plan["windows"]:
+        if generic and rect_ok(w["rect"]) and not listed(w["rect"]):
+            x0, y0, x1, y1 = w["rect"]
+            covered = unary_union([box(*q["rect"]) for q in plan["walls"] if q["z0"] < BODY[1] and q["z1"] > BODY[0] and rect_ok(q["rect"])])
+            if box(*w["rect"]).difference(covered).area > 0.01 * box(*w["rect"]).area:
+                add("window", (x0 + x1) / 2, (y0 + y1) / 2, f"window {w['id']} is not in the collision and no wall runs under it: "
+                                                         f"you walk through the glass")
     for w in plan["walls"]:
         x0, y0, x1, y1 = w["rect"]
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        inc = w["z0"] <= 1.0 and w["z1"] >= 0.5                   # build_plan.collision's rule
+        inc = listed(w["rect"]) if rect_ok(w["rect"]) else True
         if not inc and w["z0"] < BODY[1] and w["z1"] > BODY[0]:
             cls = "high_wall" if w["z0"] > 1.0 else "low_wall"
             add(cls, cx, cy, f"wall {w['id']} z {w['z0']}..{w['z1']} is not in the collision but reaches the body/eye band "
