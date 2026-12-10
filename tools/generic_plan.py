@@ -419,15 +419,23 @@ def _blockers(plan, room_id):
     order = sorted(alls, key=lambda f: (f.get("from_drawing", False), f["room"] != room_id, near(f)))
     keep = plan["furniture"]
     try:
-        for f in order[:24]:
-            plan["furniture"] = [g for g in keep if g["id"] != f["id"]]
+        def opens(ids):
+            plan["furniture"] = [g for g in keep if g["id"] not in ids]
             check_paths.plan = plan
             res, ok = check_paths.check(0.68)
-            if ok and res.get(room_id):
+            return ok and res.get(room_id)
+        for f in order[:24]:
+            if opens({f["id"]}):
                 return {f["id"]}
+        for i, f in enumerate(order[:8]):                     # two pieces together (a wc and its ledge across a door)
+            for g in order[i + 1:8]:
+                if opens({f["id"], g["id"]}):
+                    return {f["id"], g["id"]}
     finally:
         plan["furniture"] = keep
-    return tpl or {f["id"] for f in sol}
+    if tpl or sol:
+        return tpl or {f["id"] for f in sol}
+    return {f["id"] for f in order if not f.get("from_drawing") and near(f) < 1.5}   # the template pieces by the doors
 
 
 def complete(plan, S, preset=None, log=print):
@@ -551,10 +559,17 @@ def fix_leaves(plan, build_plan, log=print):
     import check_paths
     walls = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
 
+    rects = [q for r in plan["rooms"] for q in r["rects"]]
+
     def through_wall(a, b):
-        for t in (0.25, 0.5, 0.75, 1.0):
+        """The leaf would cross a wall or window, or stand outside every room (out of the house)."""
+        n = max(4, int(math.dist(a, b) / 0.02))
+        for k in range(1, n + 1):
+            t = k / n
             x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
-            if any(q[0] + 0.01 < x < q[2] - 0.01 and q[1] + 0.01 < y < q[3] - 0.01 for q in walls):
+            if any(q[0] + 0.005 < x < q[2] - 0.005 and q[1] + 0.005 < y < q[3] - 0.005 for q in walls):
+                return True
+            if t >= 0.2 and not in_rects(x, y, rects, 0.06):
                 return True
         return False
 
