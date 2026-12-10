@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 os.environ.setdefault("WORKER_BACKOFF", "0.01")          # retries in milliseconds, not seconds
 os.environ.setdefault("WORKER_HEARTBEAT", "0.3")
+os.environ["WORKER_TIMINGS"] = os.path.join(tempfile.mkdtemp(prefix="worker-timings-"), ".timings.json")   # never the real one
 sys.path.insert(0, str(ROOT / "worker"))
 sys.path.insert(0, str(ROOT / "tools"))
 import run as W  # noqa: E402
@@ -40,6 +41,8 @@ class Stub:
         self.flaky = {}            # job id -> number of 503/429 answers still to give on uploads
         self.hb = {}               # job id -> heartbeats seen
         self.kill_after_hb = {}    # job id -> fail it "by an admin" at this heartbeat
+        self.delete_after_hb = {}  # job id -> its project is deleted at this heartbeat (the job row vanishes)
+        self.hb_bodies = {}        # job id -> heartbeat bodies (progress)
 
     def add(self, jid, trace, intake=None, image=b"\x89PNG\r\n\x1a\nfake", miss_once=False, kind="BUILD", refuse_trace=False):
         job = {"id": jid, "kind": kind, "houseId": "h_" + jid, "slug": "test-" + jid, "version": 1, "trace": trace,
@@ -90,8 +93,13 @@ class H(BaseHTTPRequestHandler):
         jid, action = parts[3], parts[4] if len(parts) > 4 else ""
         j = STUB.jobs.get(jid)
         running = j and j["status"] in ("BUILDING", "LIGHTING", "PACKING")
+        if action == "heartbeat" and method == "POST" and running and STUB.hb.get(jid, 0) + 1 >= STUB.delete_after_hb.get(jid, 10 ** 9):
+            del STUB.jobs[jid]                                         # the real app: project deleted -> job row gone
+            STUB.events.append(("heartbeat", jid, "deleted"))
+            return self.reply(409, {"error": "No such job", "reason": "deleted"})
         if action == "heartbeat" and method == "POST" and running:
             STUB.hb[jid] = STUB.hb.get(jid, 0) + 1
+            STUB.hb_bodies.setdefault(jid, []).append(json.loads(data or b"{}"))
             if STUB.hb[jid] >= STUB.kill_after_hb.get(jid, 10 ** 9):
                 j["status"], j["error"] = "FAILED", "failed by an admin"
                 running = False
@@ -189,7 +197,10 @@ def fake_build(self):
     for st in ("BUILDING", "LIGHTING", "PACKING"):
         self.notify(st, f"fake {st.lower()}")
         if self.trace.get("sleep") and st == "LIGHTING":      # a long step (stands in for the Blender bake)
-            self.run("bake", [sys.executable, "-c", "import time; time.sleep(60)"])
+            self.order = ["bake_day"]
+            self.progress = W.Progress(self.order, {"bake_day": 30})
+            self.on_progress = getattr(self, "on_progress", None)
+            self.run("bake_day", [sys.executable, "-c", "import time; print('[walk-progress] bake day: group 1/2 fc', flush=True); time.sleep(60)"])
     b = self.dir / "bundle"
     (b / "lm").mkdir(parents=True, exist_ok=True)
     (b / "tex").mkdir(parents=True, exist_ok=True)
@@ -255,6 +266,7 @@ def main():
           pct(l0) == 0 and 2 <= pct(l1) < 60 and pct(l0) < pct(l1) < pct(l2) < 100, (l0, l1, l2))
     check("progress: names the step, n/N and the time left; says so when a step runs long",
           "step 3/5" in l1 and "left" in l1 and "longer than usual" in l3 and W.fmt_dur(3725) == "1h02m", (l1, l3))
+    progress_checks()
     jobs3 = [{"id": "a", "kind": "TRACE", "slug": "alkesh-home", "version": 1}, {"id": "b", "kind": "BUILD", "slug": "new-qqyw", "version": 2}]
     pt = W.plan_text(jobs3, False)
     check("--drain plan: lists every waiting job, its kind, project and a time, and the total",
@@ -262,6 +274,16 @@ def main():
     check("--drain plan: empty queue says so", W.plan_text([], False) == "nothing is waiting")
     st = W.summary_text([{"what": "build", "slug": "x", "ok": True, "sec": 900.0}, {"what": "auto-trace", "slug": "y", "ok": False, "sec": 8.0}])
     check("--drain summary: result and real time per job, totals", "1 of 2 job(s) done" in st and "FAILED" in st and "15m00s" in st, st)
+    import tempfile as _tf
+    _jd = pathlib.Path(_tf.mkdtemp())
+    _J = W.Job(_jd, {"rooms": [1]}, {}, None, fast=True, gpu=False)
+    _J.dir.mkdir(parents=True, exist_ok=True); _J.log_path.write_text("")
+    try:
+        _J.run("plan", [sys.executable, "-c", "import sys;print('error: no walls: trace the walls before building');sys.exit(2)"])
+        _msg = ""
+    except W.JobError as _e:
+        _msg = str(_e)
+    check("a failing step reports its own 'error:' line, not only the exit code", _msg == "plan failed (exit 2): no walls: trace the walls before building", _msg)
     # 3. a good job
     trace = json.loads((ROOT / "tools/fixtures/synth_house.json").read_text())
     STUB.add("job1", trace, {"stylePreset": "cool", "rooms": [{"id": "kitchen", "type": "kitchen"}, {"id": "bedroom", "type": "other"}]})
@@ -373,6 +395,8 @@ def main():
     if not REAL:
         extra(api, work, trace)
 
+    clean_checks()
+
     # 8. a short token is refused by the worker itself
     os.environ["WORKER_TOKEN"] = "short"
     try:
@@ -390,6 +414,218 @@ def main():
         shutil.rmtree(d, ignore_errors=True)
     print(f"test_fake_api: {'ALL PASS' if all(results) else 'FAILED'} ({sum(results)}/{len(results)})" + (" [real pipeline]" if REAL else ""))
     return 0 if all(results) else 1
+
+
+def old_progress_line(order, expect, times, name, elapsed):
+    """worker/run.py's percent before 2026-12-09 (kept here only to show the owner's bug is reproduced, then gone)."""
+    exps = {n: expect.get(n, 30) for n in order}
+    total = sum(exps.values()) or 1
+    done = sum(times.get(n, exps[n]) for n in order[:order.index(name)])
+    got = done + min(elapsed / exps[name], 0.97) * exps[name]
+    return int(100 * got / total)
+
+
+class Term:
+    """A tiny terminal: width columns, \\r, ESC[2K (erase line), wraps at the right edge. rows = what is on screen."""
+
+    def __init__(self, width):
+        self.w, self.rows, self.r, self.c = width, [[]], 0, 0
+
+    def write(self, s):
+        i = 0
+        while i < len(s):
+            if s.startswith("\x1b[2K", i):
+                self.rows[self.r] = []
+                i += 4
+                continue
+            ch = s[i]
+            i += 1
+            if ch == "\r":
+                self.c = 0
+            elif ch == "\n":
+                self.r, self.c = self.r + 1, 0
+            else:
+                if self.c >= self.w:                      # the terminal wraps a line that is too long
+                    self.r, self.c = self.r + 1, 0
+                while len(self.rows) <= self.r:
+                    self.rows.append([])
+                row = self.rows[self.r]
+                row.extend(" " * (self.c + 1 - len(row)))
+                row[self.c] = ch
+                self.c += 1
+            while len(self.rows) <= self.r:
+                self.rows.append([])
+
+    def screen(self):
+        return ["".join(r).rstrip() for r in self.rows]
+
+
+def progress_checks():
+    """Progress and timing with the owner's real numbers (2026-12-08 Mac, best quality): bake_evening took 568 s where
+    the worker expected 450 s (day bake 409 s x 1.1); the old line went 99, 100, 101 ... 121 % and 'about 0m00s left'."""
+    order = ["plan", "rules", "scene", "sun", "unwrap", "bake_day", "bake_evening", "pack"]
+    actual = {"plan": 4, "rules": 2, "scene": 3, "sun": 3, "unwrap": 11, "bake_day": 409, "bake_evening": 568, "pack": 52}
+    old_ex = dict(W.STEP_EXPECT, bake_evening=450)
+    old = []
+    for i, n in enumerate(order):
+        for e in range(actual[n]):
+            old.append(old_progress_line(order, old_ex, {m: actual[m] for m in order[:i]}, n, e))
+    check("progress (owner's bug reproduced with the old formula): over 100 % before the end", max(old) > 100, max(old))
+
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="timings-"))
+    tm = W.Timings(tmp / ".timings.json")
+    ex = W.build_expect(False, False, 6, tm)
+
+    def simulate(p, fracs=None):
+        """Every second of the run: (percent, seconds left estimate, true seconds left, over, line)."""
+        rows, t = [], 0
+        total = sum(actual.values())
+        for n in order:
+            marks = {}
+            for e in range(actual[n]):
+                frac = fracs(n, e, marks) if fracs else None
+                est = p.estimate(n, e, frac)
+                rows.append((est["pct"], est["left"], total - t - e, est["over"], W.progress_text(est, n, e, 100)))
+            p.finish_step(n, actual[n])
+            t += actual[n]
+        return rows
+
+    p = W.Progress(order, ex)
+    rows = simulate(p)
+    pcts = [r[0] for r in rows]
+    check("progress (owner's numbers): percent never goes down", all(a <= b for a, b in zip(pcts, pcts[1:])), pcts[::60])
+    check("progress (owner's numbers): never 100 % while working, 100 % only after finish()",
+          max(pcts) <= 99 and p.estimate("pack", 0)["pct"] <= 99 and (p.finish() or p.estimate("pack", 0)["pct"]) == 100, max(pcts))
+    over = [r for r in rows if r[3]]
+    check("progress: the evening bake running past its estimate says 'taking longer than usual' and keeps time left above 0",
+          over and all("taking longer than usual" in r[4] for r in over) and all(r[1] > 0 for r in rows)
+          and all("0m00s left" not in r[4] for r in rows), [r[4] for r in over[:1]])
+    mid = rows[sum(actual[n] for n in order[:6]) + 60]          # 1 min into the evening bake
+    check("progress: time left is honest (1 min into the evening bake: estimate within 30 % of the truth)",
+          abs(mid[1] - mid[2]) <= 0.3 * mid[2], (round(mid[1]), mid[2]))
+    # in-run speed ratio: early steps twice as slow -> the bake is expected twice as slow; a slow day bake -> slow evening
+    q = W.Progress(order, ex)
+    for n in order[:5]:
+        q.finish_step(n, ex[n] * 2 * 30)                       # far slower than expected, but small steps are damped
+    q2 = W.Progress(order, ex)
+    q2.finish_step("bake_day", 800)
+    check("progress: steps not run yet scale with this run's speed (same kind of step counts fully, small steps damped)",
+          q.ratio("bake_day") > 1.5 and abs(q2.ratio("bake_evening") - 2.0) < 1e-6, (q.ratio("bake_day"), q2.ratio("bake_evening")))
+
+    # bake markers: blender/bake.py prints "[walk-progress] bake <mode>: group i/n <name>" and "...: encoding"
+    def fr(n, e, marks):
+        if not n.startswith("bake"):
+            return None
+        mode = n.split("_")[1]
+        per = (actual[n] - 10) / 3                             # 3 groups, then 10 s of encoding
+        lines = [f"[walk-progress] bake {mode}: group {g}/3 {['fc', 'walls', 'furn'][g - 1]}" for g in range(1, 4) if e >= (g - 1) * per]
+        if e >= 3 * per:
+            lines.append(f"[walk-progress] bake {mode}: encoding")
+        return W.bake_fraction("Cycles noise\n" + "\n".join(lines) + "\nbaked fc day 1024px in 3s  mean 0.1\n", marks, float(e))
+    pm = W.Progress(order, ex)
+    rows_m = simulate(pm, fr)
+    pm_ = [r[0] for r in rows_m]
+    check("progress with bake markers: parsed (fraction after the 2nd group), monotonic, <= 99",
+          W.bake_fraction("[walk-progress] bake day: group 1/3 fc\n[walk-progress] bake day: group 2/3 walls\n", {"group 001/3": 0.0}, 100.0) is not None
+          and W.bake_fraction("nothing here", {}, 5.0) is None and all(a <= b for a, b in zip(pm_, pm_[1:])) and max(pm_) <= 99, max(pm_))
+    late = rows_m[sum(actual[n] for n in order[:6]) + 400]     # 400 s into the 568 s evening bake, 2 groups seen
+    check("progress with bake markers: the evening bake's real speed shows in the time left (within 25 %)",
+          abs(late[1] - late[2]) <= 0.25 * late[2], (round(late[1]), late[2]))
+
+    # calibration: worker/.timings.json keeps this machine's last 5 runs per step and quality
+    tm.record(W.Timings.key(False, False), actual, 6)
+    tm2 = W.Timings(tmp / ".timings.json")
+    ex2 = tm2.expect(W.Timings.key(False, False), dict(W.STEP_EXPECT), 6)
+    check("timings: one real run blends with the default (evening bake (430 + 568) / 2)", ex2["bake_evening"] == 499.0, ex2["bake_evening"])
+    for s in (600, 610, 620, 630, 640, 650):
+        tm2.record(W.Timings.key(False, False), {"bake_evening": s}, 6)
+    hist = W.Timings(tmp / ".timings.json").history("best-cpu", "bake_evening")
+    ex3 = W.Timings(tmp / ".timings.json").expect("best-cpu", dict(W.STEP_EXPECT), 6)
+    check("timings: last 5 runs kept, their median used ((430 + 5 x 630) / 6)", [h["sec"] for h in hist] == [610, 620, 630, 640, 650]
+          and ex3["bake_evening"] == round((430 + 5 * 630) / 6, 1), (hist, ex3["bake_evening"]))
+    big = W.Timings(tmp / ".timings.json").expect("best-cpu", dict(W.STEP_EXPECT), 24)
+    check("timings: scaled by house size (rooms): scene x2 for 4x the rooms, bakes x1.41", abs(big["scene"] / ex3["scene"] - 2) < 0.01
+          and abs(big["bake_evening"] / ex3["bake_evening"] - 4 ** 0.25) < 0.01, (big["scene"], ex3["scene"]))
+    check("timings: fast and best kept apart", W.Timings(tmp / ".timings.json").expect("fast-cpu", {"bake_day": 90}, 6)["bake_day"] == 90)
+    (tmp / "bad.json").write_text("{not json")
+    check("timings: a broken file means no history, never a crash", W.Timings(tmp / "bad.json").expect("best-cpu", {"pack": 40}, 6)["pack"] == 40)
+
+    # the terminal: fits the width, never wraps, no leftovers of a longer line
+    est = {"pct": 42, "left": 371, "over": True, "step": 6, "steps": 8}
+    fits = all(len(W.progress_text(est, "bake_evening", 568, w, "job 1/3 | ")) <= w - 1 for w in range(20, 201))
+    check("terminal: the line fits every width from 20 to 200 columns (width - 1, never wraps)", fits)
+    term = Term(80)
+    lines = [W.progress_text(dict(est, over=False, left=4000), "bake_evening", 3, 80, "job 1/3 | "),
+             W.progress_text(dict(est, pct=43, left=30, over=False), "pack", 7, 80), W.progress_text(dict(est, pct=99, left=5, over=False), "plan", 1, 80)]
+    for ln in lines:
+        term.write(W.redraw(ln))
+    check("terminal: redraws clear the whole line; the last one stands alone, nothing left over",
+          term.screen() == [lines[-1]] and all(W.redraw(x).startswith("\r\x1b[2K") for x in lines), term.screen())
+    t_old = Term(80)
+    long_old = "[####################]  99%  step 8/8 packing for phones: 0m52s so far, about 0m07s left and a bit more text"
+    for ln in (long_old, "[###] 9% short"):
+        t_old.write("\r" + ln[:109].ljust(109))
+    check("terminal (old redraw reproduced): an 80-column terminal wrapped it and kept leftovers", len(t_old.screen()) > 1)
+    import shutil
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def clean_checks():
+    """worker/clean.py (worker/start.sh --clean) on a stand-in worker folder: lists sizes, --dry-run deletes nothing,
+    'N' deletes nothing, --yes deletes only its own targets; worker/.env, the scripts and a symlinked folder's target stay."""
+    import contextlib
+    import io
+    import subprocess
+    import clean as C
+    root = pathlib.Path(tempfile.mkdtemp(prefix="clean-"))
+    wk, outside = root / "worker", root / "outside"
+    for d in ("jobs/j1/out", "outbox/j2/bundle", "logs"):
+        (wk / d).mkdir(parents=True)
+    outside.mkdir()
+    (wk / "jobs/j1/out/scene.blend").write_bytes(b"b" * 300_000)
+    (wk / "outbox/j2/bundle/house.glb").write_bytes(b"g" * 2000)
+    (wk / "logs/a.log").write_text("log")
+    (wk / ".timings.json").write_text("{}")
+    (wk / ".env").write_text("WORKER_TOKEN=secret-not-to-delete")
+    (wk / "run.py").write_text("# script")
+    (outside / "keep.txt").write_text("outside worker/")
+    (wk / "jobs/link").symlink_to(outside, target_is_directory=True)
+    old = C.WORKER
+    C.WORKER = wk
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = C.main(["--dry-run"])
+        out = buf.getvalue()
+        check("clean --dry-run: lists jobs, outbox, logs, timings with sizes and a total; deletes nothing",
+              rc == 0 and "worker/jobs/" in out and "293.0 kB" in out and "worker/outbox/" in out and "worker/.timings.json" in out
+              and "in all" in out and "Dry run" in out and (wk / "jobs/j1/out/scene.blend").exists(), out)
+        import builtins
+        real_input = builtins.input
+        builtins.input = lambda _p="": "n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc = C.main([])
+        builtins.input = real_input
+        check("clean: answering N deletes nothing", rc == 1 and (wk / "logs/a.log").exists())
+        with contextlib.redirect_stdout(io.StringIO()) as buf2:
+            rc = C.main(["--yes"])
+        check("clean --yes: its targets go; worker/.env, scripts and a symlinked folder's target outside worker/ stay",
+              rc == 0 and not any((wk / n).exists() for n in ("jobs", "outbox", "logs", ".timings.json"))
+              and (wk / ".env").read_text().startswith("WORKER_TOKEN") and (wk / "run.py").exists()
+              and (outside / "keep.txt").exists() and "freed" in buf2.getvalue(), sorted(os.listdir(wk)))
+        try:
+            C.remove(wk / ".env")
+            refused = False
+        except RuntimeError:
+            refused = True
+        check("clean: refuses to delete worker/.env or anything not on its list", refused and (wk / ".env").exists())
+    finally:
+        C.WORKER = old
+    r = subprocess.run(["bash", str(ROOT / "worker/start.sh"), "--clean", "--dry-run"], capture_output=True, text=True, timeout=60, cwd=ROOT)
+    check("start.sh --clean --dry-run runs worker/clean.py (lists, deletes nothing)", r.returncode == 0
+          and ("Dry run" in r.stdout or "Nothing to clean" in r.stdout), (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+    import shutil
+    shutil.rmtree(root, ignore_errors=True)
 
 
 def extra(api, work, trace):
@@ -476,6 +712,22 @@ def extra(api, work, trace):
     check("job10: heartbeats sent; job failed elsewhere -> bake stopped within seconds, no files, no fail",
           rc == 1 and time.time() - t0 < 20 and STUB.jobs["job10"]["error"] == "failed by an admin"
           and ("heartbeat", "job10", 200) in ev and not any(e[0] in ("file", "fail", "done") for e in ev), (rc, round(time.time() - t0, 1), ev[-4:]))
+    bodies = [b.get("progress") for b in STUB.hb_bodies.get("job10", []) if b.get("progress")]
+    check("job10: heartbeats carry the progress (percent < 100, step n/N, label, seconds left)",
+          bodies and all(0 <= x["percent"] < 100 and x["step"] == 1 and x["steps"] == 1 and x["label"] == "baking the day light"
+                         and x["etaSec"] > 0 for x in bodies), bodies[:2])
+    # 15b. the project is deleted on the site while it bakes: heartbeat says so -> step stopped, everything local removed
+    STUB.add("job13", dict(trace, sleep=True))
+    STUB.delete_after_hb["job13"] = 2
+    pathlib.Path(OUTBOX, "job13").mkdir(parents=True, exist_ok=True)        # a stale outbox entry of that job
+    W.Outbox(OUTBOX).save("job13", {"jobId": "job13", "files": {}, "uploaded": [], "created": time.time()})
+    t0, n0 = time.time(), len(STUB.events)
+    rc = W.main(once)
+    ev = STUB.events[n0:]
+    check("job13: project deleted mid-bake -> step stopped within seconds, no fail/files, work folder and outbox removed",
+          rc == 1 and time.time() - t0 < 20 and ("heartbeat", "job13", "deleted") in ev and not any(e[0] in ("file", "fail", "done") for e in ev)
+          and not (pathlib.Path(work) / "job13").exists() and not (outbox / "job13").exists()
+          and any(pathlib.Path(LOGS).glob("*_build_job13_deleted.log")), (rc, ev[-3:], sorted(os.listdir(work))))
     # 16. Ctrl-C during the bake: the step stops, the job goes back to the queue (release), exit 130
     STUB.add("job11", dict(trace, sleep=True))
     threading.Timer(1.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()

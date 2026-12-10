@@ -50,17 +50,30 @@ def check(width):
                 r[1] = st["headroom_block_from_y"]
             d.rectangle([c(r[0], OX), c(r[1], OY), c(r[2], OX), c(r[3], OY)], fill=255)
     blocked = np.array(img) > 0
+    if entry and plan.get("floor_slabs"):      # SaaS house: the viewer fences the walker to the floor slab (no stepping off the
+        on = Image.new("L", (W, H), 0)         # plinth), so a path round the outside of the house does not count
+        do = ImageDraw.Draw(on)
+        for q in plan["floor_slabs"]:
+            do.rectangle([c(q[0], OX), c(q[1], OY), c(q[2], OX) - 1, c(q[3], OY) - 1], fill=255)
+        blocked |= np.array(on) == 0
     dist = ndimage.distance_transform_edt(~blocked) * CELL
     free = dist >= width / 2 - 1e-6
     lab, _ = ndimage.label(free)
     ex, ey = entry or (9.1, 2.55)                    # just inside the main door
     start = lab[int(c(ey, OY)), int(c(ex, OX))]
+    check.reach_m2 = float((lab == start).sum()) * CELL * CELL if start else 0.0   # floor reachable from the entrance
     res = {}
     for room in plan["rooms"]:
         # the room's jump point (plus 0.4 m of slack) must be connected to the entrance
         vx, vy = plan["views"][room["id"]]["pos"]
         sub = lab[int(c(vy - 0.4, OY)):int(c(vy + 0.4, OY)) + 1, int(c(vx - 0.4, OX)):int(c(vx + 0.4, OX)) + 1]
         res[room["id"]] = bool(start and (sub == start).any())
+        if entry and res[room["id"]]:        # SaaS: and a walker can stand somewhere in the room, not only in its doorway
+            inside = np.zeros_like(free)     # (tools/audit_collision.py calls a room unreachable under 0.3 m2)
+            for q in room["rects"]:
+                inside[int(c(q[1], OY)):int(c(q[3], OY)), int(c(q[0], OX)):int(c(q[2], OX))] = True
+            got = float((inside & (lab == start)).sum()) * CELL * CELL
+            res[room["id"]] = got >= min(0.3, 0.1 * float(inside.sum()) * CELL * CELL)
     return res, start != 0
 
 

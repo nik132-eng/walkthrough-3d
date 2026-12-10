@@ -272,10 +272,72 @@ def _check(v, s, root, path, errs):
                 errs.append(f"{path}: unknown key {k}")
 
 
+LINE_WALL = 0.08      # m: a wall (window, door) traced as a single line is given this thickness
+
+
+def sanity(doc):
+    """Geometry problems the schema cannot see, in metres. Returns (errors, warnings); fixes single-line walls, doors and
+    windows in place (thickened to LINE_WALL about their line). Errors: nothing to build, a wall or door of no length, a
+    room of no area, two rooms on top of each other, a house under 2.5 m or over 200 m across (px_per_m is wrong)."""
+    errs, warns = [], []
+    ppm = doc["px_per_m"]
+    m = lambda v: v / ppm
+    if doc.get("walls"):
+        xs = [v for w in doc["walls"] for v in (w["rect"][0], w["rect"][2])]
+        ys = [v for w in doc["walls"] for v in (w["rect"][1], w["rect"][3])]
+        span = max(m(max(xs) - min(xs)), m(max(ys) - min(ys)))
+        if span < 2.5 or span > 200:
+            return [f"the house is {span:.1f} m across at {ppm:g} px/m: check the scale (px_per_m)"], []   # the rest would follow
+        elif span < 4 or span > 60:
+            warns.append(f"the house is {span:.1f} m across at {ppm:g} px/m: check the scale (px_per_m) is right")
+    if not doc.get("walls"):
+        errs.append("no walls: trace the walls before building")
+    if not doc.get("rooms"):
+        errs.append("no rooms: mark at least one room before building")
+    thin = []
+    for key in ("walls", "doors", "windows", "headers"):
+        for it in doc.get(key, []):
+            r = it["rect"]
+            w, h = m(r[2] - r[0]), m(r[3] - r[1])
+            if max(w, h) < 0.05:
+                if key in ("walls", "doors", "windows"):
+                    errs.append(f"{key[:-1]} {it['id']} has no length ({max(w, h) * 100:.1f} cm)")
+                continue
+            if min(w, h) < 0.02:              # drawn as a line: give it a body the walker and the shell can use
+                half = LINE_WALL * ppm / 2
+                if w < h:
+                    cx = (r[0] + r[2]) / 2
+                    it["rect"] = [cx - half, r[1], cx + half, r[3]]
+                else:
+                    cy = (r[1] + r[3]) / 2
+                    it["rect"] = [r[0], cy - half, r[2], cy + half]
+                thin.append(it["id"])
+            if key == "doors" and max(w, h) < 0.5:
+                warns.append(f"door {it['id']} is only {max(w, h):.2f} m wide: a 0.6 m walker cannot pass it")
+    if thin:
+        warns.append(f"{len(thin)} pieces traced as single lines were given {LINE_WALL} m thickness: {', '.join(thin[:12])}")
+    rooms = doc.get("rooms", [])
+    for r in rooms:
+        if sum(m(q[2] - q[0]) * m(q[3] - q[1]) for q in r["rects"]) < 0.25:
+            errs.append(f"room {r['id']} has no area (under 0.25 m2)")
+    for i, a in enumerate(rooms):
+        for b in rooms[i + 1:]:
+            over = sum(max(0, min(p[2], q[2]) - max(p[0], q[0])) * max(0, min(p[3], q[3]) - max(p[1], q[1]))
+                       for p in a["rects"] for q in b["rects"]) / ppm / ppm
+            small = min(sum((q[2] - q[0]) * (q[3] - q[1]) for q in r["rects"]) for r in (a, b)) / ppm / ppm
+            if over > 0.5 and over > 0.3 * small:
+                errs.append(f"rooms {a['id']} and {b['id']} overlap by {over:.1f} m2: one floor area belongs to one room")
+    return errs, warns
+
+
 def load(path, base=None):
-    """Read and validate a plan_src.json; with base (a path), merge the trace into that full document."""
+    """Read and validate a plan_src.json; with base (a path), merge the trace into that full document.
+    load.warnings: what sanity() found worth telling the owner (the build goes on)."""
     doc = json.loads(pathlib.Path(path).read_text())
     errs = validate(doc)
+    if errs:
+        raise ValueError(f"{path}: " + "; ".join(errs[:8]))
+    errs, load.warnings = sanity(doc)
     if errs:
         raise ValueError(f"{path}: " + "; ".join(errs[:8]))
     if base:
@@ -285,3 +347,6 @@ def load(path, base=None):
             raise ValueError(f"{base}: " + "; ".join(errs[:8]))
         doc = merge(doc, b)
     return doc
+
+
+load.warnings = []

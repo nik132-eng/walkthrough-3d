@@ -34,7 +34,7 @@ PROGRAM = {
     "pooja": [[("pooja", {})]],
     "wash": [[("wash", {})]],
     "lobby": [],
-    "verandah": [[("verandah", {})]],
+    "verandah": [[("porch", {})]],              # furnish.verandah is house 1's (its parapets): KeyError on any other house
     "other": [],
 }
 STYLE_IDS = {"warm": "warm", "cool": "cool", "natural": "earthy", "earthy": "earthy"}
@@ -176,6 +176,10 @@ def furniture(plan, log=print, drawn=None):
         for chain in chains:
             try:
                 placed = furnish.furnish(plan, {r["id"]: [(t, prefix, o) for t, o in chain]}, {})
+                flat = [f["id"] for f in placed if not (f["w"] > 0.01 and f["d"] > 0.01)]
+                if flat:                            # a template squeezed past its limits in a tiny room
+                    placed = None
+                    raise ValueError(f"pieces of no size: {', '.join(flat[:4])}")
                 break
             except Exception as e:                  # a template that cannot cope with this room's shape (e.g. an
                 errs.append(f"{type(e).__name__}: {e}")   # auto-traced draft) leaves the room empty, not the build failed
@@ -312,13 +316,18 @@ def drawn_furniture(plan, S, log=print):
 
 
 def free_views(plan, clear=0.45, step=0.1):
-    """Move a room's jump point off drawn furniture: the nearest spot in the room clear of solid pieces and walls by
-    `clear` m (views are placed before the furniture; a drawn bed can sit where the template expected floor)."""
-    walls = [w["rect"] for w in plan["walls"] if w["z0"] <= 1.0 and w["z1"] >= 0.5]
+    """Move a room's jump point off furniture, door leaves, columns and stairs: the nearest spot in the room clear of them
+    and the walls by `clear` m (views are placed before the furniture; a drawn bed can sit where the template expected floor).
+    The viewer starts on the default view's position as it is (main.js), so it must be standable."""
+    walls = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
+    walls += [[min(d["hinge"][0], d["leaf_end"][0]) - 0.02, min(d["hinge"][1], d["leaf_end"][1]) - 0.02,
+               max(d["hinge"][0], d["leaf_end"][0]) + 0.02, max(d["hinge"][1], d["leaf_end"][1]) + 0.02]
+              for d in plan["doors"] if d["state"] != "closed"]
+    walls += [list(c) for c in plan.get("columns", [])] + [run["rect"] for st in plan.get("stairs", []) for run in st["runs"]]
     for r in plan["rooms"]:
         v = plan["views"][r["id"]]
         sol = [[f["x"] - f["w"] / 2, f["y"] - f["d"] / 2, f["x"] + f["w"] / 2, f["y"] + f["d"] / 2]
-               for f in plan["furniture"] if f.get("solid") and f["room"] == r["id"]]
+               for f in plan["furniture"] if f.get("solid")]
         blocked = lambda x, y: any(q[0] - clear < x < q[2] + clear and q[1] - clear < y < q[3] + clear for q in sol + walls)
         px, py = v["pos"]
         if not blocked(px, py):
@@ -345,7 +354,7 @@ def rule_failures(plan):
     return [m for m in check_rules.run(plan, repo=False)]
 
 
-def prune(plan, log=print, rounds=6):
+def prune(plan, log=print, rounds=10):
     """Drop template pieces that break a rule. Pieces read from the drawing stay (the drawing is the owner's design):
     their conflicts go to meta.drawn_conflicts, and they are dropped only when a room cannot be reached at all."""
     dropped = []
@@ -370,6 +379,7 @@ def prune(plan, log=print, rounds=6):
             break
         # a lamp or a piece positioned on a dropped one goes with it (bedside -> lamp share the suffix)
         kill |= {f["id"] for f in plan["furniture"] if any(f["id"].startswith(k.rsplit("_", 1)[0] + "_lamp") for k in kill if "_side" in k)}
+        kill |= _stacked(plan, kill)
         dropped += sorted(kill)
         plan["furniture"] = [f for f in plan["furniture"] if f["id"] not in kill]
     if dropped:
@@ -383,11 +393,53 @@ def prune(plan, log=print, rounds=6):
     return dropped
 
 
+def _stacked(plan, kill):
+    """Pieces standing on a dropped one (a lamp on a bedside table): their base sits at its top, their centre over it."""
+    by = {f["id"]: f for f in plan["furniture"]}
+    out = set()
+    for k in kill:
+        b = by.get(k)
+        if not b:
+            continue
+        top = b.get("z0", 0) + b["h"]
+        for f in plan["furniture"]:
+            if f["id"] not in kill and abs(f.get("z0", 0) - top) < 0.12 and abs(f["x"] - b["x"]) < b["w"] / 2 and abs(f["y"] - b["y"]) < b["d"] / 2:
+                out.add(f["id"])
+    return out
+
+
 def _blockers(plan, room_id):
     """Solid pieces of a room to drop when it cannot be reached: the template's first, the drawing's only if none."""
     sol = [f for f in plan["furniture"] if f["room"] == room_id and f.get("solid")]
     tpl = {f["id"] for f in sol if not f.get("from_drawing")}
-    return tpl or {f["id"] for f in sol}
+    # the fewest pieces that open the way: one piece (template first, then the drawing's, nearest the room's doors first),
+    # else every template piece, else everything
+    import check_paths
+    doors = [((d["rect"][0] + d["rect"][2]) / 2, (d["rect"][1] + d["rect"][3]) / 2) for d in plan["doors"]]
+    near = lambda f: min((math.dist((f["x"], f["y"]), p) for p in doors), default=0.0)
+    # the piece in the way may stand in another room on the way there (a pouf by the front door): every solid piece is a
+    # candidate, the room's own and template pieces first, then by distance to a door
+    alls = [f for f in plan["furniture"] if f.get("solid")]
+    order = sorted(alls, key=lambda f: (f.get("from_drawing", False), f["room"] != room_id, near(f)))
+    keep = plan["furniture"]
+    try:
+        def opens(ids):
+            plan["furniture"] = [g for g in keep if g["id"] not in ids]
+            check_paths.plan = plan
+            res, ok = check_paths.check(0.68)
+            return ok and res.get(room_id)
+        for f in order[:24]:
+            if opens({f["id"]}):
+                return {f["id"]}
+        for i, f in enumerate(order[:8]):                     # two pieces together (a wc and its ledge across a door)
+            for g in order[i + 1:8]:
+                if opens({f["id"], g["id"]}):
+                    return {f["id"], g["id"]}
+    finally:
+        plan["furniture"] = keep
+    if tpl or sol:
+        return tpl or {f["id"] for f in sol}
+    return {f["id"] for f in order if not f.get("from_drawing") and near(f) < 1.5}   # the template pieces by the doors
 
 
 def complete(plan, S, preset=None, log=print):
@@ -399,6 +451,7 @@ def complete(plan, S, preset=None, log=print):
         if r["floor"] not in KNOWN_FLOORS or (r["floor"] == "floor_main" and r["type"] in FLOOR_BY_TYPE):
             r["floor"] = FLOOR_BY_TYPE.get(r["type"], "floor_main")
     plan["meta"]["generic"] = True
+    heal_seams(plan, log)
     plan["style"] = style(preset)
     plan["views"] = views(plan)
     plan["meta"]["entry_door"], plan["meta"]["entry"] = entry(plan)
@@ -406,15 +459,258 @@ def complete(plan, S, preset=None, log=print):
     plan["furniture"] = []
     import build_plan
     plan["collision"] = collision(plan, build_plan)
+    fix_leaves(plan, build_plan, log)
     furniture(plan, log, drawn_furniture(plan, S, log))
+    free_views(plan)
     plan["collision"] = collision(plan, build_plan)
+    plan["meta"].setdefault("warnings", []).extend(owner_warnings(plan))
     return plan
 
 
+def owner_warnings(plan):
+    """What the owner should look at in the trace: rooms no door opens into, no front door, rooms a walker cannot reach."""
+    import check_paths
+    out = []
+    for r in plan["rooms"]:
+        if not any(room_at(plan, *p) is r for d in plan["doors"] for p in door_sides(d, 0.5)):
+            out.append(f"room {r['id']} ({r['name']}) has no door: add one in the trace or the walker only sees it from outside")
+    walls = [w for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]]
+    for d in plan["doors"]:
+        hit = next((w["id"] for p in door_sides(d, 0.15) for w in walls if in_rects(*p, [w["rect"]], -0.01)), None)
+        if hit:
+            out.append(f"door {d['id']} opens straight onto wall {hit}: a doubled wall in the trace? the door cannot be walked through")
+    if plan["meta"].get("entry_door") is None:
+        out.append("no door to the outside: the walk starts inside the first room")
+    check_paths.plan = plan
+    res, ok = check_paths.check(0.68)
+    bad = [k for k, v in res.items() if not v]
+    if bad or not ok:
+        out.append(f"rooms a 0.68 m walker cannot reach from the entry: {', '.join(bad) or 'all (the entry is blocked)'}")
+    return out
+
+
+def _rect_nearest(a, b):
+    def axis(a0, a1, b0, b1):
+        if a1 < b0:
+            return a1, b0
+        if b1 < a0:
+            return a0, b1
+        m = (max(a0, b0) + min(a1, b1)) / 2
+        return m, m
+    px, qx = axis(a[0], a[2], b[0], b[2])
+    py, qy = axis(a[1], a[3], b[1], b[3])
+    return (px, py), (qx, qy)
+
+
+def seam_fillers(walls, doors, gap=0.6):
+    """Wall pieces that close the slits between the ends of wall pieces (and windows) narrower than the walker (2 x 0.3 m):
+    a wall stopping a few cm short of the wall it meets at a T-junction, two collinear pieces with a crack between them, an
+    L-corner whose ends miss each other. The viewer cannot walk through such a slit, but you see the garden through it.
+    A gap a door stands in, or one at least `gap` wide (a doorway the trace left without a door), stays open."""
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+    rs = [r for r in walls if r[2] - r[0] > 1e-6 and r[3] - r[1] > 1e-6]
+    U = unary_union([box(*r) for r in rs] + [box(*d) for d in doors if d[2] - d[0] > 1e-6 and d[3] - d[1] > 1e-6])
+    dg = [box(*d) for d in doors]
+    horiz = lambda r: (r[2] - r[0]) >= (r[3] - r[1])
+
+    def on_end(r, p):
+        return (abs(p[0] - r[0]) < 1e-6 or abs(p[0] - r[2]) < 1e-6) if horiz(r) else (abs(p[1] - r[1]) < 1e-6 or abs(p[1] - r[3]) < 1e-6)
+
+    out = []
+    for i, a in enumerate(rs):
+        for b in rs[i + 1:]:
+            p, q = _rect_nearest(a, b)
+            d = math.dist(p, q)
+            if d < 1e-4 or d >= gap:
+                continue
+            v = (q[0] - p[0], q[1] - p[1])
+            along = lambda r: abs(v[0] if horiz(r) else v[1]) >= 0.7 * d
+            if not ((on_end(a, p) and along(a)) or (on_end(b, q) and along(b))):
+                continue
+            line = LineString([p, q])
+            if line.difference(U).length < 0.5 * d or any(line.distance(g) < 0.02 for g in dg):
+                continue
+            xs, ys = [p[0], q[0]], [p[1], q[1]]
+            for r in (a, b):
+                if horiz(r):
+                    ys += [r[1], r[3]]
+                else:
+                    xs += [r[0], r[2]]
+            f = [round(min(xs), 4), round(min(ys), 4), round(max(xs), 4), round(max(ys), 4)]
+            if any(box(*f).intersects(g) and box(*f).intersection(g).area > 1e-6 for g in dg):
+                continue
+            out.append(f)
+    return out
+
+
+def heal_seams(plan, log=print):
+    """Add seam_fillers() as walls (full height), so the shell and the collision both close the slit."""
+    pieces = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
+    fill = seam_fillers(pieces, [d["rect"] for d in plan["doors"]])
+    z1 = max([w["z1"] for w in plan["walls"]] + [plan["meta"]["slab"]])
+    for k, r in enumerate(fill):
+        plan["walls"].append({"id": f"seam{k}", "rect": [round(v, 3) for v in r], "z0": 0.0, "z1": z1})
+    if fill:
+        log(f"walls: closed {len(fill)} slits under 0.6 m between wall ends (T-junctions, corners, cracks)")
+    plan["meta"]["seams_closed"] = len(fill)
+    return fill
+
+
+def leaf_options(d):
+    """Where an open leaf can stand: hinged at either jamb, on either side, at 90 degrees to the wall or folded back
+    against it (180 degrees). The drawn one first."""
+    x0, y0, x1, y1 = d["rect"]
+    horiz = (x1 - x0) >= (y1 - y0)
+    w = (x1 - x0) if horiz else (y1 - y0)
+    out = [(list(d["hinge"]), list(d["leaf_end"]))]
+    for side in (-1, 1):
+        for end in (0, 1):
+            if horiz:
+                hx, face = (x0, x1)[end], (y0, y1)[side > 0]
+                away = -1 if end == 0 else 1
+                out.append(([hx, face + side * 0.02], [hx, face + side * (0.02 + w)]))
+                out.append(([hx, face + side * 0.03], [hx + away * w, face + side * 0.03]))
+            else:
+                hy, face = (y0, y1)[end], (x0, x1)[side > 0]
+                away = -1 if end == 0 else 1
+                out.append(([face + side * 0.02, hy], [face + side * (0.02 + w), hy]))
+                out.append(([face + side * 0.03, hy], [face + side * 0.03, hy + away * w]))
+    return [([round(v, 3) for v in a], [round(v, 3) for v in b]) for a, b in out]
+
+
+def fix_leaves(plan, build_plan, log=print):
+    """An open door leaf drawn where it shuts a room off (a front door swinging across a small hall, a leaf through a
+    wall) is turned to another of leaf_options(): the first that lets more rooms be reached at 0.68 m and does not cross a
+    wall. Furniture is not placed yet, so this is the walls and leaves alone."""
+    import check_paths
+    walls = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
+
+    rects = [q for r in plan["rooms"] for q in r["rects"]]
+
+    def exterior(d):
+        x0, y0, x1, y1 = d["rect"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        ux, uy, half = (1, 0, (x1 - x0) / 2) if x1 - x0 < y1 - y0 else (0, 1, (y1 - y0) / 2)
+        far = half + 0.3
+        return not (in_rects(cx + ux * far, cy + uy * far, rects) and in_rects(cx - ux * far, cy - uy * far, rects))
+
+    def through_wall(a, b, outside_ok=False):
+        """The leaf would cross a wall or window, or stand outside every room (out of the house; an outer door may)."""
+        n = max(4, int(math.dist(a, b) / 0.02))
+        for k in range(1, n + 1):
+            t = k / n
+            x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+            if any(q[0] + 0.005 < x < q[2] - 0.005 and q[1] + 0.005 < y < q[3] - 0.005 for q in walls):
+                return True
+            if t >= 0.2 and not outside_ok and not in_rects(x, y, rects, 0.06):
+                return True
+        return False
+
+    from shapely.geometry import LineString
+
+    def crossings():
+        """Straight walks through each open door (0.6 m each side of its middle) that another door's leaf cuts."""
+        out = []
+        for d in plan["doors"]:
+            if d["state"] == "closed":
+                continue
+            a, b = door_sides(d, 0.6)
+            out.append((d["id"], LineString([a, b])))
+        return out
+
+    def score():
+        plan["collision"] = collision(plan, build_plan)
+        check_paths.plan = plan
+        res, ok = check_paths.check(0.68)
+        bad = (0 if ok else 1000) + sum(not v for v in res.values())
+        leaves = [(e["id"], LineString([e["hinge"], e["leaf_end"]])) for e in plan["doors"] if e["state"] != "closed"]
+        bad += sum(any(i != j and w.intersects(l) for j, l in leaves) for i, w in crossings())   # a leaf across another door
+        return (bad, -round(check_paths.check.reach_m2, 2)) if bad else (0, 0)   # more floor reached breaks a tie
+
+    best = score()
+    turned = []
+    for _ in range(3):
+        if best[0] == 0:
+            break
+        before = best
+        for d in plan["doors"]:
+            if d["state"] == "closed":
+                continue
+            here = (list(d["hinge"]), list(d["leaf_end"]))
+            for a, b in leaf_options(d)[1:]:
+                if through_wall(a, b, exterior(d)):
+                    continue
+                d["hinge"], d["leaf_end"] = a, b
+                s = score()
+                if s < best:
+                    best, here = s, (a, b)
+                    turned.append(d["id"])
+                    break
+            d["hinge"], d["leaf_end"] = here
+            if best[0] == 0:
+                break
+        if best == before:
+            best = turn_pair(plan, best, score, lambda d, o: through_wall(*o, exterior(d)), turned)
+            if best == before:
+                break
+    plan["collision"] = collision(plan, build_plan)
+    if turned:
+        log(f"doors: turned the open leaf of {', '.join(sorted(set(turned)))} so it does not shut a room off")
+    return turned
+
+
+def turn_pair(plan, best, score, through_wall, turned):
+    """Two leaves that together close a small hall (a front door and a side door both swinging in) and that neither
+    alone can open: try both turned at once, for leaves less than 0.9 m apart. Returns the new best score."""
+    from shapely.geometry import LineString
+    open_ = [d for d in plan["doors"] if d["state"] != "closed"]
+    seg = {d["id"]: LineString([d["hinge"], d["leaf_end"]]) for d in open_}
+    for i, d in enumerate(open_):
+        for e in open_[i + 1:]:
+            if seg[d["id"]].distance(seg[e["id"]]) > 0.9:
+                continue
+            here_d, here_e = (d["hinge"], d["leaf_end"]), (e["hinge"], e["leaf_end"])
+            od = [o for o in leaf_options(d)[1:] if not through_wall(d, o)]
+            oe = [o for o in leaf_options(e)[1:] if not through_wall(e, o)]
+            for a in od:
+                for b in oe:
+                    (d["hinge"], d["leaf_end"]), (e["hinge"], e["leaf_end"]) = a, b
+                    s = score()
+                    if s < best:
+                        turned += [d["id"], e["id"]]
+                        return s
+            (d["hinge"], d["leaf_end"]), (e["hinge"], e["leaf_end"]) = here_d, here_e
+    return best
+
+
+BODY = (0.3, 1.75)      # a wall felt by the walker: its top above 0.3 m and its bottom below eye height + 0.15 m
+
+
 def collision(plan, build_plan):
-    """build_plan.collision plus the columns and every stair flight (the viewer's generic mode walks around them)."""
-    c = build_plan.collision(plan)
-    extra = [q for q in plan.get("columns", [])] + [run["rect"] for st in plan.get("stairs", []) for run in st["runs"]]
-    for q in extra:
-        c["segments"] += [[round(v, 3) for v in s_] for s_ in build_plan.rect_segments(q)]
-    return c
+    """What stops the walker in a SaaS house (docs/collision-contract.md): every wall piece the shell shows in the body
+    band (blender/shell_generic.py builds a wall from the floor up unless it starts above 0.3 m), every window (its sill wall
+    and glass, also where the trace split the wall round it), closed doors and open leaves, columns and every stair flight.
+    build_plan.collision (house 1) keeps its own rule (z0 <= 1.0, z1 >= 0.5, no windows) so data/plan.json is unchanged."""
+    segs = []
+    for w in plan["walls"]:
+        if w["z0"] < BODY[1] and w["z1"] > BODY[0]:
+            segs += build_plan.rect_segments(w["rect"])
+    for w in plan["windows"]:
+        segs += build_plan.rect_segments(w["rect"])
+    for d in plan["doors"]:
+        if d["state"] == "closed":
+            segs += build_plan.rect_segments(d["rect"])
+        else:
+            segs.append(d["hinge"] + d["leaf_end"])
+    for q in list(plan.get("columns", [])) + [run["rect"] for st in plan.get("stairs", []) for run in st["runs"]]:
+        segs += build_plan.rect_segments(q)
+    out, seen = [], set()
+    for s in segs:
+        s = [round(v, 3) for v in s]
+        k = tuple(s)
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(s)
+    return {"segments": out}

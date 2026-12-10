@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { ACTIVE, buildProblems, workingVersion } from "@/lib/project";
 import { projectGuard, withHouseLock } from "@/lib/project-server";
+import { storageCapError } from "@/lib/quota";
 import { json } from "@/lib/trace/server";
 
 type Ctx = { params: Promise<{ houseId: string }> };
@@ -10,6 +11,8 @@ export async function POST(req: Request, { params }: Ctx) {
   const g = await projectGuard(req, (await params).houseId, true);
   if (g.error) return g.error;
   const houseId = g.house.id;
+  const full = await storageCapError();
+  if (full) return json({ error: full }, 507);
   const version = await workingVersion(houseId);
   const r = await withHouseLock(houseId, async (tx) => {
     const [trace, hv, active] = await Promise.all([

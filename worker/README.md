@@ -10,7 +10,30 @@ cp worker/.env.example worker/.env      # once: fill in WALK_API (the site, http
 worker/start.sh                         # checks this machine, then builds jobs until Ctrl-C
 worker/start.sh --check                 # only the check
 worker/start.sh --drain                 # shows the waiting jobs and rough times, runs them all with progress, prints a summary, stops by itself (Mac stays awake via caffeinate)
+worker/start.sh --clean                 # free disk space: sizes of worker/jobs, outbox, logs, .timings.json, then y/N (--yes, --dry-run)
 ```
+
+**Progress and time left.** One line, redrawn in place, cut to the terminal's width (never wraps, the whole line is
+cleared before each redraw): `job 1/2 | [########............]  42%  step 6/8 baking the evening light: 3m10s so far, about 6 min left`.
+- The percent never goes down and stays at 99 or less until the site has accepted the files; then `100%  done`.
+- Time left = this machine's step times x this run's speed: `worker/.timings.json` (gitignored) keeps the real seconds
+  of each step for the last 5 runs per quality (best/fast, cpu/gpu) with the house size (rooms); the estimate is their
+  median blended with the built-in guess (which counts as one run), scaled by rooms (bakes barely grow: fixed-size
+  lightmaps). During a run, steps not run yet are scaled by how fast the finished ones were (a slow day bake means a slow
+  evening bake; tiny steps count little).
+- A step that runs past its estimate is taken to need 15 % more than it has run so far, and the line says
+  "taking longer than usual" (it never shows more than 99 %, nor "0m00s left" while working).
+- The bakes are measured, not guessed: `blender/bake.py` prints `[walk-progress] bake day: group 2/3 walls` as each
+  lightmap group starts and `... encoding` before the denoise/PNG step; from the second group on, the step's time left
+  comes from how long the groups really take.
+- The same progress goes to the site with each heartbeat (every 60 s and when a step starts), so the project page shows
+  "Building 42 % - step 6/8 baking the evening light - about 6 min left - updated 10 s ago".
+
+**Clean-up** (`worker/start.sh --clean`, or `python3 worker/clean.py`): lists `worker/jobs/` (Blender output of failed
+or `--keep` jobs is the big part), `worker/outbox/` (finished builds the site has not accepted: deleting them means
+building those jobs again), `worker/logs/`, `worker/.timings.json` and `worker/__pycache__/` with sizes and a total, then
+asks y/N. `--dry-run` only lists, `--yes` does not ask. It never deletes `worker/.env`, the scripts, or anything outside
+`worker/` (a symlink inside is removed as a link; its target stays). Stop the worker first.
 
 The check (`worker/doctor.py`) looks at Python, the plan tools venv (numpy, scipy, pillow, OpenCV), the OCR package for
 auto-trace, Node 20+ and `tools/node_modules`, Blender's `bpy`, git LFS, free disk space, `WALK_API` and `WORKER_TOKEN`,
@@ -27,8 +50,11 @@ What it does to stay safe:
   loop, resuming after the last file that got through. If the site requeued the job meanwhile (3 h rule), the same job
   claimed again reuses the bundle instead of baking again. A `done` whose answer was lost is recognised. Bundles whose job
   never comes back are dropped after 14 days.
-- **Heartbeat**: once a minute while a job runs (`POST /api/worker/jobs/<id>/heartbeat`); `/admin` shows "worker last
-  heard". If the site says the job is no longer running (an admin failed it), the bake is stopped.
+- **Heartbeat**: once a minute while a job runs and when a step starts (`POST /api/worker/jobs/<id>/heartbeat`, with the
+  progress `{percent, step, steps, label, etaSec, over}`); the project page and `/admin` show it and say "stopped
+  answering" after 3 minutes of silence. If the site says the job is no longer running (an admin failed it), the bake is
+  stopped. If its project was deleted (`409 {"reason": "deleted"}`), the bake is stopped and the job's folder, outbox
+  bundle and inputs are deleted at once (a log stays in `worker/logs/` as `*_deleted.log`).
 - **Ctrl-C** (or SIGTERM): the running Blender step is stopped and the job goes back to the queue
   (`POST .../release`); a second Ctrl-C quits at once.
 - **Only finished outputs leave the machine**: `assets.json`, `house.glb`, `plan.json`, `materials.json`,
@@ -139,7 +165,8 @@ Several workers may poll the same web app: a claim is atomic, and a job claimed 
 ## Tests
 
 ```bash
-python3 worker/test_fake_api.py           # HTTP contract + retries, outbox, resume, heartbeat, Ctrl-C, budget, doctor (stub web app, ~30 s)
+python3 worker/test_fake_api.py           # HTTP contract + retries, outbox, resume, heartbeat (+ progress, deleted project), Ctrl-C, budget, doctor,
+                                          # progress maths with the owner's real step times, timings file, terminal width, clean.py (stub web app, ~30 s)
 python3 worker/test_fake_api.py --real    # the same with the real pipeline on the synthetic house (~1.5 min)
 node tools/test_bundle.mjs http://localhost:5199/ /tmp/synth-bundle/plan.json   # viewer smoke test on a bundle, 390 px
 ```

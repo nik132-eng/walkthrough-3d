@@ -84,6 +84,13 @@ jobs:
       - name: Layout rules (movable furniture, JS port of the 0.68 m path rule vs check_paths.py)
         run: node tools/test_layout_rules.mjs
 
+      - name: Collision audit (viewer nav.js vs what the house shows) and random new houses (docs/collision-contract.md)
+        run: |
+          python tools/audit_collision.py data/plan.json --quick
+          python tools/build_plan.py --src tools/fixtures/synth_house.json --out /tmp/ci-synth.plan.json
+          python tools/audit_collision.py /tmp/ci-synth.plan.json --quick
+          python tools/test_generic_robust.py
+
       - name: Run 390 px viewer checks against vite preview
         run: |
           (cd viewer && npx vite preview --host 127.0.0.1 --port 5199 --strictPort) >/tmp/vite-preview.log 2>&1 &

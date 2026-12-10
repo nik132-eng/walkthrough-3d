@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { canEdit, workingVersion, type Intake } from "@/lib/project";
 import type { PlanSrc } from "@/lib/trace/model";
 import { HOUSE_ID } from "@/lib/trace/server";
+import { storageUsage } from "@/lib/storage";
 import ProjectClient from "./ProjectClient";
 
 export const dynamic = "force-dynamic";
@@ -18,9 +19,11 @@ export default async function Project({ params }: { params: Promise<{ houseId: s
   if (!canEdit(user, house)) return user.role === "ADMIN" && !house ? notFound() : forbidden();
   const h = house!;
   const version = await workingVersion(h.id);
-  const [trace, hv] = await Promise.all([
+  const [trace, hv, versions, usage] = await Promise.all([
     db.trace.findUnique({ where: { houseId_version: { houseId: h.id, version } } }),
     db.houseVersion.findUnique({ where: { houseId_n: { houseId: h.id, n: version } } }),
+    db.houseVersion.findMany({ where: { houseId: h.id, committedAt: { not: null } }, select: { n: true } }),
+    storageUsage([h]).catch(() => null),
   ]);
   const doc = (trace?.data ?? null) as PlanSrc | null;
   return (
@@ -28,6 +31,7 @@ export default async function Project({ params }: { params: Promise<{ houseId: s
       id={h.id} name={h.name} slug={h.slug} version={version} frozen={Boolean(hv?.committedAt)} activeVersion={h.activeVersion}
       hasImage={Boolean(trace?.imageKey)} hasExterior={Boolean(h.exteriorImageKey)} doc={doc}
       intake={(h.intake ?? null) as Intake | null} shareMode={h.shareMode} shareUsername={h.shareUsername}
+      storageBytes={usage ? usage.perHouse[h.id] ?? 0 : null} oldBuilds={versions.filter((v) => v.n !== h.activeVersion).length}
       viewers={h.access.filter((a) => a.userId !== h.ownerId).map((a) => a.user.username)}
     />
   );

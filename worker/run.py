@@ -86,14 +86,28 @@ def say(msg):
     print(f"[{datetime.datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
-# Typical seconds per step on a laptop CPU (from real runs); only used for the progress bar and the time left.
+# ------------------------------------------------------------------------------------------------ progress and timing
+# Typical seconds per step on a laptop CPU (built-in defaults; this machine's own times in worker/.timings.json take over
+# as they come in). Used only for the progress bar and the time left.
 STEP_EXPECT = {"textures": 10, "plan": 3, "rules": 1, "scene": 2, "sun": 2, "unwrap": 8,
                "bake_day": 400, "bake_evening": 430, "pack": 40}
+FAST_EXPECT = {"bake_day": 90}        # --fast: 16 samples, 1024 px lightmaps
 STEP_LABEL = {"textures": "making textures", "plan": "building the 3D plan", "rules": "checking the design rules",
               "scene": "building the 3D scene", "sun": "sun study", "unwrap": "unwrapping the lightmaps",
-              "bake_day": "baking the day light (the slowest part)", "bake_evening": "baking the evening light (slow)",
+              "bake_day": "baking the day light", "bake_evening": "baking the evening light",
               "pack": "packing for phones"}
-SAMPLE_RE = re.compile(r"(?:Sample|Rendered|Path Tracing Tile)\s+(\d+)\s*/\s*(\d+)", re.I)
+STEP_SHORT = {"textures": "textures", "plan": "3D plan", "rules": "rules", "scene": "3D scene", "sun": "sun",
+              "unwrap": "unwrap", "bake_day": "day bake", "bake_evening": "evening bake", "pack": "packing"}
+# blender/bake.py prints one marker line as each lightmap group starts and one before encoding:
+#   "[walk-progress] bake day: group 2/3 walls"   "[walk-progress] bake day: encoding"
+# An older bake.py prints none; the step then falls back to the time estimate.
+BAKE_MARK = re.compile(r"^\[walk-progress\] bake (\w+): (?:group (\d+)/(\d+)\b[^\n]*|(encoding))$", re.M)
+TIMINGS_FILE = os.environ.get("WORKER_TIMINGS") or str(ROOT / "worker/.timings.json")
+TIMINGS_KEEP = 5                      # per step: the median of this machine's last 5 runs
+REF_ROOMS = 6                         # house size the built-in defaults stand for
+# how a step's time grows with the house (rooms ** exponent; default 0.5): the bakes render fixed-size lightmaps
+SIZE_EXP = {"textures": 0.0, "rules": 0.3, "bake_day": 0.25, "bake_evening": 0.25}
+CLEAR = "\r\x1b[2K"                   # carriage return + erase the whole line: nothing of a longer line is left over
 
 
 def fmt_dur(sec):
@@ -101,48 +115,216 @@ def fmt_dur(sec):
     return f"{sec // 3600}h{sec % 3600 // 60:02d}m" if sec >= 3600 else f"{sec // 60}m{sec % 60:02d}s"
 
 
-def progress_line(order, expect, times, name, elapsed, frac=None):
-    """One status line: overall percent, step n/N, time spent in the step and a rough time left. Pure function (tested)."""
-    exps = {n: expect.get(n, 30) for n in order}
-    total = sum(exps.values()) or 1
-    done = sum(times.get(n, exps[n]) for n in order[:order.index(name)]) if name in order else 0
-    cur_exp = exps.get(name, 30)
-    if frac is None:
-        frac = min(elapsed / cur_exp, 0.97)
-    frac = max(0.0, min(frac, 0.99))
-    got = done + frac * cur_exp
-    left = max(total - got, 0)
-    if name in order and elapsed > cur_exp * 1.15 and frac >= 0.97:
-        eta = "taking longer than usual, still working"
-    else:
-        eta = f"about {fmt_dur(left)} left"
-    n = order.index(name) + 1 if name in order else 0
-    pct = int(100 * got / total)
-    bar = "#" * (pct // 5) + "." * (20 - pct // 5)
-    return f"[{bar}] {pct:3d}%  step {n}/{len(order)} {STEP_LABEL.get(name, name)}: {fmt_dur(elapsed)} so far, {eta}"
+def fmt_left(sec):
+    """'about 6 min' style, rounded the way a person says it."""
+    sec = max(int(sec), 0)
+    if sec < 60:
+        return "under a minute"
+    if sec < 3600:
+        return f"about {max(round(sec / 60), 1)} min"
+    return f"about {sec // 3600} h {round(sec % 3600 / 60):02d} min"
+
+
+def size_scale(step, rooms):
+    return (max(int(rooms or REF_ROOMS), 1) / REF_ROOMS) ** SIZE_EXP.get(step, 0.5)
+
+
+def family(step):
+    return "bake" if step.startswith("bake") else step
+
+
+def median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+class Timings:
+    """worker/.timings.json (gitignored): real seconds per step on this machine, the last TIMINGS_KEEP runs per quality
+    (fast/best x cpu/gpu), each with the house size in rooms. expect() blends the median (normalised to REF_ROOMS) with
+    the built-in default, which counts as one run, then scales to the house at hand. Never raises: a bad file = no history."""
+
+    def __init__(self, path=None):
+        self.path = pathlib.Path(path or TIMINGS_FILE)
+        try:
+            self.data = json.loads(self.path.read_text())
+            if not isinstance(self.data, dict) or not isinstance(self.data.get("runs"), dict):
+                raise ValueError("bad timings file")
+        except (OSError, ValueError):
+            self.data = {"version": 1, "runs": {}}
+
+    @staticmethod
+    def key(fast, gpu):
+        return f"{'fast' if fast else 'best'}-{'gpu' if gpu else 'cpu'}"
+
+    def history(self, key, step):
+        rows = (self.data["runs"].get(key) or {}).get(step) or []
+        return [r for r in rows if isinstance(r, dict) and isinstance(r.get("sec"), (int, float)) and r["sec"] > 0]
+
+    def expect(self, key, defaults, rooms):
+        out = {}
+        for step, d in defaults.items():
+            norm = [r["sec"] / size_scale(step, r.get("rooms")) for r in self.history(key, step)]
+            base = (d + len(norm) * median(norm)) / (len(norm) + 1) if norm else d
+            out[step] = round(base * size_scale(step, rooms), 1)
+        return out
+
+    def record(self, key, times, rooms):
+        runs = self.data["runs"].setdefault(key, {})
+        for step, sec in times.items():
+            if step in STEP_EXPECT and isinstance(sec, (int, float)) and sec > 0:
+                rows = self.history(key, step) + [{"sec": round(float(sec), 1), "rooms": int(rooms or REF_ROOMS),
+                                                   "at": datetime.date.today().isoformat()}]
+                runs[step] = rows[-TIMINGS_KEEP:]
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, indent=1))
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
+def build_expect(fast, gpu, rooms, timings=None):
+    """Seconds expected per step for a build of this size and quality on this machine."""
+    defaults = dict(STEP_EXPECT, **(FAST_EXPECT if fast else {}))
+    return (timings or Timings()).expect(Timings.key(fast, gpu), defaults, rooms)
+
+
+class Progress:
+    """Overall percent and an honest time left for one build. No clock and no I/O inside, so it is tested with real numbers.
+      - a step not run yet: its expected time x how fast this run has been so far (a step of the same kind counts most:
+        a slow day bake means a slow evening bake; small steps are damped, they say little about a bake);
+      - the running step: its expectation, or elapsed / fraction once the step reports how far it is (bake groups);
+        once it runs past that, it is taken to need 15 % more than it has run so far (elapsed x 1.15);
+      - the percent never goes down, and stays at 99 or less until finish()."""
+
+    def __init__(self, order, expect):
+        self.order = list(order)
+        self.expect = {n: max(float(expect.get(n, 30)), 1.0) for n in self.order}
+        self.times = {}
+        self.shown = 0
+        self.done = False
+
+    def finish_step(self, name, sec):
+        self.times[name] = float(sec)
+
+    def finish(self):
+        self.done, self.shown = True, 100
+
+    def ratio(self, name, running=None):
+        seen = {n: s for n, s in self.times.items() if n in self.expect}
+        if running and running[0] in self.expect and running[1] > self.expect[running[0]]:
+            seen[running[0]] = running[1]          # a step already running long says something too
+        same = [n for n in seen if family(n) == family(name)]
+        if same:
+            r = sum(seen[n] for n in same) / sum(self.expect[n] for n in same)
+        else:
+            k = 60.0
+            r = (sum(seen.values()) + k) / (sum(self.expect[n] for n in seen) + k)
+        return min(max(r, 0.2), 5.0)
+
+    def estimate(self, name, elapsed, frac=None):
+        """{pct, left (seconds), over (running longer than expected), step, steps}."""
+        n = len(self.order)
+        if self.done:
+            return {"pct": 100, "left": 0.0, "over": False, "step": n, "steps": n}
+        i = self.order.index(name) if name in self.order else 0
+        base = self.expect.get(name, 30.0) * self.ratio(name)
+        cur = base
+        if frac is not None and 0.02 < frac and elapsed > 1:
+            w = min(frac / 0.3, 1.0)               # the first finished group says less than the third
+            cur = w * elapsed / min(frac, 1.0) + (1 - w) * base
+        over = elapsed > base * 1.05
+        cur = max(cur, elapsed * 1.15)
+        rest = sum(self.expect[m] * self.ratio(m, (name, elapsed)) for m in self.order[i + 1:])
+        past = sum(self.times.get(m, 0.0) for m in self.order[:i])
+        total = past + cur + rest
+        pct = int(100 * (past + elapsed) / total) if total > 0 else 0
+        self.shown = max(self.shown, min(pct, 99))
+        return {"pct": self.shown, "left": max(total - past - elapsed, 0.0), "over": over, "step": i + 1, "steps": n}
+
+
+def term_width(default=100):
+    try:
+        return max(shutil.get_terminal_size((default, 24)).columns, 20)
+    except (OSError, ValueError):
+        return default
+
+
+def progress_text(est, name, elapsed, width=200, prefix=""):
+    """The status line for est (Progress.estimate) in at most width - 1 columns, so it never wraps: the most detailed
+    version that fits (shorter label, shorter bar, no 'so far' as the width shrinks), a hard cut only as a last resort."""
+    pct = est["pct"]
+    eta = ("done" if pct >= 100 else f"taking longer than usual, {fmt_left(est['left'])} left" if est["over"]
+           else f"{fmt_left(est['left'])} left")
+    step = f"step {est['step']}/{est['steps']}"
+    lines = []
+    for bar_n in (20, 10, 0):
+        bar = f"[{'#' * (pct * bar_n // 100)}{'.' * (bar_n - pct * bar_n // 100)}] " if bar_n else ""
+        for label in (STEP_LABEL.get(name, name), STEP_SHORT.get(name, name)):
+            lines.append(f"{prefix}{bar}{pct:3d}%  {step} {label}: {fmt_dur(elapsed)} so far, {eta}")
+            lines.append(f"{prefix}{bar}{pct:3d}%  {step} {label}, {eta}")
+    lines.append(f"{pct}% {step}, {eta}")
+    room = max(width - 1, 10)
+    return next((x for x in lines if len(x) <= room), lines[-1][:room])
+
+
+def redraw(line):
+    """What one in-place update writes: clear the whole line first, so a shorter line leaves nothing behind."""
+    return CLEAR + line
+
+
+def progress_line(order, expect, times, name, elapsed, frac=None, width=200):
+    """One status line from scratch, for callers without a Progress object (and the tests)."""
+    p = Progress(order, expect)
+    for n, s in times.items():
+        if n in p.expect:
+            p.finish_step(n, s)
+    return progress_text(p.estimate(name, elapsed, frac), name, elapsed, width)
+
+
+def bake_fraction(text, seen, now):
+    """How far a bake step is (0..1) from blender/bake.py's markers in its log, or None until two groups have started
+    (one start says nothing about speed). seen: {marker: first time seen}, kept by the caller between polls. Groups count
+    as equal; encoding (denoise + PNG) as 0.2 of a group."""
+    marks = BAKE_MARK.findall(text)
+    for m in marks:
+        seen.setdefault("encoding" if m[3] else f"group {int(m[1]):03d}/{int(m[2])}", now)
+    starts = sorted((int(k[6:9]), t) for k, t in seen.items() if k.startswith("group "))
+    if len(starts) < 2:
+        return None
+    total = max(int(k.split("/")[1]) for k in seen if k.startswith("group "))
+    avg = max((starts[-1][1] - starts[0][1]) / (starts[-1][0] - starts[0][0]), 1e-6)
+    unit = total + 0.2
+    if "encoding" in seen:
+        return (total + 0.2 * min((now - seen["encoding"]) / (0.2 * avg), 0.95)) / unit
+    return (starts[-1][0] - 1 + min((now - starts[-1][1]) / avg, 0.95)) / unit
 
 
 TRACE_EXPECT = 20          # seconds: auto-trace on the plan image
 UPLOAD_EXPECT = 150        # seconds: sending a ~7 MB bundle
 
 
-def job_expect(job, fast, seen=None):
-    """Rough seconds for one queued job. A BUILD this run already finished tells how fast this machine is."""
+def job_expect(job, fast, seen=None, gpu=False, timings=None):
+    """Rough seconds for one queued job: this machine's step times (worker/.timings.json) for a house of that many rooms,
+    plus the upload. A BUILD this run already finished (seen) tells how fast this machine is today."""
     if (job.get("kind") or "BUILD") == "TRACE":
         return TRACE_EXPECT
     if seen:
         return seen
-    sec = sum(v for k, v in STEP_EXPECT.items() if k not in ("textures", "bake_evening" if fast else ""))
-    return sec - (STEP_EXPECT["bake_day"] - 90 if fast else 0) + UPLOAD_EXPECT
+    rooms = len((job.get("trace") or {}).get("rooms") or []) or REF_ROOMS
+    ex = build_expect(fast, gpu, rooms, timings)
+    return sum(v for k, v in ex.items() if k != "textures" and not (fast and k == "bake_evening")) + UPLOAD_EXPECT
 
 
-def plan_text(jobs, fast):
+def plan_text(jobs, fast, gpu=False):
     """The list shown before a --drain run starts: number, kind, project, rough time, and the total."""
     if not jobs:
         return "nothing is waiting"
     rows, total = [], 0
     for n, j in enumerate(jobs, 1):
-        e = job_expect(j, fast)
+        e = job_expect(j, fast, gpu=gpu)
         total += e
         what = "auto-trace" if (j.get("kind") or "BUILD") == "TRACE" else "build"
         rows.append(f"  {n:>2}. {what:<10} {str(j.get('slug')):<28} v{j.get('version')}   about {fmt_dur(e)}")
@@ -246,10 +428,19 @@ class Api:
         if code >= 300:
             raise RuntimeError(f"status -> HTTP {code}: {why(raw, code)}")
 
-    def heartbeat(self, jid):
-        """"ok" (job still running here), "gone" (the web app no longer runs it), "unsupported" (older web app)."""
-        code, _, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/heartbeat", {}, tries=2, timeout=20)
-        return "ok" if code == 200 else "gone" if code == 409 else "unsupported" if code in (404, 405) else f"HTTP {code}"
+    def heartbeat(self, jid, progress=None):
+        """"ok" (job still running here), "deleted" (its project was deleted: the job no longer exists), "gone" (the web
+        app no longer runs it), "unsupported" (older web app). progress: {percent, step, steps, label, etaSec, over} for
+        the project page (an older web app ignores it)."""
+        body = {"progress": progress} if progress else {}
+        code, raw, _ = self.req("POST", f"/api/worker/jobs/{q(jid)}/heartbeat", body, tries=2, timeout=20)
+        if code == 409:
+            try:
+                b = json.loads(raw)
+            except ValueError:
+                b = {}
+            return "deleted" if isinstance(b, dict) and (b.get("reason") == "deleted" or b.get("error") == "No such job") else "gone"
+        return "ok" if code == 200 else "unsupported" if code in (404, 405) else f"HTTP {code}"
 
     def release(self, jid, reason):
         """Put a claimed job back in the queue (Ctrl-C). Falls back to fail on an older web app. True if the web app took it."""
@@ -318,7 +509,10 @@ class Heartbeat:
     """Background thread: POST heartbeat every HEARTBEAT s while a job runs. Sets `gone` when the web app answers 409."""
 
     def __init__(self, api, jid):
-        self.api, self.jid, self.gone, self._stop = api, jid, None, threading.Event()
+        self.api, self.jid, self.gone, self.deleted, self._stop = api, jid, None, False, threading.Event()
+        self._kick = threading.Event()
+        self.progress = lambda: None           # -> the running build's progress snapshot (set by run_build_job)
+        self._last = 0.0
         self._t = threading.Thread(target=self._run, daemon=True, name=f"heartbeat-{jid}")
 
     def __enter__(self):
@@ -327,17 +521,30 @@ class Heartbeat:
 
     def __exit__(self, *exc):
         self._stop.set()
+        self._kick.set()
+
+    def kick(self):
+        """Send one now (a new step started), at most one per 10 s."""
+        if time.time() - self._last >= 10:
+            self._kick.set()
 
     def _run(self):
-        while not self._stop.wait(HEARTBEAT):
+        while True:
+            self._kick.wait(HEARTBEAT)
+            self._kick.clear()
+            if self._stop.is_set():
+                return
+            self._last = time.time()
             try:
-                r = self.api.heartbeat(self.jid)
+                r = self.api.heartbeat(self.jid, self.progress())
             except NetworkError:
                 continue                       # a blip: keep building; uploads retry on their own
             except Exception:
                 continue
-            if r == "gone":
-                self.gone = "the web app no longer runs this job (an admin failed or requeued it)"
+            if r in ("gone", "deleted"):
+                self.deleted = r == "deleted"
+                self.gone = ("the project was deleted on the site" if self.deleted else
+                             "the web app no longer runs this job (an admin failed or requeued it)")
                 return
             if r == "unsupported":
                 return                         # older web app: no heartbeat route; nothing to do
@@ -356,7 +563,12 @@ class Job:
         self.skipped = []
         self.order = []
         self.prefix = os.environ.get("WORKER_JOB_PREFIX", "")
-        self.expect = dict(STEP_EXPECT)
+        self.timings = Timings()
+        self.rooms = len((trace or {}).get("rooms") or []) if isinstance(trace, dict) else 0
+        self.expect = build_expect(fast, gpu, self.rooms or REF_ROOMS, self.timings)
+        self.progress = None                              # Progress of the running build
+        self.snapshot = None                              # newest {percent, step, steps, label, etaSec, over} for the web app
+        self.on_progress = None                           # called when a step starts (the heartbeat sends it at once)
         self._inline = False
 
     def log(self, text):
@@ -364,9 +576,22 @@ class Job:
         with self.log_path.open("a") as f:
             f.write(text if text.endswith("\n") else text + "\n")
         if self._inline:
-            print("\r" + " " * 110 + "\r", end="", flush=True)
+            print(CLEAR, end="", flush=True)              # wipe the progress line before a normal line
             self._inline = False
         print(text.rstrip("\n"), flush=True)
+
+    def show(self, name, elapsed, frac=None, tty=False):
+        """Update the progress (Progress), the web app's snapshot and the terminal line."""
+        if not self.progress:
+            return
+        est = self.progress.estimate(name, elapsed, frac)
+        self.snapshot = {"percent": est["pct"], "step": est["step"], "steps": est["steps"], "label": STEP_LABEL.get(name, name),
+                         "etaSec": int(est["left"]), "over": est["over"]}
+        if tty:
+            print(redraw(progress_text(est, name, elapsed, term_width(), self.prefix)), end="", flush=True)
+            self._inline = True
+        elif tty is not None:
+            print(progress_text(est, name, elapsed, 200, self.prefix), flush=True)
 
     def tail(self, n=LOG_TAIL):
         t = self.log_path.read_text(errors="replace") if self.log_path.exists() else ""
@@ -378,13 +603,16 @@ class Job:
         self.log(f"$ {' '.join(str(c) for c in cmd)}")
         e = dict(os.environ, **(env or {}))
         kw = {"start_new_session": True} if os.name == "posix" else {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
-        expect = dict(self.expect)
-        if "bake_day" in self.times and name == "bake_evening":
-            expect["bake_evening"] = self.times["bake_day"] * 1.1     # same samples as the day bake: use how fast this machine is
-        if self.order and name in self.order:
+        tracked = bool(self.progress and name in self.progress.order)
+        if tracked:
             self.log(f"[step {self.order.index(name) + 1}/{len(self.order)}] {STEP_LABEL.get(name, name)}")
+            self.show(name, 0.0, tty=None)
+            if self.on_progress:
+                self.on_progress()                # the web app hears about the new step now, not a minute later
         tty = sys.stdout.isatty()
-        last_show = 0.0
+        last_print = time.time()
+        log_start = self.log_path.stat().st_size if self.log_path.exists() else 0
+        marks = {}                                # bake markers -> first time seen
         with self.log_path.open("a") as f:
             p = subprocess.Popen([str(c) for c in cmd], cwd=ROOT, env=e, stdout=f, stderr=subprocess.STDOUT, **kw)
             try:
@@ -395,21 +623,12 @@ class Job:
                     except subprocess.TimeoutExpired:
                         pass
                     now = time.time()
-                    if self.order and name in self.order and now - last_show >= (5 if tty else 60) and now - t >= 5:
-                        last_show = now
-                        frac = None
-                        try:       # Blender/Cycles prints "Sample 12/64" when it can: use it for the exact percent
-                            m = SAMPLE_RE.findall(self.log_path.read_text(errors="replace")[-4000:])
-                            if m and name.startswith("bake"):
-                                frac = int(m[-1][0]) / max(int(m[-1][1]), 1)
-                        except OSError:
-                            pass
-                        line = self.prefix + progress_line(self.order, expect, self.times, name, now - t, frac)
-                        if tty:
-                            print("\r" + line[:109].ljust(109), end="", flush=True)
-                            self._inline = True
-                        else:
-                            print(line, flush=True)
+                    if tracked:
+                        frac = bake_fraction(read_from(self.log_path, log_start), marks, now) if name.startswith("bake") else None
+                        due = now - t >= 2 and (tty or now - last_print >= 60)
+                        if due:
+                            last_print = now
+                        self.show(name, now - t, frac, tty=(True if tty else False) if due else None)
                     reason = self.cancelled()
                     if reason:
                         kill(p)
@@ -422,9 +641,16 @@ class Job:
                 raise
         dt = time.time() - t
         self.times[name] = round(self.times.get(name, 0) + dt, 1)
+        if tracked:
+            self.progress.finish_step(name, self.times[name])
         self.log(f"[{name}] exit {p.returncode} in {dt:.1f}s")
         if p.returncode not in ok:
-            raise JobError(f"{name} failed (exit {p.returncode})")
+            why = ""
+            for line in reversed(self.tail(4000).splitlines()):       # the step's own plain-English reason, e.g. "error: no walls: trace the walls before building"
+                if line.lower().startswith("error:"):
+                    why = ": " + line[6:].strip()[:300]
+                    break
+            raise JobError(f"{name} failed (exit {p.returncode}){why}")
         return p.returncode
 
     def prepare(self):
@@ -457,11 +683,13 @@ class Job:
         t0 = time.time()
         self.prepare()
         style = self.intake.get("stylePreset") or self.intake.get("style") or "warm"
-        self.order = ["plan", "rules", "scene", "sun", "unwrap", "bake_day"] + ([] if self.fast else ["bake_evening"]) + ["pack"]
-        if not (ROOT / "blender/out/tex/tile_beige.png").exists():
-            self.order.insert(0, "textures")
-        if self.fast:
-            self.expect["bake_day"] = 90
+        textures = not (ROOT / "blender/out/tex/tile_beige.png").exists()
+        # the order the steps really run in (the percent adds up the steps before the running one)
+        self.order = (["plan", "rules"] + (["textures"] if textures else []) + ["scene", "sun", "unwrap", "bake_day"]
+                      + ([] if self.fast else ["bake_evening"]) + ["pack"])
+        self.progress = Progress(self.order, self.expect)
+        self.log("expected: " + ", ".join(f"{n} {fmt_dur(self.expect.get(n, 30))}" for n in self.order)
+                 + f" (this machine's last runs in {self.timings.path.name}, house of {self.rooms or REF_ROOMS} rooms)")
         self.notify("BUILDING", "Building the 3D plan")
         self.run("plan", [PY, "tools/build_plan.py", "--src", d / "plan_src.json", "--out", d / "plan.json", "--style", style])
         plan = json.loads((d / "plan.json").read_text())
@@ -471,7 +699,7 @@ class Job:
         if rc:
             self.log("design rules: some checks fail (reported, not fatal); see above")
         env = {"WALK_PLAN": str(d / "plan.json"), "WALK_OUT": str(d / "out"), "WALK_INTAKE": str(d / "intake.json")}
-        if not (ROOT / "blender/out/tex/tile_beige.png").exists():
+        if textures:
             self.run("textures", [BPY, "blender/textures.py"])
         self.run("scene", [BPY, "blender/build_scene.py"], env)
         self.notify("LIGHTING", "Lighting the rooms (light bake)")
@@ -492,8 +720,17 @@ class Job:
         self.check_bundle(files)
         self.times["total_build"] = round(time.time() - t0, 1)
         (d / "timings.json").write_text(json.dumps(self.times, indent=1))
+        self.timings.record(Timings.key(self.fast, self.gpu), self.times, self.rooms or REF_ROOMS)   # the next estimate learns from this run
         self.log("timings: " + json.dumps(self.times))
+        # not 100 % yet: the job is done only when the web app has the files (100 % is printed after `done`)
+        self.uploading(0, len(files))
+        self.log(f"built in {fmt_dur(self.times['total_build'])}; uploading next")
         return files
+
+    def uploading(self, i, total):
+        n = len(self.order) or 1
+        self.snapshot = {"percent": 99, "step": n, "steps": n, "label": f"uploading the finished walkthrough ({i}/{total} files)",
+                         "etaSec": int(UPLOAD_EXPECT * (1 - i / max(total, 1))), "over": False}
 
     def check_bundle(self, files, bundle=None):
         """What the web app would refuse (payload, per-file cap, path rules) or need (the contract's files)."""
@@ -544,6 +781,18 @@ def check_files(bundle, files):
         if need not in have:
             return files, size, f"bundle lacks {need}"
     return files, size, None
+
+
+def read_from(path, start, cap=65536):
+    """The step's own part of the log (from byte `start`), at most the last `cap` bytes of it."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            end = f.tell()
+            f.seek(max(start, end - cap))
+            return f.read().decode(errors="replace")
+    except OSError:
+        return ""
 
 
 def kill(p):
@@ -648,7 +897,7 @@ class Outbox:
         return out
 
 
-def deliver(api, outbox, jid, m, log):
+def deliver(api, outbox, jid, m, log, progress=None):
     """Upload what the web app does not have yet (manifest `uploaded` is the resume point), then `done`.
     True when the web app accepted the build. NetworkError / JobGone propagate (the bundle stays in the outbox)."""
     files = outbox.files(jid, m)
@@ -660,6 +909,8 @@ def deliver(api, outbox, jid, m, log):
         api.put_file(jid, rel, p)
         m["uploaded"].append(rel)
         outbox.save(jid, m)
+        if progress:
+            progress(i, total)
         if i % 10 == 0 or i == total:
             log(f"uploaded {i}/{total} files")
     res = api.done(jid)
@@ -689,7 +940,10 @@ def flush_outbox(api, outbox):
         except NetworkError as e:
             say(f"outbox: {jid} still waiting, web app not reachable ({e})")
             return False
-        if hb == "ok":
+        if hb == "deleted":
+            say(f"outbox: dropping {jid}: its project was deleted on the site")
+            outbox.remove(jid)
+        elif hb == "ok":
             say(f"outbox: delivering finished build {jid} ({len(m['files'])} files, {len(m['uploaded'])} already uploaded)")
             try:
                 deliver(api, outbox, jid, m, say)
@@ -848,6 +1102,13 @@ def run_remote_job(api, job, args, outbox):
         keep_log(args, jid, kind, "stopped", work)
         clean_work(work, False, args.keep)
         raise
+    if hb.deleted:
+        # the project is gone from the site: nothing of it is worth keeping here (inputs, Blender output, bundle)
+        log = keep_log(args, jid, kind, "deleted", work)
+        shutil.rmtree(work, ignore_errors=True)
+        outbox.remove(jid)
+        say(f"job {jid}: its project was deleted on the site; stopped and cleaned up (log: {log})")
+        return False
     log = keep_log(args, jid, kind, "ok" if ok else "failed", work)
     if log:
         say(f"job {jid} log: {log}")
@@ -894,18 +1155,25 @@ def run_build_job(api, job, args, outbox, work, hb):
                 except Exception as e:                       # the image is reference only; the build uses the trace
                     say(f"job {jid}: plan image not downloaded ({e}); building from the trace")
             J = Job(work, job.get("trace"), job.get("intake"), image, fast=args.fast, gpu=args.gpu, notify=notify, cancelled=gone)
+            hb.progress = lambda: J.snapshot
+            J.on_progress = hb.kick
             J.build()
             m = outbox.put(job, key, work / "bundle")
             J.log(f"finished build kept in {outbox.dir(jid)} until the web app accepts it")
+        hb.progress = lambda: J.snapshot
         if hb.gone:
             raise JobGone(hb.gone)
-        deliver(api, outbox, jid, m, J.log)
+        deliver(api, outbox, jid, m, J.log, progress=J.uploading)
+        J.log(f"{J.prefix}[{'#' * 20}] 100%  done: the walkthrough is on the site"
+              + (f" (built in {fmt_dur(J.times['total_build'])})" if J.times.get("total_build") else ""))
         J.log(f"job {jid} done: " + json.dumps(J.times))
         return True
     except KeyboardInterrupt:
         raise
     except JobGone as e:
-        (J.log if J else say)(f"job {jid}: stopped, {e}")
+        if "No such job" in str(e):           # a status/upload answer saw it before the heartbeat did
+            hb.deleted, hb.gone = True, "the project was deleted on the site"
+        (J.log if J else say)(f"job {jid}: stopped, {hb.gone if hb.deleted else e}")
         return False
     except NetworkError as e:
         (J.log if J else say)(f"job {jid}: web app not reachable ({e})")
@@ -951,7 +1219,7 @@ def remote(args):
             plan = api.queue()
         except Exception:
             plan = []
-        say(plan_text(plan, args.fast) if plan else "worker: checking the queue")
+        say(plan_text(plan, args.fast, args.gpu) if plan else "worker: checking the queue")
         say(f"worker: running every queued job on {args.api} ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}), then it stops by itself. Ctrl-C to stop now.")
     if args.loop:
         say(f"worker: polling {args.api} every {args.poll:.0f}s ({'fast' if args.fast else 'best'} quality{', GPU' if args.gpu else ''}). Ctrl-C to stop.")
@@ -978,7 +1246,7 @@ def remote(args):
                 if args.drain:
                     left = [j for j in plan if j["id"] not in {d["id"] for d in done_jobs} and j["id"] != job["id"]]
                     say(f"job {len(done_jobs) + 1} of {max(len(plan), len(done_jobs) + 1)}; "
-                        f"{len(left)} more waiting after this one, about {fmt_dur(sum(job_expect(j, args.fast, seen) for j in left))} more")
+                        f"{len(left)} more waiting after this one, about {fmt_dur(sum(job_expect(j, args.fast, seen, args.gpu) for j in left))} more")
                     os.environ["WORKER_JOB_PREFIX"] = f"job {len(done_jobs) + 1}/{max(len(plan), len(done_jobs) + 1)} | "
                 t_job = time.time()
                 ok = run_remote_job(api, job, args, outbox)

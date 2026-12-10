@@ -128,7 +128,10 @@ def bake(mode, names, samples, gpu=True):
         if mat.use_nodes and "Principled BSDF" in mat.node_tree.nodes:
             mat.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.0
     LM.mkdir(parents=True, exist_ok=True)
-    for name in present(names):
+    groups = present(names)
+    for i, name in enumerate(groups, 1):
+        # progress marker for worker/run.py (one line per group; prints only, the bake itself is unchanged)
+        print(f"[walk-progress] bake {mode}: group {i}/{len(groups)} {name}", flush=True)
         ob = bpy.data.objects[name]
         res = GROUPS[name]
         img = bpy.data.images.new(f"lm_{name}", res, res, alpha=False, float_buffer=True)
@@ -227,6 +230,7 @@ if __name__ == "__main__":
                 GROUPS[g] = res
         names = [n for n in names if not n.startswith("--res=")]
         bake(mode, names or list(GROUPS), samples, gpu)
+        print(f"[walk-progress] bake {mode}: encoding", flush=True)   # progress marker for worker/run.py
         encode()
     elif cmd == "encode":
         encode()
