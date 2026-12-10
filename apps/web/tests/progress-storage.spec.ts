@@ -225,4 +225,7 @@ test("free-tier caps (MAX_PROJECTS_TOTAL, MAX_STORAGE_MB): friendly refusals on 
   expect((await capped.post(`/api/projects/${p.id}/build`, { headers: { Origin: CAPS } })).status()).toBe(507);
   expect((await sql(`SELECT 1 FROM "BuildJob" WHERE "houseId" = $1`, [p.id])).length).toBe(0);
   expect((await dee.post(`/api/projects/${p.id}/build`, { headers: { Origin: origin } })).status()).toBe(201);   // fine without caps
+  // deleting a project with a queued build takes the job with it (and keeps it from other suites' workers)
+  expect((await dee.delete(`/api/projects/${p.id}`, { data: JSON.stringify({ confirmName: "Dee Caps" }), headers: jsonHeaders() })).status()).toBe(200);
+  expect((await sql(`SELECT 1 FROM "BuildJob" WHERE "houseId" = $1`, [p.id])).length).toBe(0);
 });

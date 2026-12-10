@@ -77,13 +77,18 @@ export default function ProjectClient(p: Props) {
   // every 5 s while something is queued or running (as the last answer said), every 30 s otherwise (fewer requests on
   // a free host); a build or auto-trace started from this page polls at once (build(), autoTrace())
   const busy = useRef(true);
+  const soon = useRef<() => void>(() => {});
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
     let stop = false;
     const tick = async () => {
+      clearTimeout(t);
       if (document.visibilityState === "visible") busy.current = (await poll().catch(() => busy.current)) ?? busy.current;
+      clearTimeout(t);
       if (!stop) t = setTimeout(tick, busy.current ? 5000 : 30000);
     };
+    // a job queued from this page: poll now and go back to every 5 s (a 30 s wait may be pending)
+    soon.current = () => { busy.current = true; clearTimeout(t); t = setTimeout(tick, 0); };
     void tick();
     return () => { stop = true; clearTimeout(t); };
   }, [poll]);
@@ -109,14 +114,14 @@ export default function ProjectClient(p: Props) {
     if (replace && !window.confirm("Replace your current trace with an automatic draft? Your walls, doors, windows and rooms will be overwritten.")) return;
     const r = await fetch(`${api}/autotrace`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ replace }) });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { setMsg("Auto-trace queued"); busy.current = true; void poll(); } else setMsg(`Auto-trace: ${j.error ?? r.status}`);
+    if (r.ok) { setMsg("Auto-trace queued"); soon.current(); } else setMsg(`Auto-trace: ${j.error ?? r.status}`);
   }
 
   async function build() {
     setProblems([]);
     const r = await fetch(`${api}/build`, { method: "POST" });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { setMsg("Build queued"); busy.current = true; void poll(); }
+    if (r.ok) { setMsg("Build queued"); soon.current(); }
     else { setMsg(`Build: ${j.error ?? r.status}`); setProblems(j.details ?? []); }
   }
 
