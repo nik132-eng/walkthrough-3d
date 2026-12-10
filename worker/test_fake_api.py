@@ -274,6 +274,16 @@ def main():
     check("--drain plan: empty queue says so", W.plan_text([], False) == "nothing is waiting")
     st = W.summary_text([{"what": "build", "slug": "x", "ok": True, "sec": 900.0}, {"what": "auto-trace", "slug": "y", "ok": False, "sec": 8.0}])
     check("--drain summary: result and real time per job, totals", "1 of 2 job(s) done" in st and "FAILED" in st and "15m00s" in st, st)
+    import tempfile as _tf
+    _jd = pathlib.Path(_tf.mkdtemp())
+    _J = W.Job(_jd, {"rooms": [1]}, {}, None, fast=True, gpu=False)
+    _J.dir.mkdir(parents=True, exist_ok=True); _J.log_path.write_text("")
+    try:
+        _J.run("plan", [sys.executable, "-c", "import sys;print('error: no walls: trace the walls before building');sys.exit(2)"])
+        _msg = ""
+    except W.JobError as _e:
+        _msg = str(_e)
+    check("a failing step reports its own 'error:' line, not only the exit code", _msg == "plan failed (exit 2): no walls: trace the walls before building", _msg)
     # 3. a good job
     trace = json.loads((ROOT / "tools/fixtures/synth_house.json").read_text())
     STUB.add("job1", trace, {"stylePreset": "cool", "rooms": [{"id": "kitchen", "type": "kitchen"}, {"id": "bedroom", "type": "other"}]})

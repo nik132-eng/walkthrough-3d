@@ -645,7 +645,12 @@ class Job:
             self.progress.finish_step(name, self.times[name])
         self.log(f"[{name}] exit {p.returncode} in {dt:.1f}s")
         if p.returncode not in ok:
-            raise JobError(f"{name} failed (exit {p.returncode})")
+            why = ""
+            for line in reversed(self.tail(4000).splitlines()):       # the step's own plain-English reason, e.g. "error: no walls: trace the walls before building"
+                if line.lower().startswith("error:"):
+                    why = ": " + line[6:].strip()[:300]
+                    break
+            raise JobError(f"{name} failed (exit {p.returncode}){why}")
         return p.returncode
 
     def prepare(self):
