@@ -31,7 +31,8 @@ export const approvalRequired = () => process.env.APPROVAL_REQUIRED === "1";
 export async function runningJob(req: Request, id: string, kind?: JobKind) {
   if (!workerAuthorized(req)) return { error: wjson({ error: "Bad worker token" }, 401) };
   const job = JOB_ID.test(id) ? await db.buildJob.findUnique({ where: { id }, include: { house: true } }) : null;
-  if (!job) return { error: wjson({ error: "No such job" }, 409) };
+  // no row: never existed, or its project was deleted (the jobs went with it); the worker then cleans up its copy
+  if (!job) return { error: wjson({ error: "No such job", reason: "deleted" }, 409) };
   if (!(RUNNING as string[]).includes(job.status)) return { error: wjson({ error: `Job is ${job.status}, not running` }, 409) };
   if (kind && job.kind !== kind) return { error: wjson({ error: `Not a ${kind} job` }, 409) };
   return { job };
@@ -51,7 +52,8 @@ export async function requeueStale(now = new Date()) {
 export async function claimNext(): Promise<string | null> {
   const rows = await db.$queryRaw<{ id: string }[]>`
     UPDATE "BuildJob" SET "status" = 'BUILDING', "claimedAt" = (now() AT TIME ZONE 'UTC'), "attempts" = "attempts" + 1, "updatedAt" = (now() AT TIME ZONE 'UTC'),
-      "message" = CASE WHEN "kind" = 'TRACE' THEN 'Tracing' ELSE NULL END
+      "message" = CASE WHEN "kind" = 'TRACE' THEN 'Tracing' ELSE NULL END,
+      "report" = CASE WHEN "kind" = 'BUILD' THEN NULL ELSE "report" END
     WHERE "id" = (SELECT "id" FROM "BuildJob" WHERE "status" = 'QUEUED' ORDER BY "createdAt" ASC LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING "id"`;
   return rows[0]?.id ?? null;
