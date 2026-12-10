@@ -118,6 +118,8 @@ def exact(plan):
                 continue
             # which side is which: sample across the gap, perpendicular to the bridge
             nx, ny = -v[1] / d, v[0] / d
+            if LineString([(mx + nx * 0.4, my + ny * 0.4), (mx - nx * 0.4, my - ny * 0.4)]).intersects(U):
+                continue                                          # runs along a wall face: a wall already separates the sides
             s1, s2 = room_of(plan, mx + nx * 0.4, my + ny * 0.4), room_of(plan, mx - nx * 0.4, my - ny * 0.4)
             n1, n2 = (s1["id"] if s1 else "outside"), (s2["id"] if s2 else "outside")
             if n1 == n2:

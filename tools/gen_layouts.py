@@ -194,10 +194,12 @@ def generate(seed, kind="any"):
         else:
             piece(s, s[2], s[3], ti, "i", sloppy())
     front = None
+    dc = next((k for k, c in enumerate(cells) if abs(c[0]) < 1e-6 and abs(c[1]) < 1e-6), None) if kind == "diag" else None
+    plain = lambda i, side: i == dc and side in "nw"           # the diagonal corner's outside walls: one piece, no openings
     order = sorted(range(len(ext)), key=lambda k: (ext[k][0] != 0, -(ext[k][2][3] - ext[k][2][2])))
     for k in order:
         i, side, s = ext[k]
-        if i != verandah and s[3] - s[2] >= 1.2 + te:
+        if i != verandah and not plain(i, side) and s[3] - s[2] >= 1.2 + te:
             front = k
             break
     if front is None:
@@ -215,7 +217,7 @@ def generate(seed, kind="any"):
             if rng.random() < 0.5 and u0 - lo > 0.7:              # a window right beside the front door
                 spans.append((u0 - 0.6, u0))
                 windows.append({"id": f"win{len(windows)}", "tag": "W", "rect": None, "line": s, "u": (u0 - 0.6, u0), "t": te})
-        elif hi - lo > 1.4 and rng.random() < 0.8:
+        elif hi - lo > 1.4 and not plain(i, side) and rng.random() < 0.8:
             ww = round(rng.uniform(0.6, min(1.8, hi - lo - 0.4)), 2)
             u0 = round(rng.uniform(lo + 0.2, hi - 0.2 - ww), 2)
             spans.append((u0, u0 + ww))
@@ -245,13 +247,13 @@ def generate(seed, kind="any"):
             q[idx] = c[idx] + (te / 2 if idx < 2 else -te / 2)
         rooms.append({"id": f"r{i}", "name": names[i], "rects": [q], "ceiling": 3.0, "floor": "floor_main",
                       "label": [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]})
-    if kind == "diag" and N >= 2:                              # a diagonal outside corner: stepped wall blocks across cell 0's NW
-        c = cells[0]
+    if kind == "diag" and dc is not None:                      # a diagonal outside corner: stepped wall blocks across the NW cell
+        c = cells[dc]
         L = round(min(c[2] - c[0], c[3] - c[1]) * 0.45, 2)
         if L >= 0.8:
             st = 0.2
             n_ = int(L / st)
-            q = rooms[0]["rects"][0]
+            q = rooms[dc]["rects"][0]
             for k in range(n_):
                 x = c[0] + L - (k + 1) * st
                 y = c[1] + k * st
@@ -264,9 +266,9 @@ def generate(seed, kind="any"):
                 r = w["rect"]
                 if w["id"].startswith("wd"):
                     continue
-                if abs(r[1] - (c[1] - te / 2)) < 1e-6 and r[0] < c[0] + L:      # north wall: start after the cut
+                if r[2] - r[0] > r[3] - r[1] and abs(r[1] - (c[1] - te / 2)) < 1e-6 and r[0] < c[0] + L:      # north wall: start after the cut
                     r[0] = max(r[0], c[0] + L)
-                if abs(r[0] - (c[0] - te / 2)) < 1e-6 and r[1] < c[1] + L:      # west wall: start below the cut
+                if r[3] - r[1] > r[2] - r[0] and abs(r[0] - (c[0] - te / 2)) < 1e-6 and r[1] < c[1] + L:      # west wall: start below the cut
                     r[1] = max(r[1], c[1] + L)
             walls[:] = [w for w in walls if w["rect"][2] - w["rect"][0] > 0.02 and w["rect"][3] - w["rect"][1] > 0.02]
             windows[:] = [w for w in windows if not (w["rect"][0] < c[0] + L + 0.3 and w["rect"][1] < c[1] + L + 0.3)]
@@ -283,7 +285,7 @@ def generate(seed, kind="any"):
             rows = [r for r in rows if r[3] > r[1] + 1e-3]
             yb = c[1] + n_ * st + te
             rows.append([q[0], round(yb, 3), q[2], q[3]])
-            rooms[0]["rects"] = rows
+            rooms[dc]["rects"] = rows
     k = 100.0 if seed % 3 else rng.choice([40.0, 57.3, 120.0])
     ox, oy = 50.0, 50.0
     xs = [v for w in walls for v in (w["rect"][0], w["rect"][2])]

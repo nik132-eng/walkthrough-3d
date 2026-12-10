@@ -61,6 +61,7 @@ def check(width):
     lab, _ = ndimage.label(free)
     ex, ey = entry or (9.1, 2.55)                    # just inside the main door
     start = lab[int(c(ey, OY)), int(c(ex, OX))]
+    check.reach_m2 = float((lab == start).sum()) * CELL * CELL if start else 0.0   # floor reachable from the entrance
     res = {}
     for room in plan["rooms"]:
         # the room's jump point (plus 0.4 m of slack) must be connected to the entrance

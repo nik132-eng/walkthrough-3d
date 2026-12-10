@@ -439,6 +439,7 @@ def complete(plan, S, preset=None, log=print):
         if r["floor"] not in KNOWN_FLOORS or (r["floor"] == "floor_main" and r["type"] in FLOOR_BY_TYPE):
             r["floor"] = FLOOR_BY_TYPE.get(r["type"], "floor_main")
     plan["meta"]["generic"] = True
+    heal_seams(plan, log)
     plan["style"] = style(preset)
     plan["views"] = views(plan)
     plan["meta"]["entry_door"], plan["meta"]["entry"] = entry(plan)
@@ -451,6 +452,74 @@ def complete(plan, S, preset=None, log=print):
     free_views(plan)
     plan["collision"] = collision(plan, build_plan)
     return plan
+
+
+def _rect_nearest(a, b):
+    def axis(a0, a1, b0, b1):
+        if a1 < b0:
+            return a1, b0
+        if b1 < a0:
+            return a0, b1
+        m = (max(a0, b0) + min(a1, b1)) / 2
+        return m, m
+    px, qx = axis(a[0], a[2], b[0], b[2])
+    py, qy = axis(a[1], a[3], b[1], b[3])
+    return (px, py), (qx, qy)
+
+
+def seam_fillers(walls, doors, gap=0.6):
+    """Wall pieces that close the slits between the ends of wall pieces (and windows) narrower than the walker (2 x 0.3 m):
+    a wall stopping a few cm short of the wall it meets at a T-junction, two collinear pieces with a crack between them, an
+    L-corner whose ends miss each other. The viewer cannot walk through such a slit, but you see the garden through it.
+    A gap a door stands in, or one at least `gap` wide (a doorway the trace left without a door), stays open."""
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+    rs = [r for r in walls if r[2] - r[0] > 1e-6 and r[3] - r[1] > 1e-6]
+    U = unary_union([box(*r) for r in rs] + [box(*d) for d in doors if d[2] - d[0] > 1e-6 and d[3] - d[1] > 1e-6])
+    dg = [box(*d) for d in doors]
+    horiz = lambda r: (r[2] - r[0]) >= (r[3] - r[1])
+
+    def on_end(r, p):
+        return (abs(p[0] - r[0]) < 1e-6 or abs(p[0] - r[2]) < 1e-6) if horiz(r) else (abs(p[1] - r[1]) < 1e-6 or abs(p[1] - r[3]) < 1e-6)
+
+    out = []
+    for i, a in enumerate(rs):
+        for b in rs[i + 1:]:
+            p, q = _rect_nearest(a, b)
+            d = math.dist(p, q)
+            if d < 1e-4 or d >= gap:
+                continue
+            v = (q[0] - p[0], q[1] - p[1])
+            along = lambda r: abs(v[0] if horiz(r) else v[1]) >= 0.7 * d
+            if not ((on_end(a, p) and along(a)) or (on_end(b, q) and along(b))):
+                continue
+            line = LineString([p, q])
+            if line.difference(U).length < 0.5 * d or any(line.distance(g) < 0.02 for g in dg):
+                continue
+            xs, ys = [p[0], q[0]], [p[1], q[1]]
+            for r in (a, b):
+                if horiz(r):
+                    ys += [r[1], r[3]]
+                else:
+                    xs += [r[0], r[2]]
+            f = [round(min(xs), 4), round(min(ys), 4), round(max(xs), 4), round(max(ys), 4)]
+            if any(box(*f).intersects(g) and box(*f).intersection(g).area > 1e-6 for g in dg):
+                continue
+            out.append(f)
+    return out
+
+
+def heal_seams(plan, log=print):
+    """Add seam_fillers() as walls (full height), so the shell and the collision both close the slit."""
+    pieces = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
+    fill = seam_fillers(pieces, [d["rect"] for d in plan["doors"]])
+    z1 = max([w["z1"] for w in plan["walls"]] + [plan["meta"]["slab"]])
+    for k, r in enumerate(fill):
+        plan["walls"].append({"id": f"seam{k}", "rect": [round(v, 3) for v in r], "z0": 0.0, "z1": z1})
+    if fill:
+        log(f"walls: closed {len(fill)} slits under 0.6 m between wall ends (T-junctions, corners, cracks)")
+    plan["meta"]["seams_closed"] = len(fill)
+    return fill
 
 
 def leaf_options(d):
@@ -493,12 +562,13 @@ def fix_leaves(plan, build_plan, log=print):
         plan["collision"] = collision(plan, build_plan)
         check_paths.plan = plan
         res, ok = check_paths.check(0.68)
-        return (0 if ok else 1000) + sum(not v for v in res.values())
+        bad = (0 if ok else 1000) + sum(not v for v in res.values())
+        return (bad, -round(check_paths.check.reach_m2, 2)) if bad else (0, 0)   # more floor reached breaks a tie
 
     best = score()
     turned = []
-    for _ in range(2):
-        if best == 0:
+    for _ in range(3):
+        if best[0] == 0:
             break
         for d in plan["doors"]:
             if d["state"] == "closed":
@@ -514,7 +584,7 @@ def fix_leaves(plan, build_plan, log=print):
                     turned.append(d["id"])
                     break
             d["hinge"], d["leaf_end"] = here
-            if best == 0:
+            if best[0] == 0:
                 break
     plan["collision"] = collision(plan, build_plan)
     if turned:
