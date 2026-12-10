@@ -4,6 +4,8 @@
 #   worker/start.sh --check    only the check
 #   worker/start.sh --drain    run every queued job, then stop by itself (the Mac is kept awake meanwhile)
 #   worker/start.sh --fast     extra flags go to run.py (--fast, --gpu, --keep, --poll N)
+#   worker/start.sh --clean    free disk space: list worker/jobs, outbox, logs, .timings.json with sizes, ask y/N
+#                              (--clean --yes, --clean --dry-run); never touches worker/.env or anything outside worker/
 # Settings come from worker/.env (copy worker/.env.example; never commit it): WALK_API, WORKER_TOKEN, WORKER_QUALITY,
 # CYCLES_DEVICE. Ctrl-C once: the running job goes back to the queue and the worker stops. Twice: stop at once.
 set -euo pipefail
@@ -25,6 +27,12 @@ if [ -z "$PY" ]; then
   done
 fi
 if [ -z "$PY" ]; then echo "Python 3 not found: install Python 3.11 (python.org), then run worker/start.sh again."; exit 1; fi
+
+# free disk space: lists worker/jobs, outbox, logs, .timings.json with sizes, asks y/N (--yes, --dry-run); only inside worker/
+if [ "${1:-}" = "--clean" ]; then
+  shift
+  exec "$PY" worker/clean.py "$@"
+fi
 
 DOCTOR_FLAGS=()
 if [ "${WORKER_SKIP_BLENDER_CHECK:-0}" = "1" ]; then DOCTOR_FLAGS+=(--skip-blender); fi

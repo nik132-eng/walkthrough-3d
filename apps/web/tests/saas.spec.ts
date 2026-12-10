@@ -131,7 +131,7 @@ test("owner creates a project in the UI, uploads the plan, saves a trace and det
   await page.getByRole("button", { name: "Step forward" }).click();
 
   await page.getByRole("button", { name: "Build my walkthrough" }).click();
-  await expect(page.getByTestId("job-status")).toContainText("Queued", { timeout: 10_000 });
+  await expect(page.getByTestId("job-status")).toContainText("Waiting for your build machine", { timeout: 10_000 });
   const again = await sam.post(`/api/projects/${houseId}/build`, { headers: { Origin: origin } });
   expect(again.status()).toBe(409);                                         // one active build per house
   const audit = await sql<{ action: string }>(`SELECT action FROM "AuditLog" WHERE "houseId" = $1 ORDER BY at`, [houseId]);

@@ -1,6 +1,6 @@
 import { safePath } from "@/lib/access";
 import { db } from "@/lib/db";
-import { putFile } from "@/lib/storage";
+import { deleteKeys, putFile } from "@/lib/storage";
 import { readCappedBytes, toArrayBuffer } from "@/lib/upload";
 import { runningJob, wjson } from "@/lib/worker";
 
@@ -20,6 +20,12 @@ export async function PUT(req: Request, { params }: Ctx) {
   const body = await readCappedBytes(req, MAX_BYTES);
   if (!body || body.byteLength === 0) return wjson({ error: `File must be 1 byte to ${MAX_BYTES} bytes` }, 413);
   await db.houseVersion.upsert({ where: { houseId_n: { houseId: house.id, n: version } }, create: { houseId: house.id, n: version }, update: {} });
-  await putFile(`houses/${house.slug}/v${version}/${path.join("/")}`, toArrayBuffer(body));
+  const key = `houses/${house.slug}/v${version}/${path.join("/")}`;
+  await putFile(key, toArrayBuffer(body));
+  // the project may have been deleted while this file was on its way: then nothing may stay behind in storage
+  if (!(await db.buildJob.findUnique({ where: { id: g.job.id }, select: { id: true } }))) {
+    await deleteKeys([key]).catch(() => {});
+    return wjson({ error: "No such job", reason: "deleted" }, 409);
+  }
   return wjson({ ok: true, path: path.join("/"), bytes: body.byteLength });
 }
