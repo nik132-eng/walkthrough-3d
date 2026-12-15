@@ -462,9 +462,92 @@ def complete(plan, S, preset=None, log=print):
     fix_leaves(plan, build_plan, log)
     furniture(plan, log, drawn_furniture(plan, S, log))
     free_views(plan)
+    repair_access(plan, build_plan, log)
+    free_views(plan)
     plan["collision"] = collision(plan, build_plan)
     plan["meta"].setdefault("warnings", []).extend(owner_warnings(plan))
     return plan
+
+
+def repair_access(plan, build_plan, log=print, rounds=8):
+    """Last pass, after the furniture: the resident audit (tools/audit_living.py, reachability only) must find every room,
+    door and (non-decor) piece usable. While it does not, try the one change that helps most: turn an open door leaf to
+    another of leaf_options(), or drop one template piece (a drawn piece goes last). Each candidate is scored by the audit itself
+    (rooms unreachable, doors unusable, pieces unusable, then reachable floor), so what is kept is what a person can use."""
+    import audit_living as AL
+    walls = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
+    rects = [q for r in plan["rooms"] for q in r["rects"]]
+
+    def score(pl):
+        _, rep, _ = AL.audit(pl, 0.05, paths=False)
+        if rep["summary"] is None:
+            return (99, 99, 99, 0.0)
+        bad_items = sum(1 for e in rep["errors"] if e["kind"] == "item_unreachable")
+        bad_rooms = sum(1 for e in rep["errors"] if e["kind"] == "room_unreachable")
+        bad_doors = sum(1 for e in rep["errors"] if e["kind"] == "door_unusable")
+        area = sum(r["reachable_m2"] for r in rep["rooms"])
+        return (bad_rooms, bad_doors, bad_items, -area)
+
+    def leaf_ok(a, b):
+        n = max(4, int(math.dist(a, b) / 0.03))
+        for k in range(n + 1):
+            x, y = a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n
+            if any(q[0] < x < q[2] and q[1] < y < q[3] for q in walls):
+                return False
+            if not in_rects(x, y, rects, 0.05) and not any(d["rect"][0] - 0.1 < x < d["rect"][2] + 0.1 and d["rect"][1] - 0.1 < y < d["rect"][3] + 0.1 for d in plan["doors"]):
+                return False
+        return True
+
+    best = score(plan)
+    changes = []
+    for _ in range(rounds):
+        if best[:3] == (0, 0, 0):
+            break
+        cands = []
+        for d in plan["doors"]:
+            if d["state"] == "closed":
+                continue
+            for a, b in leaf_options(d)[1:]:
+                if (a, b) != (d["hinge"], d["leaf_end"]) and leaf_ok(a, b):
+                    cands.append(("leaf", d["id"], a, b))
+        order = sorted((f for f in plan["furniture"] if f.get("solid")), key=lambda f: (f.get("from_drawing", False), f["type"] not in AL.DECOR))
+        for f in order[:30]:
+            cands.append(("drop", f["id"], None, None))
+        pick = None
+        for kind, ident, a, b in cands:
+            if kind == "leaf":
+                d = next(x for x in plan["doors"] if x["id"] == ident)
+                old = (d["hinge"], d["leaf_end"])
+                d["hinge"], d["leaf_end"] = a, b
+                sc = score(plan)
+                d["hinge"], d["leaf_end"] = old
+            else:
+                keep = plan["furniture"]
+                plan["furniture"] = [f for f in keep if f["id"] != ident]
+                sc = score(plan)
+                plan["furniture"] = keep
+            # a drop only when it fixes a room or door; a turned leaf whenever the score improves
+            if sc < best and (kind == "leaf" or sc[:2] < best[:2] or sc[2] < best[2]) and (pick is None or sc < pick[0]):
+                pick = (sc, kind, ident, a, b)
+        if not pick:
+            break
+        sc, kind, ident, a, b = pick
+        if kind == "leaf":
+            d = next(x for x in plan["doors"] if x["id"] == ident)
+            d["hinge"], d["leaf_end"] = a, b
+            changes.append(f"turned the leaf of {ident}")
+        else:
+            plan["furniture"] = [f for f in plan["furniture"] if f["id"] != ident]
+            changes.append(f"dropped {ident}")
+        best = sc
+    if changes:
+        log("access: " + "; ".join(changes))
+        plan["meta"]["access_repairs"] = changes
+    left = best[:3]
+    if left != (0, 0, 0):
+        plan["meta"].setdefault("warnings", []).append(
+            f"resident audit: {left[0]} rooms, {left[1]} doors and {left[2]} pieces still cannot be used (tools/audit_living.py shows where)")
+    return changes
 
 
 def owner_warnings(plan):

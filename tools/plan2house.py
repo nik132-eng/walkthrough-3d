@@ -58,6 +58,23 @@ def checklist_text(report):
     return "\n".join(out)
 
 
+def write_living(work, out):
+    """The resident audit of the built plan (tools/audit_living.py): DIR/living.md (the walk, item by item) and living.png."""
+    try:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import audit_living as AL
+        plan = json.loads((work / "plan.json").read_text())
+        g, rep, _ = AL.audit(plan)
+        (out / "living.md").write_text(AL.narrative(plan, rep))
+        if rep.get("summary"):
+            AL.draw(plan, g, rep, str(out / "living.png"))
+        s = rep.get("summary") or {}
+        print(f"  living: {len(rep['errors'])} errors, {len(rep['warnings'])} warnings: {out / 'living.md'}"
+              + (f" ({s.get('rooms_reachable')}/{s.get('rooms')} rooms, {s.get('items_usable')}/{s.get('items')} pieces usable)" if s else ""), flush=True)
+    except Exception as e:                                  # a report, never a reason to stop the build
+        print(f"  living audit skipped: {e}", flush=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("image")
@@ -143,6 +160,7 @@ def main(argv=None):
                 J.run(name, cmd, ok=(0, 1) if name == "rules" else (0,))   # prints its own "[step n/N]" line
             plan = json.loads((work / "plan.json").read_text())
             drawn = sum(1 for f in plan["furniture"] if f.get("from_drawing"))
+            write_living(work, out)
             print(f"  plan.json: {len(plan['rooms'])} rooms, {len(plan['furniture'])} pieces ({drawn} from the drawing), "
                   f"{len(plan.get('stairs', []))} stair flights, {len(plan.get('columns', []))} columns, "
                   f"{len(plan.get('projections', []))} projections", flush=True)
@@ -157,6 +175,7 @@ def main(argv=None):
     except W.JobError as e:
         print(f"plan2house: {e} (log: {work / 'build.log'})", file=sys.stderr)
         return 1
+    write_living(work, out)
     bundle = out / "bundle"
     if bundle.exists():
         shutil.rmtree(bundle)
