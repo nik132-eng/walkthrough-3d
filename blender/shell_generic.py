@@ -234,6 +234,10 @@ def build_stairs(B):
     for st in PLAN.get("stairs", []):
         for run in st["runs"]:
             mat = "step_stone" if st.get("outside") else "stone_sill"
+            if run["id"] == "landing":                      # a platform: solid from the floor to the top of the flight below
+                x0, y0, x1, y1 = run["rect"]
+                B.box(x0, y0, GZ if run["h1"] < 0 else 0.0, x1, y1, run["h1"], mat, "walls")
+                continue
             for q in stair_treads(run):
                 B.box(*q, mat, "walls")
 

@@ -21,7 +21,7 @@ export type EditorMeta = { scale?: { a: Pt; b: Pt; m: number }; grid?: Pt; lines
  * passes them through unchanged; the generic build turns them into stairs, furniture and sunshades). */
 export type Side = "n" | "e" | "s" | "w";
 export type StairRun = { id: string; rect: Rect; from: Side; treads: number };
-export type Stair = { id: string; runs: StairRun[]; conf?: number };
+export type Stair = { id: string; runs: StairRun[]; conf?: number; inside?: boolean };
 export type Piece = { id: string; type: string; rect: Rect; face?: Side; room?: string; conf?: number };
 export type Projection = { id: string; rect: Rect; tag?: string };
 export type Annotation = { kind: "tag" | "dim" | "sill" | "note"; text: string; c: Pt; ft?: number };

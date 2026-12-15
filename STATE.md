@@ -39,6 +39,7 @@ Current milestone: M3 (click-to-trace editor) on branch `ccr-7688400a-m2plo3`, w
 - Owner: run `worker/start.sh` on the admin laptop against the real site (needs `WORKER_TOKEN` on Vercel + `worker/.env`); time one best-quality build.
 
 ## Open
+- Stairs/enclosures (owner review of plan 2): stair foot turned to the open end (arrow on a sealed landing = dog-leg), landing platform, stair room vs outside steps, gap to verandah closed, thin-outlined wash area read in full (`auto_enclosure.py`, `test_stair_access.py`). Stair still blocked + stops at its landing (no upper floor, no roof terrace).
 - Auto-trace limits (`docs/auto-trace-fidelity.md`): plan 2 grey door leaves not found so bedrooms leak into the passage; 1 of 3 basins missed; 16 columns vs ~10; walls ~50 % recall. Blender look of drawn furniture, stairs and sunshades NOT verified (owner: `worker/start.sh --drain` or `tools/plan2house.py` on the Mac).
 - Not verified: worker kit with real Blender against production, best-quality bake time, start.sh on macOS and WSL, the unlock form and Copy buttons on a real phone, Vercel CDN with the share cookie.
 - Photo drafts are in the straightened image's pixels, but the editor shows the uploaded photo under them, so they do not line up (worker warns). Fix: a worker route to store the straightened image as the trace image in the same transaction as the draft (orchestrator decision; web API change, no schema change).
