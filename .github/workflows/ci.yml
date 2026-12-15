@@ -80,8 +80,7 @@ jobs:
         working-directory: tools
         run: |
           npm ci
-          # the locked playwright-core, not whatever `npx playwright` resolves as latest (its Chromium build can differ)
-          npx playwright-core install --with-deps chromium
+          npx playwright-core install --with-deps chromium   # pinned by tools/package-lock.json; plain `playwright` would fetch the latest and mismatch the browser build
 
       - name: Audit navigation graph
         run: node tools/audit_nav.mjs
@@ -161,8 +160,7 @@ jobs:
         working-directory: tools
         run: |
           npm ci
-          # the locked playwright-core, not whatever `npx playwright` resolves as latest (its Chromium build can differ)
-          npx playwright-core install --with-deps chromium
+          npx playwright-core install --with-deps chromium   # pinned by tools/package-lock.json; plain `playwright` would fetch the latest and mismatch the browser build
       - name: Real house behind login (viewer checks at 390 px, tour and rearrange included)
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/wt_e2e
