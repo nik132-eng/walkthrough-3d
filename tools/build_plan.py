@@ -193,9 +193,13 @@ def detected_stairs():
     flights = []
     for st in det:
         for run in st["runs"]:
+            if run["id"] == "landing":              # the platform at the top of a dog-leg's lower flight: added below
+                continue
             r = rect_m(run["rect"])
             cx, cy = (r[0] + r[2]) / 2, (r[1] + r[3]) / 2
             inside = any(q[0] <= cx <= q[2] and q[1] <= cy <= q[3] for q in house)
+            if "inside" in st:                      # auto_trace judged it by the walls beside it
+                inside = bool(st["inside"]) and inside
             flights.append({"st": st, "run": run, "rect": r, "inside": inside})
 
     def top_zone(f):                               # where the next flight (or a landing) starts: past the top end
@@ -236,9 +240,13 @@ def detected_stairs():
         else:                                         # an outside stair to the roof: from the ground up
             a = S.GROUND_Z
             b = round(a + n * R, 3)
-        out.append({"id": f"{f['st']['id']}_{f['run']['id']}" if len(f["st"]["runs"]) > 1 else f["st"]["id"], "riser": R,
-                    "detected": True, "outside": not f["inside"],
+        sid = f["st"]["id"]
+        out.append({"id": sid, "riser": R, "detected": True, "outside": not f["inside"],
                     "runs": [{"id": f["run"]["id"], "rect": f["rect"], "from": f["run"]["from"], "h0": a, "h1": b, "treads": n}]})
+        for lr in f["st"]["runs"]:                  # the landing the flight climbs to: a solid platform, its top is the last tread
+            if lr["id"] == "landing":
+                out.append({"id": f"{sid}_landing", "riser": R, "detected": True, "outside": not f["inside"],
+                            "runs": [{"id": "landing", "rect": rect_m(lr["rect"]), "from": lr["from"], "h0": b, "h1": b, "treads": 1}]})
     return out
 
 

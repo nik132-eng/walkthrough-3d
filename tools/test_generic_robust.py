@@ -71,6 +71,10 @@ def valid_houses(tmp, per_kind):
             if res["errors"]:
                 msg += " " + "; ".join(f"{f['class']} at {f['at']}: {f['msg']}" for f in res["findings"] if f["class"] in ERRORS)[:400]
             check(res["errors"] == 0, msg)
+            import audit_living                                   # the resident audit: every room, door and piece usable, one storey height
+            _, lrep, _ = audit_living.audit(json.loads(out.read_text()), 0.05, paths=False)
+            check(not lrep["errors"], f"{kind:5} seed {seed}: resident audit " +
+                  ("ok" if not lrep["errors"] else "; ".join(e["msg"] for e in lrep["errors"][:3])[:300]))
 
 
 def single_lines(doc):

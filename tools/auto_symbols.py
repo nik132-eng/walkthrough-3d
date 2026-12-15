@@ -184,6 +184,22 @@ def stairs(m, T, ppm, rooms, walls):
                         lo = want
                     else:
                         hi = want
+            # tread lines run on into the side walls (bridged through their red): keep the clear width between the walls
+            for w in walls:
+                if axis == "h":
+                    cov = min(w[3], hi) - max(w[1], lo)
+                    if cov >= 0.8 * (hi - lo):
+                        if a0 < w[2] < (a0 + a1) / 2:
+                            a0 = w[2]
+                        if (a0 + a1) / 2 < w[0] < a1:
+                            a1 = w[0]
+                else:
+                    cov = min(w[2], hi) - max(w[0], lo)
+                    if cov >= 0.8 * (hi - lo):
+                        if a0 < w[3] < (a0 + a1) / 2:
+                            a0 = w[3]
+                        if (a0 + a1) / 2 < w[1] < a1:
+                            a1 = w[1]
             rect = [a0, lo, a1, hi] if axis == "h" else [lo, a0, hi, a1]
             treads = int(round((hi - lo) / sp))
             # not a wall: a flight is mostly empty between its lines
@@ -201,10 +217,102 @@ def stairs(m, T, ppm, rooms, walls):
         width = (f["rect"][2] - f["rect"][0]) if f["along"] == "y" else (f["rect"][3] - f["rect"][1])
         if not (0.6 * ppm <= width <= 3.0 * ppm):
             conf -= 0.3
+        opp = {"n": "s", "s": "n", "e": "w", "w": "e"}
+        land = landing(m, f, d, ppm, walls) or landing(m, f, opp[d], ppm, walls)    # at either end: the arrow may mark the upper flight
+        if land:
+            conf += 0.05
         out.append({"rect": f["rect"], "from": d, "treads": f["treads"], "conf": round(min(1.0, conf), 2),
-                    "direction_from": how, "step_m": f["step_m"], "arrow": arrow})
+                    "direction_from": how, "step_m": f["step_m"], "arrow": arrow, "landing": land})
     del arrows
     return out
+
+
+def landing(m, f, frm, ppm, walls):
+    """The landing a flight starts from, drawn as a square with two diagonals that meet in the middle of the flight's first
+    edge and run out to the far corners (the winder / landing mark of Indian plans): its rect [x0, y0, x1, y1] or None.
+    The zone is the flight's own width, from its `frm` end outward, up to 1.8 m deep; the depth is where the diagonals end."""
+    x0, y0, x1, y1 = f["rect"]
+    dark = m["dark"].astype(np.uint8)
+    H, W = dark.shape
+    along_x = f["along"] == "x"
+    reach = int(1.8 * ppm)
+    # zone beside the flight's start edge
+    if frm == "s":
+        z = [x0, y1, x1, y1 + reach]
+    elif frm == "n":
+        z = [x0, y0 - reach, x1, y0]
+    elif frm == "w":
+        z = [x0 - reach, y0, x0, y1]
+    else:
+        z = [x1, y0, x1 + reach, y1]
+    zx0, zy0, zx1, zy1 = _clip(z, W, H)
+    if zx1 - zx0 < 0.4 * ppm or zy1 - zy0 < 0.4 * ppm:
+        return None
+    sub = dark[zy0:zy1 + 1, zx0:zx1 + 1] * 255
+    width = (y1 - y0) if along_x else (x1 - x0)
+    segs = cv2.HoughLinesP(sub, 1, np.pi / 180, threshold=max(15, int(0.25 * ppm)), minLineLength=int(0.3 * width),
+                           maxLineGap=max(3, int(0.06 * ppm)))
+    if segs is None or len(segs) == 0:
+        return None
+    segs = np.asarray(segs).reshape(-1, 4)                      # OpenCV 4: (N, 1, 4), 5: (N, 4)
+    # work in flight coordinates: u across the flight (0..width), v away from the start edge (0..)
+    def uv(px, py):
+        px, py = px + zx0, py + zy0
+        if frm == "s":
+            return px - x0, py - y1
+        if frm == "n":
+            return px - x0, y0 - py
+        if frm == "w":
+            return py - y0, x0 - px
+        return py - y0, px - x1
+    sl = {1: [], -1: []}
+    for a in segs:
+        (ua, va), (ub, vb) = uv(a[0], a[1]), uv(a[2], a[3])
+        if va > vb:
+            ua, va, ub, vb = ub, vb, ua, va                     # a is the end nearer the start edge
+        du, dv = ub - ua, vb - va
+        ang = math.degrees(math.atan2(abs(du), abs(dv) + 1e-9))   # from the flight axis
+        if not 25 <= ang <= 65 or math.hypot(du, dv) < 0.3 * width:
+            continue
+        # the near end sits at the start edge (v ~ 0)
+        if va > 0.12 * width:
+            continue
+        sl[1 if du > 0 else -1].append((ua, va, ub, vb))
+    if not sl[1] or not sl[-1]:
+        return None
+    best = None
+    for p in sl[1]:
+        for q in sl[-1]:
+            # they meet in the middle of the edge and spread to the two sides
+            if abs(p[0] - width / 2) > 0.2 * width or abs(q[0] - width / 2) > 0.2 * width:
+                continue
+            if not (p[2] > 0.7 * width and q[2] < 0.3 * width) and not (q[2] > 0.7 * width and p[2] < 0.3 * width):
+                continue
+            depth = max(p[3], q[3])
+            if 0.35 * ppm <= depth <= 1.8 * ppm and (best is None or depth > best):
+                best = depth
+    if best is None:
+        return None
+    dep = best
+    if frm == "s":
+        r = [x0, y1, x1, y1 + dep]
+    elif frm == "n":
+        r = [x0, y0 - dep, x1, y0]
+    elif frm == "w":
+        r = [x0 - dep, y0, x0, y1]
+    else:
+        r = [x1, y0, x1 + dep, y1]
+    # a wall right beyond the diagonals' end closes the landing: reach it
+    for w in walls:
+        if frm == "s" and w[0] <= x0 + 2 and w[2] >= x1 - 2 and 0 <= w[1] - r[3] <= 0.25 * ppm:
+            r[3] = w[1]
+        elif frm == "n" and w[0] <= x0 + 2 and w[2] >= x1 - 2 and 0 <= r[1] - w[3] <= 0.25 * ppm:
+            r[1] = w[3]
+        elif frm == "w" and w[1] <= y0 + 2 and w[3] >= y1 - 2 and 0 <= r[0] - w[2] <= 0.25 * ppm:
+            r[0] = w[2]
+        elif frm == "e" and w[1] <= y0 + 2 and w[3] >= y1 - 2 and 0 <= w[0] - r[2] <= 0.25 * ppm:
+            r[2] = w[0]
+    return [round(float(v), 1) for v in r]
 
 
 def _same_extent(p, q):
@@ -1066,8 +1174,10 @@ def apply(doc, det, W, H):
     doc["columns"] = [C(c["rect"]) for c in det["columns"] if ok(c)]
     doc["stairs"] = []
     for k, f in enumerate([f for f in det["stairs"] if ok(f)], 1):
-        doc["stairs"].append({"id": f"stair{k}", "runs": [{"id": "flight", "rect": C(f["rect"]), "from": f["from"],
-                                                          "treads": max(1, int(f["treads"]))}], "conf": f["conf"]})
+        runs = [{"id": "flight", "rect": C(f["rect"]), "from": f["from"], "treads": max(1, int(f["treads"]))}]
+        if f.get("landing"):                  # the flat landing at the foot: kept in the draft (editor, overlay), not built
+            runs.append({"id": "landing", "rect": C(f["landing"]), "from": f["from"], "treads": 1})
+        doc["stairs"].append({"id": f"stair{k}", "runs": runs, "conf": f["conf"]})
     doc["projections"] = [dict({"id": f"proj{k}", "rect": C(p["rect"])}, **({"tag": p["tag"]} if p.get("tag") else {}))
                           for k, p in enumerate([p for p in det["projections"] if ok(p)], 1)]
     doc["furniture"] = []

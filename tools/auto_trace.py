@@ -42,6 +42,7 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import auto_enclosure as EN  # noqa: E402
 import auto_symbols as SY  # noqa: E402
 import plan_photo as PP  # noqa: E402
 import plan_src_json as P  # noqa: E402
@@ -1395,6 +1396,7 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
         report["warnings"].append(f"scale guessed from the wall thickness ({detail.get('assumed_wall_m')} m walls, "
                                   "often 5-10 % off): set it with the editor's Scale tool")
     doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
+    enclose(doc, m, T, ppm, W, H, report)
     det = SY.detect(rgb, m, T, doc, texts, items)
     inner = walls_in_symbols(walls, det, T, doc)
     if inner:                       # a wardrobe or stair outline taken for a wall: drop it, then rooms again
@@ -1405,10 +1407,13 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
         extend_exterior(walls, doors, windows, T, W, H)
         rooms, beams = build_rooms(walls, doors, windows, passages, texts, m, T, W, H)
         doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)
+        enclose(doc, m, T, ppm, W, H, report)
         det = SY.detect(rgb, m, T, doc, texts, items)
         report["walls_in_symbols"] = [[round(v, 1) for v in b.rect()] for b in inner]
     name_passages(doc)
     SY.apply(doc, det, W, H)
+    report["stair_access"] = stair_access(doc, ppm)
+    report["stair_links"] = link_stairs(doc, ppm, W, H)
     report["counts"] = {k: len(doc[k]) for k in ("walls", "doors", "windows", "rooms", "headers", "columns", "stairs",
                                                    "furniture", "projections")}
     report["captured"] = SY.checklist(doc, det)
@@ -1433,6 +1438,123 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
         raise RuntimeError("auto_trace produced an invalid document: " + "; ".join(errs[:5]))
     return doc, report, {"walls": walls, "doors": doors, "windows": windows, "beams": beams, "texts": texts, "T": T,
                          "rgb": rgb, "prep": prep, "items": items, "symbols": det}
+
+
+def _assembly(st):
+    """The flight and its landing as one box: [x0, y0, x1, y1]."""
+    rs = [r["rect"] for r in st["runs"]]
+    return [min(q[0] for q in rs), min(q[1] for q in rs), max(q[2] for q in rs), max(q[3] for q in rs)]
+
+
+def _end_strip(box, side, depth):
+    """The strip just beyond one end of the stair box (side n/s/e/w), `depth` px deep."""
+    x0, y0, x1, y1 = box
+    return {"n": [x0, y0 - depth, x1, y0], "s": [x0, y1, x1, y1 + depth],
+            "w": [x0 - depth, y0, x0, y1], "e": [x1, y0, x1 + depth, y1]}[side]
+
+
+def _grow(box, side, d):
+    """The box with one side moved outward by d (negative: inward)."""
+    x0, y0, x1, y1 = box
+    return [x0 - d if side == "w" else x0, y0 - d if side == "n" else y0, x1 + d if side == "e" else x1, y1 + d if side == "s" else y1]
+
+
+def _cover(strip, rects):
+    a = max(1e-9, (strip[2] - strip[0]) * (strip[3] - strip[1]))
+    return sum(max(0.0, min(strip[2], q[2]) - max(strip[0], q[0])) * max(0.0, min(strip[3], q[3]) - max(strip[1], q[1]))
+               for q in rects) / a
+
+
+def stair_access(doc, ppm, report=None):
+    """Real-world check of every flight's direction: you walk onto a stair at its foot, so the foot must open onto floor (a room,
+    a verandah, the open ground), not onto a wall. A drawn arrow can point from a sealed landing (a dog-leg: the arrow marks
+    the upper flight, which returns over the lower one); then the lower flight starts at the open end and rises toward
+    the landing. When both ends are sealed nothing is changed and the stair is reported. Returns what was changed."""
+    notes = []
+    walls = [w["rect"] for w in doc["walls"]]
+    for st in doc.get("stairs", []):
+        run = next((r for r in st["runs"] if r["id"] == "flight"), None)
+        if not run:
+            continue
+        box = _assembly(st)
+        opp = {"n": "s", "s": "n", "e": "w", "w": "e"}
+        foot, top = run["from"], opp[run["from"]]
+        # the foot end of the whole box: where the flight starts, plus the landing if it lies there
+        sealed = {}
+        for side in (foot, top):
+            strip = _end_strip(box, side, max(6.0, 0.15 * ppm))
+            sealed[side] = _cover(strip, walls) >= 0.5
+        if sealed[foot] and not sealed[top]:
+            run["from"] = top
+            for r in st["runs"]:
+                r["from"] = top
+            notes.append({"stair": st["id"], "flipped": True, "now_from": top, "why": "foot end faced a wall, the other end is open"})
+        elif sealed[foot] and sealed[top]:
+            notes.append({"stair": st["id"], "flipped": False, "why": "both ends face walls: no way onto the stair is drawn"})
+        # enclosed = a wall along both long sides (a stair room, not steps in the open): the build treats it as inside
+        x0, y0, x1, y1 = box
+        sides = ("n", "s") if run["from"] in "ew" else ("e", "w")
+        cov = [_cover(_end_strip(_grow(box, sd, -0.05 * ppm), sd, 0.2 * ppm), walls) for sd in sides]
+        st["inside"] = bool(min(cov) >= 0.4)
+    return notes
+
+
+def link_stairs(doc, ppm, W, H, reach=0.6):
+    """Each end of a stair box meets a room: when a strip of at most `reach` m (a step kerb, the 12 in. rim of a verandah) lies
+    between the room and the stair, the room grows over the strip so the stair opens onto it. A wall between them stops it.
+    Returns what was joined."""
+    done = []
+    tol = 4.0                                        # a wall that only grazes the strip's edge does not block it
+    for st in doc.get("stairs", []):
+        box = _assembly(st)
+        x0, y0, x1, y1 = box
+        for side in ("n", "s", "e", "w"):
+            for room in doc["rooms"]:
+                for q in list(room["rects"]):
+                    if side == "w":
+                        gap, ov, span = x0 - q[2], min(y1, q[3]) - max(y0, q[1]), y1 - y0
+                        strip = [q[2], max(y0, q[1]), x0, min(y1, q[3])]
+                    elif side == "e":
+                        gap, ov, span = q[0] - x1, min(y1, q[3]) - max(y0, q[1]), y1 - y0
+                        strip = [x1, max(y0, q[1]), q[0], min(y1, q[3])]
+                    elif side == "n":
+                        gap, ov, span = y0 - q[3], min(x1, q[2]) - max(x0, q[0]), x1 - x0
+                        strip = [max(x0, q[0]), q[3], min(x1, q[2]), y0]
+                    else:
+                        gap, ov, span = q[1] - y1, min(x1, q[2]) - max(x0, q[0]), x1 - x0
+                        strip = [max(x0, q[0]), y1, min(x1, q[2]), q[1]]
+                    if not (0.5 <= gap <= reach * ppm) or ov < 0.5 * span:
+                        continue
+                    if any(min(w["rect"][2], strip[2]) - max(w["rect"][0], strip[0]) > tol and
+                           min(w["rect"][3], strip[3]) - max(w["rect"][1], strip[1]) > tol for w in doc["walls"]):
+                        continue
+                    if any(other is not room and any(min(o[2], strip[2]) - max(o[0], strip[0]) > 0 and
+                                                     min(o[3], strip[3]) - max(o[1], strip[1]) > 0 for o in other["rects"])
+                           for other in doc["rooms"]):
+                        continue
+                    room["rects"].append(_clip_rect(strip, W, H))
+                    done.append({"stair": st["id"], "room": room["id"], "strip": [round(v, 1) for v in strip]})
+    return done
+
+
+def enclose(doc, m, T, ppm, W, H, report):
+    """Grow rooms into the thin-outlined boxes beyond the wall line (tools/auto_enclosure.py) and add their thin walls."""
+    found = EN.find(doc, m, T, ppm)
+    if not found:
+        return
+    by_id = {r["id"]: r for r in doc["rooms"]}
+    n = {"h": sum(1 for w in doc["walls"] if w["id"].startswith("wh")), "v": sum(1 for w in doc["walls"] if w["id"].startswith("wv"))}
+    for f in found:
+        room = by_id[f["room"]]
+        room["rects"].append(_clip_rect(f["rect"], W, H))
+        for q in f["walls"]:
+            q = _clip_rect(q, W, H)
+            if q[2] - q[0] < 1 or q[3] - q[1] < 1:
+                continue
+            k = "h" if (q[2] - q[0]) >= (q[3] - q[1]) else "v"
+            n[k] += 1
+            doc["walls"].append({"id": f"w{k}{n[k]}", "rect": q})
+    report["enclosures"] = [{"room": f["room"], "side": f["side"], "rect": f["rect"]} for f in found]
 
 
 def walls_in_symbols(walls, det, T, doc, share=0.7):
@@ -1643,6 +1765,10 @@ def overlay(rgb, doc, path, extra=None, report=None):
             q = run["rect"]
             cv2.rectangle(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["stair"], lw)
             n = run.get("treads", 1)
+            if run["id"] == "landing":
+                cv2.line(img, (I(q[0]), I(q[1])), (I(q[2]), I(q[3])), PAL["stair"], 1)
+                cv2.line(img, (I(q[0]), I(q[3])), (I(q[2]), I(q[1])), PAL["stair"], 1)
+                continue
             along_x = run["from"] in "ew"
             for k in range(1, n):
                 if along_x:

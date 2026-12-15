@@ -117,7 +117,7 @@ strings and W3's sill note (S.L. 41") are read. Tracing takes about 4 s per plan
   pooja stubs are missed). Rooms: 7 of 10 on plan 1; the lobby merges into the living room (the drawing has no lobby
   label and no wall there), the pooja room takes the living-room alcove (its stub walls are missed).
 - **Plan 2 rooms:** doors drawn as grey leaves are not recognised, so both master bedrooms leak into the passage
-  between them and the split follows the label positions, not the walls. The wash area is cut at the main wall line.
+  between them and the split follows the label positions, not the walls. The wash area (drawn beyond the wall line in thin outlines) is now read in full: `tools/auto_enclosure.py`.
 - **Plan 2 counts:** one basin missed (3 drawn, 2 found); 16 columns found where the owner counts about 10 (wall-corner
   hatches are counted too). The drainboard is not modelled.
 - **Low resolution and blur:** at 60 % wardrobes, WCs and basins are lost; on the blurred copy most living/dining
@@ -129,3 +129,36 @@ strings and W3's sill note (S.L. 41") are read. Tracing takes about 4 s per plan
 - **Not verified:** the Blender look of the new pieces (bpy is not installed here; the geometry is checked by
   `tools/test_blender_generic_stub.py` only). Check it on the Mac: `worker/start.sh --drain`, or
   `python3 tools/plan2house.py PLAN.png --out DIR --fast`.
+
+## Stairs and enclosures, thought through as a person living there (owner's review of plan 2)
+
+- **Foot at the open end.** You step onto a stair at its foot, so the foot must open onto floor. A drawn arrow can sit on a
+  sealed landing (a dog-leg: the arrow marks the upper flight, which returns over the lower one). `auto_trace.stair_access`
+  turns a flight whose foot faces a wall round to the open end (`report.stair_access`); both ends sealed is reported.
+  Plan 2's stair now starts at the verandah and climbs south to its landing (the elevation shows this stair tower).
+- **Landing.** The square with two diagonals (`auto_symbols.landing`, either end) is kept as a `landing` run of the stair: a
+  solid platform at the top of the flight in the 3D (`build_plan.detected_stairs`, `shell_generic.build_stairs`).
+- **Stair room vs steps outside.** A stair walled on both long sides is `inside` (on the floor); steps in the open start at
+  the ground (the verandah steps).
+- **No gap at the verandah.** A room grows over a gap of up to 0.6 m (a kerb, the 12 in. rim) to the end of a stair that
+  opens onto it (`auto_trace.link_stairs`, `report.stair_links`).
+- **Thin-outlined extensions** (the wash area beyond the wall line): a room edge with no wall, two long lines at its ends and a
+  closing line (`auto_enclosure.find`) -> the room grows into the box and the lines become thin walls (`report.enclosures`).
+- Still a single-storey shell: the stair stops at its landing (about 1.2 m up) and is blocked for the walker; the upper
+  floor and the roof terrace the elevation shows are not modelled. Test: `tools/test_stair_access.py`.
+
+## Resident audit: can a person live here? (`tools/audit_living.py`, any plan.json)
+
+A 0.6 m walker starts at the entry on a 5 cm grid of the viewer's own blocked cells. The report (`--md`, `--png`, `--json`; the
+worker's plan2house writes `living.md` + `living.png`) says, per room, the route (rooms passed, doors used, metres, narrowest
+point); per door whether both sides are floor; per solid piece whether there is a standing spot at its front (chairs, kerbs: any
+side); windows reachable; stair feet; unreachable pockets; enclosed gaps that belong to no room. The architect's half checks one
+storey height (ceilings under the slab, wall tops, door heads, window heads on the lintel line) and stairs to code (riser 100-190
+mm, going >= 250 mm, 2R+G 550-700 mm, width >= 0.9 m, landing, 2.0 m headroom, handrail above 0.6 m).
+`generic_plan.repair_access` runs the same audit after the furniture: a door leaf is turned or one piece dropped (template first,
+decor first) while that makes more rooms, doors and pieces usable. 35 generated layouts (7 kinds x 5 seeds): before, 10 rooms
+unreachable, 11 doors unusable and many pieces unusable; after, 0 errors (`tools/test_generic_robust.py` checks it).
+Plan 2 reports one real error, `stair_headroom`: the flight's top is 1.23 m up and the roof slab is at 3.0 m (1.77 m of
+headroom); the stair really continues to the first floor / roof terrace (the elevation), which a single-storey model does not
+build. That needs the upper-floor plan and a stairwell opening in the slab: not guessed. House 1 (basement, own stair) is audited
+by `tools/audit_nav.mjs`.

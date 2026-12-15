@@ -69,6 +69,7 @@
     "stair": {
       "type": "object", "required": ["id", "runs"], "additionalProperties": false,
       "properties": { "id": { "$ref": "#/$defs/id" }, "conf": { "type": "number", "minimum": 0, "maximum": 1 },
+                      "inside": { "type": "boolean", "description": "walled on both long sides: a stair room (the build puts it on the floor, not outside on the ground)" },
                       "runs": { "type": "array", "minItems": 1, "maxItems": 8, "items": {
                         "type": "object", "required": ["id", "rect", "from"], "additionalProperties": false,
                         "properties": { "id": { "$ref": "#/$defs/id" }, "rect": { "$ref": "#/$defs/rect" }, "from": { "enum": ["n", "e", "s", "w"] },
