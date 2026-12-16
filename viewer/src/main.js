@@ -277,7 +277,7 @@ const EXTRA_VIEWS = {
   outside: { level: 'g', pos: [15.2, 3.4], look: [9.5, 3.2] },
 };
 function jump(room) {
-  const v = (plan.basement && EXTRA_VIEWS[room]) || plan.views[room];
+  const v = (plan.basement && EXTRA_VIEWS[room]) || plan.views[room] || (plan.upper && plan.upper.views && plan.upper.views[room]);
   if (!v) return;
   stopTour();
   if (S.orbit) exitOrbit(false);
@@ -303,7 +303,8 @@ async function ensureMode(mode) {
 }
 
 function buildUI() {
-  const chips = [...plan.rooms, ...(plan.basement ? [{ id: 'outside', name: 'Outside' }, ...plan.basement.rooms] : [])];   // a SaaS house: its rooms only
+  const up = plan.upper && plan.upper.views ? plan.upper.rooms.filter((r) => plan.upper.views[r.id]) : [];            // the terrace, when the stair reaches it
+  const chips = [...plan.rooms, ...up, ...(plan.basement ? [{ id: 'outside', name: 'Outside' }, ...plan.basement.rooms] : [])];   // a SaaS house: its rooms (and terrace) only
   for (const r of chips) {
     const b = document.createElement('button');
     b.textContent = r.name; b.dataset.room = r.id;
@@ -340,7 +341,7 @@ function buildUI() {
     const r = map.getBoundingClientRect();
     const [x, y] = mapToPlan((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
     const room = nav.roomAt(x, y, S.level);
-    if (room && ((plan.basement && EXTRA_VIEWS[room.id]) || plan.views[room.id])) jump(room.id);
+    if (room && ((plan.basement && EXTRA_VIEWS[room.id]) || plan.views[room.id] || (plan.upper && plan.upper.views && plan.upper.views[room.id]))) jump(room.id);
     e.stopPropagation();
   });
 }
@@ -367,7 +368,14 @@ function drawMap() {
   const cur = nav.roomAt(S.x, S.y, S.level);
   const hi = (r) => (cur && cur.id === r.id ? 'rgba(185,96,58,0.30)' : 'rgba(28,26,24,0.06)');
   const wall = (q) => { g.fillStyle = '#1c1a18'; g.fillRect(X(q[0]), Y(q[1]), Math.max(1.5, (q[2] - q[0]) * k), Math.max(1.5, (q[3] - q[1]) * k)); };
-  if (S.level === 'b') {
+  if (S.level === 'u' && plan.upper) {
+    const up = plan.upper;
+    for (const q of plan.roof_slabs) box(q, 'rgba(120,110,100,0.10)', 'rgba(28,26,24,0.25)');
+    for (const r of up.parapet.rects) wall(r);
+    for (const wl of up.head.walls) wall(wl.rect);
+    box(up.head.roof.rect, 'rgba(28,26,24,0.06)', null);
+    for (const t of nav.cl.treads) { g.beginPath(); t.poly.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.closePath(); g.strokeStyle = 'rgba(28,26,24,0.30)'; g.stroke(); }
+  } else if (S.level === 'b') {
     const bs = plan.basement;
     box(nav.road, 'rgba(60,60,64,0.14)'); box(bs.ramp.rect, 'rgba(60,60,64,0.22)');
     for (const r of bs.rooms) for (const q of r.rects) box(q, hi(r));
@@ -381,7 +389,10 @@ function drawMap() {
     for (const r of plan.rooms) for (const q of r.rects) box(q, hi(r));
     for (const wl of plan.walls) wall(wl.rect);
     g.strokeStyle = 'rgba(28,26,24,0.35)'; g.lineWidth = 1;
-    for (const st of plan.stairs || []) for (const run of st.runs) box(run.rect, null, 'rgba(28,26,24,0.35)');
+    for (const st of plan.stairs || []) {
+      if (st.climb) { for (const t of st.climb.treads) { g.beginPath(); t.poly.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.closePath(); g.strokeStyle = 'rgba(28,26,24,0.30)'; g.stroke(); } continue; }
+      for (const run of st.runs) box(run.rect, null, 'rgba(28,26,24,0.35)');
+    }
     if (plan.verandah) box(plan.verandah.steps.rect, null, 'rgba(28,26,24,0.5)');
   }
   if (path && path.length) {
@@ -413,7 +424,7 @@ function writeHash() {
 function readHash() {
   const q = new URLSearchParams(location.hash.slice(1));
   const p = (q.get('p') || '').split(',').map(Number);
-  const lvl = q.get('l') === 'b' ? 'b' : 'g';
+  const lvl = q.get('l') === 'b' ? 'b' : q.get('l') === 'u' && plan.upper ? 'u' : 'g';
   if (p.length === 4 && p.every(Number.isFinite)) {
     const f = nav.nearestFree(p[0], p[1], 3, lvl);
     if (f) { S.level = lvl; S.x = f[0]; S.y = f[1]; S.yaw = p[2]; S.pitch = Math.max(-1.2, Math.min(1.2, p[3])); S.h = nav.height(f[0], f[1], S); }
@@ -442,8 +453,9 @@ marker.rotation.x = -Math.PI / 2; marker.visible = false; marker.renderOrder = 5
 
 function walkTo(hit) {
   const p = hit.point;
-  const level = p.y < -1.5 ? 'b' : 'g';                  // basement floor and the road are 2 m or more below the ground floor
-  const stair = level === 'g' && nav.onStairArea(p.x, p.z) && p.y > 0.12 && p.y < 3.4;
+  const U = plan.upper;                                  // the roof terrace: its floor is at U.z, the treads below it
+  const level = p.y < -1.5 ? 'b' : U && p.y >= U.z - 0.1 ? 'u' : 'g';   // basement floor and the road are 2 m or more below the ground floor
+  const stair = level === 'g' && nav.onStairArea(p.x, p.z) && p.y > 0.12 && p.y < (U ? U.z - 0.1 : 3.4);
   const route = nav.route(S, { x: p.x, y: p.z, stair, level });
   if (!route || !route.length) { toast('Can\'t walk there'); return; }
   path = route; pathStuck = 0; autoYaw = true;
