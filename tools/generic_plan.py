@@ -458,6 +458,8 @@ def complete(plan, S, preset=None, log=print):
     plan["lights"] = lights(plan, plan["meta"]["slab"])
     plan["furniture"] = []
     import build_plan
+    import upper_floor
+    upper_floor.build(plan, log)           # a stair inside the house climbs to the roof terrace (docs/upper-floor.md)
     plan["collision"] = collision(plan, build_plan)
     fix_leaves(plan, build_plan, log)
     furniture(plan, log, drawn_furniture(plan, S, log))
@@ -484,7 +486,7 @@ def repair_access(plan, build_plan, log=print, rounds=8):
             return (99, 99, 99, 0.0)
         bad_items = sum(1 for e in rep["errors"] if e["kind"] == "item_unreachable")
         bad_rooms = sum(1 for e in rep["errors"] if e["kind"] == "room_unreachable")
-        bad_doors = sum(1 for e in rep["errors"] if e["kind"] == "door_unusable")
+        bad_doors = sum(1 for e in rep["errors"] if e["kind"] in ("door_unusable", "stair_foot"))      # a stair nobody can step onto counts as a door
         area = sum(r["reachable_m2"] for r in rep["rooms"])
         return (bad_rooms, bad_doors, bad_items, -area)
 
@@ -786,7 +788,15 @@ def collision(plan, build_plan):
             segs += build_plan.rect_segments(d["rect"])
         else:
             segs.append(d["hinge"] + d["leaf_end"])
-    for q in list(plan.get("columns", [])) + [run["rect"] for st in plan.get("stairs", []) for run in st["runs"]]:
+    climbs = {st["id"] for st in plan.get("stairs", []) if st.get("climb")}
+    for st in plan.get("stairs", []):
+        if st["id"] in climbs or st["id"].removesuffix("_landing") in climbs:     # a stair people can climb is not an obstacle: its box
+            if st.get("climb"):                                                    # is closed on three sides and at the well
+                segs += list(st["climb"]["sides"]) + list(st["climb"]["far"]) + list(st["climb"]["foot_block"])
+            continue
+        for run in st["runs"]:
+            segs += build_plan.rect_segments(run["rect"])
+    for q in plan.get("columns", []):
         segs += build_plan.rect_segments(q)
     out, seen = [], set()
     for s in segs:

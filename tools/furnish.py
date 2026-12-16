@@ -169,6 +169,20 @@ class Room:
                 if run["id"] == "upper":
                     r[1] = st["headroom_block_from_y"]
                 self.stair.append(tuple(r))
+            cl = st.get("climb")
+            if cl:                                            # a stair people climb: keep its foot free (a 1 m deep patch in front of the first tread)
+                en, E = cl["enter_line"], cl["E"]
+                mx, my = (en[0][0] + en[1][0]) / 2, (en[0][1] + en[1][1]) / 2
+                dx, dy = E[0] - mx, E[1] - my
+                n = math.hypot(dx, dy) or 1.0
+                dx, dy = dx / n, dy / n
+                if abs(dx) < 0.5:                                 # the foot faces north or south
+                    x0, x1 = min(en[0][0], en[1][0]) - 0.05, max(en[0][0], en[1][0]) + 0.05
+                    y0, y1 = sorted((my, my + dy))
+                else:
+                    y0, y1 = min(en[0][1], en[1][1]) - 0.05, max(en[0][1], en[1][1]) + 0.05
+                    x0, x1 = sorted((mx, mx + dx))
+                self.stair.append((x0, y0, x1, y1))
         obs = [tuple(o) for o in self.walls + list(plan.get("columns", []))] + self.stair
         self.fixed = [o for o in obs if any(min(o[2], q[2]) - max(o[0], q[0]) > 0.03 and min(o[3], q[3]) - max(o[1], q[1]) > 0.03 for q in self.rects)]
 
