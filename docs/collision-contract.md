@@ -24,7 +24,10 @@ A thing stops the walker when it stands in the body band **0.3 m to 1.75 m** abo
 2. **Windows**: the whole window rect (sill wall and glass), also where the trace split the wall round it.
 3. **Doors**: a closed door is its rect; an open door is its leaf, a segment from `hinge` to `leaf_end` (a 4 cm board).
    A leaf never swings through a wall or out of the house through an inner door (`generic_plan.fix_leaves`).
-4. **Columns** and, in a one-floor house, **stair flights** (there is no upper floor to climb to).
+4. **Columns** and **stair flights** of a stair that does not climb (a stair the solver refused, or an outside one). A stair that
+   climbs (`stair.climb`, docs/upper-floor.md) is not a solid: its box is walled on the sides, the foot is the way in, and
+   the walker follows the treads (`nav.js` `onStair`, level `g`) up to the roof terrace (level `u`). On the terrace the
+   parapet and the stair head's walls (`plan.upper.collision`) stop the walker.
 5. **Furniture** with `solid: true` (by default: reaches below 1.7 m and above 0.3 m). Curtains, rugs, blinds, wall art,
    pendants, fans, a table lamp on a bedside are passable. A floor-standing piece marked not solid (house 1's floor lamp)
    is reported as a warning (`ghost`), not an error.

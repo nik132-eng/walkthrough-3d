@@ -60,6 +60,8 @@ jobs:
           python tools/test_living.py
           # generic-house stairs, projections, drawn furniture through the Blender builders with bpy stubbed (~5 s)
           python tools/test_blender_generic_stub.py
+          # the climbable stair + roof terrace: solver, plan, both audits, shell grid with bpy stubbed, house 1 untouched (~40 s)
+          python tools/test_upper_floor.py
           # one command image -> plan.json (stops cleanly before Blender here: no bpy in CI, ~6 s)
           python tools/test_plan2house.py
           python worker/test_fake_api.py
