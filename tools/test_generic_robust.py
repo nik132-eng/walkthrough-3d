@@ -77,6 +77,44 @@ def valid_houses(tmp, per_kind):
                   ("ok" if not lrep["errors"] else "; ".join(e["msg"] for e in lrep["errors"][:3])[:300]))
 
 
+def climb_houses(tmp, per_kind):
+    """4. The same houses with a stair box injected (gen_layouts.add_stair, a U of 2.0 x 2.9 m): the stair climbs to the roof terrace
+    (docs/upper-floor.md). Where an upper level is built, both audits find nothing wrong (a walker goes up, along the terrace and
+    down again; furniture leaves the foot free). Where the box cannot be built (the stair head would not fit on the roof) the build
+    says so in meta.warnings and the stair stays a blocked one. Both outcomes must happen over the set."""
+    import audit_living
+    built = refused = 0
+    for kind in gen_layouts.KINDS:
+        for seed in range(per_kind):
+            doc, info = gen_layouts.make(100 + seed, kind)
+            d = gen_layouts.add_stair(doc)
+            if d is None:
+                continue
+            name = f"{kind}{seed}c"
+            src, out, js = tmp / f"{name}.json", tmp / f"{name}.plan.json", tmp / f"{name}.audit.json"
+            src.write_text(json.dumps(d))
+            code, so, se, dt = build(src, out)
+            if code != 0:
+                check(False, f"{kind} seed {seed} with a stair: build failed ({code}): {se.strip()[-300:]}")
+                continue
+            plan = json.loads(out.read_text())
+            res, txt = audit(out, js)
+            if res is None:
+                check(False, f"{kind} seed {seed} with a stair: audit crashed: {txt[-300:]}")
+                continue
+            warn = [w for w in plan["meta"].get("warnings", []) if w.startswith("No way up")]
+            if plan.get("upper"):
+                built += 1
+                _, lrep, _ = audit_living.audit(plan, 0.05, paths=False)
+                bad = [f"{f['class']}: {f['msg']}" for f in res["findings"] if f["class"] in ERRORS] + [e["msg"] for e in lrep["errors"]]
+                check(not bad and not warn, f"{kind:5} seed {seed} + stair: up to the terrace, {res['errors']} collision errors, "
+                      f"{len(lrep['errors'])} resident errors {'; '.join(bad)[:300]}")
+            else:
+                refused += 1
+                check(bool(warn) and res["errors"] == 0, f"{kind:5} seed {seed} + stair: no way up said so ({warn[:1]}), {res['errors']} collision errors")
+    check(built >= 2, f"{built} houses got a climbable stair, {refused} said why not")
+
+
 def single_lines(doc):
     """Every wall traced as a line along its long side (thickness 0)."""
     d = copy.deepcopy(doc)
@@ -166,6 +204,7 @@ def main(argv):
         invalid_houses(tmp)
         odd_houses(tmp)
         valid_houses(tmp, a.seeds)
+        climb_houses(tmp, a.seeds)
         print(f"{time.time() - t0:.0f} s")
     print("test_generic_robust: " + ("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED"))
     return 1 if FAILS else 0

@@ -183,6 +183,42 @@ def front_points(f):
     return [sides[face]] if face in sides else list(sides.values())
 
 
+def terrace_walk(plan, cell=0.1, R=0.3):
+    """Walkable area of the roof terrace reachable from the stair head's door, and the area that is walkable but not reachable."""
+    up = plan["upper"]
+    slabs = plan["roof_slabs"]
+    x0, y0 = min(q[0] for q in slabs), min(q[1] for q in slabs)
+    x1, y1 = max(q[2] for q in slabs), max(q[3] for q in slabs)
+    w, h = int(math.ceil((x1 - x0) / cell)) + 1, int(math.ceil((y1 - y0) / cell)) + 1
+    free = np.zeros((h, w), bool)
+    for q in slabs:
+        free[int((q[1] - y0) / cell):int((q[3] - y0) / cell) + 1, int((q[0] - x0) / cell):int((q[2] - x0) / cell) + 1] = True
+    block = np.zeros_like(free)
+    solids = [r for r in up["parapet"]["rects"]] + [wl["rect"] for wl in up["head"]["walls"] if wl["z0"] < up["z"] + 1.75 and wl["z1"] > up["z"] + 0.3]
+    for r in solids + [up["head"]["inner"]]:
+        block[max(0, int((r[1] - y0 - R) / cell)):int((r[3] - y0 + R) / cell) + 1, max(0, int((r[0] - x0 - R) / cell)):int((r[2] - x0 + R) / cell) + 1] = True
+    inner = up["head"]["inner"]
+    block[max(0, int((inner[1] - y0) / cell)):int((inner[3] - y0) / cell) + 1, max(0, int((inner[0] - x0) / cell)):int((inner[2] - x0) / cell) + 1] = True
+    free &= ~block
+    st = next(s for s in plan["stairs"] if s.get("climb"))
+    xx, yy = st["climb"]["X"]
+    lab, n = ndimage.label(free, structure=np.ones((3, 3)))
+    i, j = int((xx - x0) / cell), int((yy - y0) / cell)
+    best = None
+    for di in range(-4, 5):
+        for dj in range(-4, 5):
+            a, b = j + dj, i + di
+            if 0 <= a < h and 0 <= b < w and lab[a, b]:
+                best = lab[a, b]
+                break
+        if best:
+            break
+    if not best:
+        return 0.0, float(free.sum()) * cell * cell
+    reached = float((lab == best).sum()) * cell * cell
+    return round(reached, 2), round(float(free.sum()) * cell * cell - reached, 2)
+
+
 def audit(plan, cell=0.05, paths=True):
     """paths=False: reachability only (no routes, no bottlenecks): about 10x faster, for the repair loop."""
     g = Grid(plan, cell)
@@ -297,7 +333,30 @@ def audit(plan, cell=0.05, paths=True):
             warn("window", f"window {w['id']} ({w.get('tag')}) cannot be reached from inside (nothing to stand on within {REACH} m)",
                  (r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
     # ---------------- stairs
+    climbs = {st["id"] for st in plan.get("stairs", []) if st.get("climb")}
     for st in plan.get("stairs", []):
+        if st["id"].removesuffix("_landing") in climbs and not st.get("climb"):
+            rep["stairs"].append({"id": st["id"], "run": "landing", "top_m": None, "note": "part of the climbable stair's box"})
+            continue
+        if st.get("climb"):                         # a stair people climb to the roof terrace: foot reachable, terrace reachable
+            cl = st["climb"]
+            ex, ey = cl["E"]
+            sub = reach[max(0, g.iy(ey - 0.15)):g.iy(ey + 0.15) + 1, max(0, g.ix(ex - 0.15)):g.ix(ex + 0.15) + 1]
+            ok = bool(sub.size and sub.any())
+            t_m2, t_unreached = terrace_walk(plan)
+            info = {"id": st["id"], "run": "climb", "foot": cl["from"], "foot_reachable": ok, "outside": False, "layout": cl["layout"],
+                    "risers": cl["risers"], "riser_mm": round(cl["riser"] * 1000, 1), "going_mm": round(cl["going"] * 1000), "width_m": cl["width"],
+                    "winders": cl["winders"], "terrace_m2": t_m2, "rises_m": cl["z1"],
+                    "note": f"climbs to the roof terrace ({cl['risers']} risers of {cl['riser'] * 1000:.0f} mm, going {cl['going'] * 1000:.0f} mm"
+                            f"{', ' + str(cl['winders']) + ' winders' if cl['winders'] else ''}); {t_m2} m2 to walk on up there"}
+            rep["stairs"].append(info)
+            if not ok:
+                err("stair_foot", f"stair {st['id']}: its foot does not open onto floor the walker can reach", ex, ey)
+            if t_m2 < 4.0:
+                err("terrace", f"the roof terrace has only {t_m2} m2 to walk on", cl["X"][0], cl["X"][1])
+            if t_unreached > 1.0:
+                warn("terrace", f"{t_unreached:.1f} m2 of the terrace cannot be walked to from the stair head", cl["X"][0], cl["X"][1])
+            continue
         for run in st["runs"]:
             if run["id"] == "landing":
                 rep["stairs"].append({"id": st["id"], "run": "landing", "top_m": run.get("h1"), "note": "platform at the top of the flight below"})
@@ -403,7 +462,13 @@ def architecture(plan):
         if w["sill"] < 0.2:
             add("warning", "window", f"window {w.get('tag') or w['id']} sill {w['sill']} m is at the floor (a door?)", None)
     # ---- stairs: riser, going, 2R+G, width, landing, headroom, handrail
+    climbs = {st["id"] for st in plan.get("stairs", []) if st.get("climb")}
     for stair in plan.get("stairs", []):
+        if stair["id"].removesuffix("_landing") in climbs and not stair.get("climb"):
+            continue                                  # the landing belongs to the climbable stair's box
+        if stair.get("climb"):
+            climb_rules(plan, stair, add)
+            continue
         for run in stair["runs"]:
             sid = f"{stair['id']}/{run['id']}"
             x0, y0, x1, y1 = run["rect"]
@@ -444,6 +509,78 @@ def architecture(plan):
     return out
 
 
+def climb_rules(plan, stair, add):
+    """The stair people climb to the roof terrace, checked like an architect would: equal risers within the code, goings on the
+    flights and on the walk line of the winders, width, headroom to the stair head's roof and under its lintel, a guard along the
+    well, a parapet on every open roof edge, one floor level for the terrace (the top of the roof slab)."""
+    cl, up = stair["climb"], plan["upper"]
+    sid = f"{stair['id']}/climb"
+    zs = sorted(t["z"] for t in cl["treads"])
+    steps = [b - a for a, b in zip([0.0] + zs, zs)] + [cl["z1"] - zs[-1]]
+    if max(steps) - min(steps) > 0.006:
+        add("error", "stair_uneven", f"{sid}: risers differ by {(max(steps) - min(steps)) * 1000:.0f} mm (equal risers: a stumble on the stair)")
+    r = cl["riser"]
+    if r > RISER_MAX + 1e-6 or r < RISER_MIN:
+        add("error", "stair_riser", f"{sid}: riser {r * 1000:.0f} mm (allowed {RISER_MIN * 1000:.0f}-{RISER_MAX * 1000:.0f})")
+    g = cl["going"]
+    if g < GOING_HARD:
+        add("error", "stair_going", f"{sid}: tread {g * 1000:.0f} mm is a ladder, not a stair (minimum {GOING_MIN * 1000:.0f})")
+    elif g < GOING_MIN - 0.005:
+        add("warning", "stair_going", f"{sid}: tread {g * 1000:.0f} mm (dwelling minimum {GOING_MIN * 1000:.0f} mm)")
+    if not 0.55 <= 2 * r + g <= 0.70:
+        add("warning", "stair_comfort", f"{sid}: 2 x riser + going = {(2 * r + g) * 1000:.0f} mm (comfort 550-700 mm)")
+    if cl["winders"] and cl["winder_walk_going"] < 0.20:
+        add("error" if cl["winder_walk_going"] < 0.15 else "warning", "stair_winder",
+            f"{sid}: winders only {cl['winder_walk_going'] * 1000:.0f} mm deep on the walk line (200 mm needed)")
+    w = cl["width"]
+    if w < WIDTH_HARD:
+        add("error", "stair_width", f"{sid}: width {w:.2f} m (minimum {WIDTH_MIN} m, never under {WIDTH_HARD} m)")
+    elif w < WIDTH_MIN - 0.03:
+        add("warning", "stair_width", f"{sid}: width {w:.2f} m (dwelling minimum {WIDTH_MIN} m)")
+    top = max(t["z"] for t in cl["treads"])
+    if up["head"]["z1"] - top < HEADROOM:
+        add("error", "stair_headroom", f"{sid}: only {up['head']['z1'] - top:.2f} m of headroom above the top tread")
+    door = up["head"].get("door")
+    if door:
+        lint = [wl for wl in up["head"]["walls"] if wl["rect"] == door]
+        if lint and lint[0]["z0"] - up["z"] < HEADROOM:
+            add("error", "stair_headroom", f"{sid}: stair head door only {lint[0]['z0'] - up['z']:.2f} m high")
+    if cl["layout"] == "u" and not cl.get("well"):
+        add("error", "stair_guard", f"{sid}: a U stair without a guard along its well")
+    elif cl["layout"] == "u":
+        add("warning", "stair_handrail", f"{sid}: the well has a guard wall; a handrail on the outer wall (900 mm high) is not modelled")
+    else:
+        add("warning", "stair_handrail", f"{sid}: rises {cl['z1']:.2f} m and no handrail is modelled (needed above 0.6 m, 900 mm high)")
+    if abs(up["z"] - (plan["meta"]["slab"] + plan["meta"]["slab_t"])) > 1e-3:
+        add("error", "storey_height", f"terrace floor at {up['z']} m is not the top of the roof slab ({plan['meta']['slab'] + plan['meta']['slab_t']:.2f} m)")
+    if up["parapet"]["h"] < 0.9:
+        add("error", "terrace_edge", f"parapet only {up['parapet']['h']} m high (900 mm needed on a roof edge)")
+    # every open edge of the roof carries a parapet
+    slabs = plan["roof_slabs"]
+    miss = []
+    xs = sorted({q[0] for q in slabs} | {q[2] for q in slabs})
+    ys = sorted({q[1] for q in slabs} | {q[3] for q in slabs})
+
+    def on_roof(x, y):
+        return any(q[0] - 1e-6 <= x <= q[2] + 1e-6 and q[1] - 1e-6 <= y <= q[3] + 1e-6 for q in slabs)
+
+    def guarded(x, y):
+        return any(r_[0] - 0.02 <= x <= r_[2] + 0.02 and r_[1] - 0.02 <= y <= r_[3] + 0.02 for r_ in up["parapet"]["rects"])
+    for q in slabs:
+        for t in range(int((q[2] - q[0]) / 0.25) + 1):
+            x = q[0] + t * 0.25
+            for y, dy in ((q[1], -0.05), (q[3], 0.05)):
+                if not on_roof(x, y + dy) and not guarded(x, y + (0.07 if dy < 0 else -0.07)):
+                    miss.append((x, y))
+        for t in range(int((q[3] - q[1]) / 0.25) + 1):
+            y = q[1] + t * 0.25
+            for x, dx in ((q[0], -0.05), (q[2], 0.05)):
+                if not on_roof(x + dx, y) and not guarded(x + (0.07 if dx < 0 else -0.07), y):
+                    miss.append((x, y))
+    if miss:
+        add("error", "terrace_edge", f"unguarded roof edge near ({miss[0][0]:.1f}, {miss[0][1]:.1f}) and {len(miss) - 1} more spots")
+
+
 def narrative(plan, rep):
     L = ["# Living in this house: a resident's walk", ""]
     s = rep.get("summary")
@@ -468,7 +605,9 @@ def narrative(plan, rep):
     L += ["", "## Stairs", ""]
     for t in rep["stairs"]:
         if t["run"] == "landing":
-            L.append(f"- {t['id']}: landing platform {t['top_m']} m above the floor.")
+            L.append(f"- {t['id']}: " + (f"landing platform {t['top_m']} m above the floor." if t.get("top_m") is not None else t["note"] + "."))
+        elif t["run"] == "climb":
+            L.append(f"- {t['id']}: foot {'reachable' if t['foot_reachable'] else 'NOT reachable'}; {t['note']}.")
         else:
             L.append(f"- {t['id']}: foot at the {t['foot']} end {'reachable' if t['foot_reachable'] else 'NOT reachable'}"
                      f"{' (outside steps)' if t['outside'] else ''}, rises {t['rises_m']} m. {t['note']}.")
@@ -506,6 +645,10 @@ def draw(plan, g, rep, path, scale=60):
             col = (230, 0, 0, 255) if f["id"] in bad else (200, 140, 60, 255)
             d.rectangle([*P(f["x"] - f["w"] / 2, f["y"] - f["d"] / 2), *P(f["x"] + f["w"] / 2, f["y"] + f["d"] / 2)], outline=col, width=2)
     for st in plan.get("stairs", []):
+        if st.get("climb"):
+            for t in st["climb"]["treads"]:
+                d.polygon([P(*q) for q in t["poly"]], outline=(150, 0, 200, 255))
+            continue
         for r in st["runs"]:
             d.rectangle([*P(r["rect"][0], r["rect"][1]), *P(r["rect"][2], r["rect"][3])], outline=(150, 0, 200, 255), width=3)
     for r in plan["rooms"]:

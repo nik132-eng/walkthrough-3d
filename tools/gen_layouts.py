@@ -304,6 +304,47 @@ def generate(seed, kind="any"):
     return doc, info
 
 
+def add_stair(doc, W=2.0, L=2.9, treads=7):
+    """A copy of the doc with an inside stair box (W x L m, the foot on the room's side) in the biggest room that has the space,
+    clear of doors (and their leaves) and windows: what auto_trace hands over for a stair room. None when no room fits."""
+    import copy
+    d = copy.deepcopy(doc)
+    k, (ox, oy) = d["px_per_m"], d["origin"]
+    m = lambda r: [(r[0] - ox) / k, (r[1] - oy) / k, (r[2] - ox) / k, (r[3] - oy) / k]
+    px = lambda r: [round(r[0] * k + ox, 2), round(r[1] * k + oy, 2), round(r[2] * k + ox, 2), round(r[3] * k + oy, 2)]
+    rects = sorted((m(q) for r in d["rooms"] for q in r["rects"]), key=lambda q: -(q[2] - q[0]) * (q[3] - q[1]))
+    avoid = [(m(dd["rect"]), 0.9) for dd in d["doors"]] + [(m(w["rect"]), 0.5) for w in d["windows"]]
+    for dd in d["doors"]:                                                   # an open leaf: its swept square
+        hx, hy = (dd["hinge"][0] - ox) / k, (dd["hinge"][1] - oy) / k
+        lx, ly = (dd["leaf_end"][0] - ox) / k, (dd["leaf_end"][1] - oy) / k
+        avoid.append(([min(hx, lx), min(hy, ly), max(hx, lx), max(hy, ly)], 0.5))
+    hit = lambda b: any(b[0] < a[2] + e and a[0] - e < b[2] and b[1] < a[3] + e and a[1] - e < b[3] for a, e in avoid)
+    for q in rects:
+        w, h = q[2] - q[0], q[3] - q[1]
+        for frm in ("n", "s", "w", "e"):
+            bw, bl = (W, L) if frm in "ns" else (L, W)                      # box size along x and y
+            if (h if frm in "ns" else w) < L + 1.3 or (w if frm in "ns" else h) < W + 0.6:
+                continue
+            for corner in (0, 1):
+                if frm == "n":
+                    x0 = q[0] + 0.05 if not corner else q[2] - 0.05 - bw
+                    b = [x0, q[3] - 0.03 - bl, x0 + bw, q[3] - 0.03]
+                elif frm == "s":
+                    x0 = q[0] + 0.05 if not corner else q[2] - 0.05 - bw
+                    b = [x0, q[1] + 0.03, x0 + bw, q[1] + 0.03 + bl]
+                elif frm == "w":
+                    y0 = q[3] - 0.05 - W if corner else q[1] + 0.05
+                    b = [q[2] - 0.03 - bw, y0, q[2] - 0.03, y0 + W]
+                else:
+                    y0 = q[3] - 0.05 - W if corner else q[1] + 0.05
+                    b = [q[0] + 0.03, y0, q[0] + 0.03 + bw, y0 + W]
+                if hit(b):
+                    continue
+                d["stairs"] = [{"id": "stair1", "inside": True, "runs": [{"id": "flight", "rect": px(b), "from": frm, "treads": treads}]}]
+                return d
+    return None
+
+
 def make(seed, kind="any"):
     """(plan_src.json doc, info) for this seed (the next sub-seeds' when one gives no valid layout), deterministic."""
     for k in range(50):

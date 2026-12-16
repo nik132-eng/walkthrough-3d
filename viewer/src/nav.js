@@ -4,10 +4,50 @@
 //   'g' ground: the house, verandah and plot, wall segments and furniture boxes; height 0 indoors, -0.6 on the plot.
 //   'b' basement: the hall, its stair, the vehicle ramp and the road, a union of walkable rects; height from the stair and ramp.
 // The only ways between them are the basement stair's top door (D2, a portal) and, for walking on the road, the ramp.
+// A SaaS house whose stair can be climbed (plan.stairs[i].climb, tools/upper_floor.py) has a third level:
+//   'u' the roof terrace at plan.upper.z, with the stair head, reached by the climbable stair; the walker is on 'g' with
+//       onStair = true while on the treads (height from the tread under the walker) and switches to 'u' at the stair head's door.
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const inR = (x, y, r, pad = 0) => x >= r[0] - pad && x <= r[2] + pad && y >= r[1] - pad && y <= r[3] + pad;
 const rectSegs = (r) => [[r[0], r[1], r[2], r[1]], [r[2], r[1], r[2], r[3]], [r[2], r[3], r[0], r[3]], [r[0], r[3], r[0], r[1]]];
+
+// point in a polygon (even-odd), distance from a point to a polygon's edges
+const inPoly = (poly, x, y) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+};
+const distPoly = (poly, x, y) => {
+  let d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
+    d = Math.min(d, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t));
+  }
+  return d;
+};
+// block every cell within pad of a segment
+function stampSegs(G, segs, pad) {
+  const { ox, oy, cell: c } = G;
+  for (const s of segs) {
+    const x0 = Math.floor((Math.min(s[0], s[2]) - pad - ox) / c), x1 = Math.ceil((Math.max(s[0], s[2]) + pad - ox) / c);
+    const y0 = Math.floor((Math.min(s[1], s[3]) - pad - oy) / c), y1 = Math.ceil((Math.max(s[1], s[3]) + pad - oy) / c);
+    const dx = s[2] - s[0], dy = s[3] - s[1], len2 = dx * dx + dy * dy;
+    for (let j = Math.max(0, y0); j <= Math.min(G.gh - 1, y1); j++) {
+      for (let i = Math.max(0, x0); i <= Math.min(G.gw - 1, x1); i++) {
+        const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
+        let t = len2 > 0 ? ((px - s[0]) * dx + (py - s[1]) * dy) / len2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const ex = px - (s[0] + dx * t), ey = py - (s[1] + dy * t);
+        if (ex * ex + ey * ey < pad * pad) G.blocked[j * G.gw + i] = 1;
+      }
+    }
+  }
+}
 
 // ---------------------------------------------------------------- grid + A*
 class Grid {
@@ -111,12 +151,18 @@ export class Nav {
   constructor(plan) {
     this.plan = plan;
     this.R = plan.meta.radius;
+    this.cl = (plan.stairs || []).map((st) => st.climb).find(Boolean) || null;      // a stair that can be climbed (tools/upper_floor.py)
+    this.up = this.cl && plan.upper ? plan.upper : null;
     this.buildGround();
-    if (plan.basement) this.buildBasement();                  // a SaaS house (tools/generic_plan.py) has one level only
+    if (plan.basement) this.buildBasement();                  // a SaaS house (tools/generic_plan.py) has one level (and a terrace) only
+    if (this.cl && this.up) this.buildClimb();
   }
 
   inRect(x, y, r, pad = 0) { return inR(x, y, r, pad); }
-  onStairArea(x, y) { const s = this.st; return !!s && (inR(x, y, s.lo) || inR(x, y, s.la) || inR(x, y, s.up)); }
+  onStairArea(x, y) {
+    if (this.cl) return inR(x, y, this.cl.box);
+    const s = this.st; return !!s && (inR(x, y, s.lo) || inR(x, y, s.la) || inR(x, y, s.up));
+  }
 
   // ---------------------------------------------------------------- ground level
   buildGround() {
@@ -224,9 +270,98 @@ export class Nav {
       // indoors: a room, a door, or a strip between two rooms no wider than a wall (a wall the trace left out: Nav.move lets you
       // through there, so tap-to-walk and the room buttons must too); never off the slab
       if (!inR(px, py, H) || (!this.indoor(px, py, 0.36) && !plan.doors.some((d) => inR(px, py, d.rect, 0.05)))) G.blocked[j * G.gw + i] = 1;
+      if (this.cl && inR(px, py, this.cl.box)) G.blocked[j * G.gw + i] = 1;       // the treads are walked with onStair, not as ground
     }
     const e = plan.meta.entry || Object.values(plan.views)[0].pos, s0 = G.nearestFree(e[0], e[1], 2.0) || e;
     G.keepConnected(s0[0], s0[1]);
+  }
+
+  // ---------------------------------------------------------------- roof terrace and the climbable stair
+  buildClimb() {
+    const cl = this.cl, up = this.up, c = 0.05;
+    const ex = cl.exit_line, d = cl.exit_dir, len = Math.hypot(d[0], d[1]) || 1;
+    this.cx = { n: [d[0] / len, d[1] / len], e0: ex[0], ev: [ex[1][0] - ex[0][0], ex[1][1] - ex[0][1]] };
+    this.cx.elen = Math.hypot(...this.cx.ev);
+    this.stairSegs = [...cl.sides, ...(cl.layout === 'u' ? cl.far : []), ...(cl.well_segs || [])];
+    this.upperSegs = up.collision.segments;
+    const sl = this.plan.roof_slabs;
+    const x0 = Math.min(...sl.map((q) => q[0])), y0 = Math.min(...sl.map((q) => q[1])), x1 = Math.max(...sl.map((q) => q[2])), y1 = Math.max(...sl.map((q) => q[3]));
+    const ox = x0 - 0.25, oy = y0 - 0.25;
+    const U = (this.U = new Grid(ox, oy, Math.ceil((x1 - x0 + 0.5) / c), Math.ceil((y1 - y0 + 0.5) / c), c));
+    stampSegs(U, this.upperSegs, this.R + 0.02);
+    for (let j = 0; j < U.gh; j++) for (let i = 0; i < U.gw; i++) {
+      const px = ox + (i + 0.5) * c, py = oy + (j + 0.5) * c;
+      if (!sl.some((q) => inR(px, py, q)) || inR(px, py, up.head.outer)) U.blocked[j * U.gw + i] = 1;
+    }
+    const f = U.nearestFree(cl.X[0], cl.X[1], 1.0);
+    if (f) U.keepConnected(f[0], f[1]);
+  }
+  // the tread under a point (or the nearest tread when the point sits on a seam)
+  climbZ(x, y) {
+    let best = null, bd = Infinity;
+    for (const t of this.cl.treads) {
+      if (inPoly(t.poly, x, y)) return t.z;
+      const dd = distPoly(t.poly, x, y);
+      if (dd < bd) { bd = dd; best = t.z; }
+    }
+    return best === null ? 0 : best;
+  }
+  // signed distance past the stair head's door, outwards (negative inside the stair), and whether the point is in the doorway's width
+  outS(x, y) { const c = this.cx; return (x - c.e0[0]) * c.n[0] + (y - c.e0[1]) * c.n[1]; }
+  inDoorway(x, y, pad = 0.05) {
+    const c = this.cx, t = ((x - c.e0[0]) * c.ev[0] + (y - c.e0[1]) * c.ev[1]) / (c.elen * c.elen);
+    return t >= -pad / c.elen && t <= 1 + pad / c.elen;
+  }
+  // movement with the stair: ground, treads (onStair) and the terrace
+  moveClimb(state, dx, dy) {
+    const cl = this.cl, steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.08));
+    for (let i = 0; i < steps; i++) {
+      const p = { x: state.x + dx / steps, y: state.y + dy / steps };
+      this.resolve(p, state.level === 'u' ? this.upperSegs : state.onStair ? this.stairSegs : this.ground);
+      state.x = p.x; state.y = p.y;
+      if (state.level === 'u') {
+        if (this.outS(p.x, p.y) < -0.02 && this.inDoorway(p.x, p.y) && inR(p.x, p.y, cl.box)) { state.level = 'g'; state.onStair = true; }      // down the stair (through the stair head's doorway, into the box)
+      } else if (state.onStair) {
+        if (!inR(p.x, p.y, cl.box)) {
+          if (this.outS(p.x, p.y) > 0 && this.inDoorway(p.x, p.y)) { state.level = 'u'; state.onStair = false; }       // out at the top
+          else state.onStair = false;                                                                                    // off the foot
+        }
+      } else if (inR(p.x, p.y, cl.box) && cl.treads.some((t) => inPoly(t.poly, p.x, p.y))) state.onStair = true;       // onto the first tread
+    }
+    return state;
+  }
+  // route across the stair: this.path on each level plus the stair's walk line
+  routeClimb(state, target) {
+    const cl = this.cl, lvl = state.level || 'g', tl = target.level || 'g';
+    const walk = cl.walk.map((w) => [w[0], w[1]]);
+    const nearIdx = (x, y) => { let bi = 0, bd = Infinity; walk.forEach((w, k) => { const dd = Math.hypot(w[0] - x, w[1] - y); if (dd < bd) { bd = dd; bi = k; } }); return bi; };
+    const here = [state.x, state.y], goal = [target.x, target.y];
+    const tIdx = target.stair ? nearIdx(goal[0], goal[1]) : tl === 'u' ? walk.length - 1 : 0;
+    const up = (a, b) => (a <= b ? walk.slice(a, b + 1) : walk.slice(b, a + 1).reverse());
+    if (lvl === 'g' && !state.onStair && tl === 'g' && !target.stair) return this.path(here, goal, 'g');
+    if (lvl === 'u' && tl === 'u') return this.path(here, goal, 'u');
+    let out = [], idx;
+    if (lvl === 'g' && !state.onStair) {                                          // walk to the foot, then up
+      const a = this.path(here, cl.E, 'g'); if (!a) return null;
+      out = a.slice(); idx = 0;
+    } else if (lvl === 'g') idx = nearIdx(here[0], here[1]);                     // already on the treads
+    else {                                                                        // on the terrace: to the door, then down
+      const a = this.path(here, cl.X, 'u'); if (!a) return null;
+      out = a.slice(); out.push([cl.X[0], cl.X[1]]); idx = walk.length - 1;
+    }
+    const towards = tl === 'u' && !target.stair ? walk.length - 1 : tIdx;
+    out = out.concat(up(idx, towards));
+    if (tl === 'u' && !target.stair) {                                            // out at the top, then across the terrace
+      out.push([cl.X[0], cl.X[1]]);
+      const b = this.path([cl.X[0], cl.X[1]], goal, 'u'); if (!b) return null;
+      return out.concat(b);
+    }
+    if (!target.stair) {                                                          // off the foot, then to the goal
+      out.push([cl.E[0], cl.E[1]]);
+      const b = this.path([cl.E[0], cl.E[1]], goal, 'g'); if (!b) return null;
+      return out.concat(b);
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- basement level
@@ -272,6 +407,10 @@ export class Nav {
   height(x, y, state) {
     const level = state.level || 'g';
     if (level === 'b') return this.heightB(x, y);
+    if (this.cl) {
+      if (level === 'u') return this.up.z;
+      if (state.onStair) return this.climbZ(x, y);
+    }
     if (state.onStair) {
       const s = this.st;
       if (inR(x, y, s.up)) return s.h[2] + (s.h[3] - s.h[2]) * clamp01((s.up[3] - y) / (s.up[3] - s.up[1]));
@@ -350,6 +489,7 @@ export class Nav {
       }
       return state;
     }
+    if (this.cl) return this.moveClimb(state, dx, dy);
     const steps = Math.max(1, Math.ceil(dist / 0.08));
     for (let i = 0; i < steps; i++) {
       const p = { x: state.x + dx / steps, y: state.y + dy / steps };
@@ -369,7 +509,7 @@ export class Nav {
   }
 
   // ---------------------------------------------------------------- queries on the current level
-  grid(level) { return level === 'b' && this.B ? this.B : this.G; }
+  grid(level) { return level === 'u' && this.U ? this.U : level === 'b' && this.B ? this.B : this.G; }
   free(x, y, level = 'g') { return this.grid(level).free(x, y); }
   nearestFree(x, y, maxR = 1.5, level = 'g') { return this.grid(level).nearestFree(x, y, maxR); }
   path(from, to, level = 'g') { return this.grid(level).path(from, to); }
@@ -377,6 +517,7 @@ export class Nav {
   // full route including the stairs and the basement door. target = { x, y, stair, level }.
   route(state, target) {
     const lvl = state.level || 'g', tl = target.level || 'g';
+    if (this.cl) return this.routeClimb(state, target);
     if (lvl !== tl) {
       const px = (this.portalX[0] + this.portalX[1]) / 2;
       if (lvl === 'g') {                                                           // to the basement through D2
@@ -417,6 +558,10 @@ export class Nav {
 
   // the room (or pseudo room) under a point on a level; null when nowhere in particular
   roomAt(x, y, level = 'g') {
+    if (level === 'u' && this.up) {
+      for (const r of this.up.rooms) for (const q of r.rects) if (inR(x, y, q)) return r;
+      return null;
+    }
     if (level === 'b' && this.plan.basement) {
       for (const r of this.plan.basement.rooms) for (const q of r.rects) if (inR(x, y, q, 0.12)) return r;
       if (inR(x, y, this.ramp, 0.05)) return { id: 'ramp', name: 'Vehicle ramp', written_size: '' };

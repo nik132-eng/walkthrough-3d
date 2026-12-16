@@ -290,7 +290,7 @@ def audit(plan_path, seed=7, quick=False):
     counts = {c: sum(f["class"] == c for f in findings) for c in ERRORS + WARNINGS}
     return {"plan": str(plan_path), "counts": counts, "errors": sum(counts[c] for c in ERRORS),
             "warnings": sum(counts[c] for c in WARNINGS), "findings": findings, "sim": {k: sm[k] for k in (
-                "probes", "min_eye_to_wall_m", "camera_need_m", "rooms", "doors", "stairs", "seconds")}}
+                "probes", "min_eye_to_wall_m", "camera_need_m", "rooms", "doors", "stairs", "climb", "seconds") if k in sm}}
 
 
 def main(argv):

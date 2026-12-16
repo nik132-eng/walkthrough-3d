@@ -53,7 +53,18 @@ if (plan.verandah) {
   for (const p of plan.verandah.parapets) if (p.h > BODY[0]) add('wall', 'parapet', p.rect);
 }
 const generic = !plan.basement;
-if (generic) for (const st of plan.stairs || []) for (const run of st.runs) add('stair', `${st.id}/${run.id}`, run.rect, { tall: true });
+const climbIds = new Set((plan.stairs || []).filter((st) => st.climb).map((st) => st.id));
+if (generic) for (const st of plan.stairs || []) {
+  if (st.climb) {                                         // a stair people climb (tools/upper_floor.py): closed sides, the well, the foot of flight B
+    for (const sg of [...st.climb.sides, ...st.climb.far, ...st.climb.foot_block]) {
+      const h = 0.02;
+      add('leaf', `${st.id}/box`, [Math.min(sg[0], sg[2]) - h, Math.min(sg[1], sg[3]) - h, Math.max(sg[0], sg[2]) + h, Math.max(sg[1], sg[3]) + h], { tall: true, seg: sg });
+    }
+    continue;
+  }
+  if (climbIds.has(st.id.replace(/_landing$/, ''))) continue;      // the landing is part of the climbable box
+  for (const run of st.runs) add('stair', `${st.id}/${run.id}`, run.rect, { tall: true });
+}
 // furniture: every solid piece, and a floor-standing piece the house shows (a floor lamp, a plant) even when not marked solid;
 // cloth (curtains), flat things (rugs) and pieces hung on a wall are passable
 const SOFT = new Set(['curtain', 'curtain_rod', 'rug', 'blind', 'drain', 'clothes_rack', 'wall_art', 'slat_panel', 'panel', 'tv', 'ac', 'fan', 'pendant', 'bell', 'table_lamp', 'wall_light']);
@@ -308,12 +319,122 @@ for (const d of plan.doors) {
 
 // ------------------------------------------------------------------ stairs (one-floor houses: blocked flights)
 const stairs = [];
-if (generic) for (const st of plan.stairs || []) for (const run of st.runs) {
+if (generic) for (const st of plan.stairs || []) for (const run of (climbIds.has(st.id.replace(/_landing$/, '')) ? [] : st.runs)) {
   const r = run.rect, segs = nav.ground;
   const edges = [[r[0], r[1], r[2], r[1]], [r[2], r[1], r[2], r[3]], [r[2], r[3], r[0], r[3]], [r[0], r[3], r[0], r[1]]];
   const closed = edges.every((e) => segs.some((s) => Math.abs(s[0] - e[0]) < 1e-3 && Math.abs(s[1] - e[1]) < 1e-3 && Math.abs(s[2] - e[2]) < 1e-3 && Math.abs(s[3] - e[3]) < 1e-3));
   stairs.push({ id: `${st.id}/${run.id}`, mode: closed ? 'blocked' : 'open', h0: run.h0, h1: run.h1 });
   if (!closed) report('stair', 'open', (r[0] + r[2]) / 2, (r[1] + r[3]) / 2, `stair ${st.id}/${run.id}: not closed in the collision and the viewer has no heights for it (walk into a hole or float)`, st.id);
+}
+
+// ------------------------------------------------------------------ the climbable stair and the roof terrace
+// Everything is driven through Nav.move / Nav.route as main.js does it. Checked: a route from every room's view up to the terrace
+// and back is walked step by step (arrives, never inside a wall, the well, the parapet or the stair head); random walkers on
+// the treads and on the terrace; height never jumps more than two risers in a frame, stays between the floor and the terrace;
+// pushes into every parapet and stair head wall from the terrace side; the terrace is one connected area.
+const CL = nav.cl, UP = nav.up;
+let climb = null;
+if (CL && UP) {
+  const roof = plan.roof_slabs, box = CL.box, well = CL.well || null;
+  const onRoof = (x, y) => roof.some((q) => x >= q[0] - 1e-6 && x <= q[2] + 1e-6 && y >= q[1] - 1e-6 && y <= q[3] + 1e-6);
+  const tsol = [...UP.parapet.rects.map((r) => ({ id: 'parapet', r })),
+    ...UP.head.walls.filter((w) => w.z1 > UP.z + BODY[0] && w.z0 < UP.z + BODY[1]).map((w) => ({ id: 'stair head wall', r: w.rect }))];
+  climb = { steps: 0, max_jump_m: 0, routes_up: 0, routes_down: 0, treads: CL.treads.length, riser_cm: Math.round(CL.riser * 1000) / 10 };
+  const driveC = (st, dx, dy, probe) => {
+    const az = nav.height(st.x, st.y, st), lv = st.level;
+    nav.move(st, dx, dy); climb.steps++;
+    const z = nav.height(st.x, st.y, st), dz = Math.abs(z - az);
+    if (st.level === lv) climb.max_jump_m = Math.max(climb.max_jump_m, dz);
+    if (st.level === 'u') {
+      for (const t of tsol) if (inside(st.x, st.y, t.r)) report('leak', 'terrace', st.x, st.y, `${probe}: walker centre inside the ${t.id} on the terrace`, t.id);
+      if (!onRoof(st.x, st.y)) report('outside', 'slab', st.x, st.y, `${probe}: walker left the roof slab`);
+    } else if (st.onStair) {
+      if (well && inside(st.x, st.y, well)) report('stair', 'well', st.x, st.y, `${probe}: walker centre in the well between the flights`, 'well');
+      if (!inside(st.x, st.y, box, -0.05)) report('stair', 'box', st.x, st.y, `${probe}: walker on the stair outside its box`, 'box');
+    }
+    if (dz > 2 * CL.riser + 0.03 && st.level === lv) report('stair', 'jump', st.x, st.y, `${probe}: height jumps ${dz.toFixed(2)} m in one frame`, 'jump');
+    if (z < -0.01 || z > UP.z + 0.01) report('stair', 'range', st.x, st.y, `${probe}: height ${z.toFixed(2)} m is outside the floor .. terrace range`, 'range');
+  };
+  const walkRoute = (st, route, probe) => {
+    for (const t of route) {
+      let guard = 0;
+      while (Math.hypot(t[0] - st.x, t[1] - st.y) >= 0.12 && guard++ < 3000) {
+        const dx = t[0] - st.x, dy = t[1] - st.y, d = Math.hypot(dx, dy), sp = Math.min(d, 0.06);
+        const bx = st.x, by = st.y;
+        driveC(st, (dx / d) * sp, (dy / d) * sp, probe);
+        if (Math.hypot(st.x - bx, st.y - by) < sp * 0.05 && guard > 50) return false;
+      }
+    }
+    return true;
+  };
+  // 1. up and down from every room's view (and the entry)
+  const tv = UP.views && UP.views.terrace ? UP.views.terrace.pos : UP.exit_point;
+  const tg = nav.nearestFree(tv[0], tv[1], 1.5, 'u');
+  if (!tg) report('unreachable', 'terrace', tv[0], tv[1], 'terrace: no walkable cell near its view');
+  const spots = [...(entry ? [['entry', entry]] : []), ...views.map(([id, v]) => [id, v.pos])];
+  for (const [id, pos] of spots) {
+    const f = nav.nearestFree(pos[0], pos[1], 1.5);
+    if (!f || !tg || (id !== 'entry' && rooms[id]?.free_m2 < 0.3)) continue;
+    const st = { x: f[0], y: f[1], level: 'g', onStair: false };
+    const up = nav.route(st, { x: tg[0], y: tg[1], level: 'u' });
+    if (!up) { report('unreachable', 'climb', f[0], f[1], `no route from ${id} up to the terrace`, `up ${id}`); continue; }
+    const ok = walkRoute(st, up, `up from ${id}`);
+    if (!ok || st.level !== 'u' || Math.hypot(st.x - tg[0], st.y - tg[1]) > 0.3) { report('unreachable', 'climb', st.x, st.y, `walking up from ${id} ends ${st.level}${st.onStair ? ' on the stair' : ''} ${Math.hypot(st.x - tg[0], st.y - tg[1]).toFixed(2)} m from the terrace spot`, `up ${id}`); continue; }
+    climb.routes_up++;
+    const down = nav.route(st, { x: f[0], y: f[1], level: 'g' });
+    if (!down) { report('unreachable', 'climb', st.x, st.y, `no route from the terrace down to ${id}`, `down ${id}`); continue; }
+    const ok2 = walkRoute(st, down, `down to ${id}`);
+    if (!ok2 || st.level !== 'g' || st.onStair || Math.hypot(st.x - f[0], st.y - f[1]) > 0.3) { report('unreachable', 'climb', st.x, st.y, `walking down to ${id} ends ${st.level}${st.onStair ? ' on the stair' : ''} ${Math.hypot(st.x - f[0], st.y - f[1]).toFixed(2)} m from the spot`, `down ${id}`); continue; }
+    climb.routes_down++;
+  }
+  // 2. random walkers: on the treads (both ways), at the foot, on the terrace at the door and at the view
+  let r2 = (SEED * 7 + 1) >>> 0;
+  const rnd2 = () => { r2 = (r2 + 0x6D2B79F5) >>> 0; let t = r2; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const starts2 = [['foot', { x: CL.E[0], y: CL.E[1], level: 'g', onStair: false }],
+    ['first tread', { x: CL.walk[0][0], y: CL.walk[0][1] + 0.0, level: 'g', onStair: true }],
+    ['middle', { x: CL.walk[Math.floor(CL.walk.length / 2)][0], y: CL.walk[Math.floor(CL.walk.length / 2)][1], level: 'g', onStair: true }],
+    ['top tread', { x: CL.walk[CL.walk.length - 1][0], y: CL.walk[CL.walk.length - 1][1], level: 'g', onStair: true }],
+    ['stair head door', { x: CL.X[0], y: CL.X[1], level: 'u', onStair: false }]];
+  if (tg) starts2.push(['terrace view', { x: tg[0], y: tg[1], level: 'u', onStair: false }]);
+  for (const [label, s0] of starts2) {
+    for (let w = 0; w < WALKERS * 3; w++) {
+      const st = { ...s0 };
+      let dir = rnd2() * Math.PI * 2, left = 0, step = 0.05;
+      for (let i = 0; i < FRAMES; i++) {
+        if (left-- <= 0) { dir = rnd2() * Math.PI * 2; left = 20 + Math.floor(rnd2() * 120); step = STEPS[Math.floor(rnd2() * 3)]; }
+        const bx = st.x, by = st.y;
+        driveC(st, Math.cos(dir) * step, Math.sin(dir) * step, `random on the stair/terrace from ${label}`);
+        if (Math.hypot(st.x - bx, st.y - by) < step * 0.3 && rnd2() < 0.3) dir += (rnd2() - 0.5) * 0.6;
+      }
+    }
+  }
+  // 3. pushes into the parapet and the stair head from the terrace
+  for (const t of tsol) {
+    const [x0, y0, x1, y1] = t.r, sidesT = [[x0, y0, x1, y0, 0, -1], [x1, y0, x1, y1, 1, 0], [x1, y1, x0, y1, 0, 1], [x0, y1, x0, y0, -1, 0]];
+    const thick = Math.max(x1 - x0, y1 - y0);
+    for (const [ax, ay, bx, by, nx, ny] of sidesT) {
+      const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / 0.3));
+      for (let i = 0; i <= n; i++) {
+        const q = i / n, px = ax + (bx - ax) * q + nx * (R + 0.03), py = ay + (by - ay) * q + ny * (R + 0.03);
+        if (!nav.U.free(px, py)) continue;                        // a start on the terrace's walkable cells only
+        for (const a of [0, 35, -35]) {
+          const c = Math.cos((a * Math.PI) / 180), sn = Math.sin((a * Math.PI) / 180), ux = -(nx * c - ny * sn), uy = -(nx * sn + ny * c);
+          for (const step of STEPS) { const st = { x: px, y: py, level: 'u', onStair: false }; for (let k = 0; k < Math.ceil((thick + 2 * R + 0.4) / step); k++) driveC(st, ux * step, uy * step, 'push on the terrace'); }
+        }
+      }
+    }
+  }
+  // 4. the terrace is one connected area, and large enough to stand on
+  const U = nav.U; let free = 0;
+  for (let k = 0; k < U.gw * U.gh; k++) if (!U.blocked[k]) free++;
+  climb.terrace_free_m2 = Math.round(free * U.cell * U.cell * 100) / 100;
+  if (climb.terrace_free_m2 < 4) report('unreachable', 'terrace', tv[0], tv[1], `terrace: only ${climb.terrace_free_m2} m2 to walk on`, 'terrace area');
+  // 5. nothing solid above the treads: the slab is open over the stair box and the stair head's roof is 2 m above the top tread
+  const topZ = CL.treads.reduce((m, t) => Math.max(m, t.z), 0);
+  if (UP.head.z1 - topZ < 2.0) report('stair', 'headroom', box[0], box[1], `stair head: only ${(UP.head.z1 - topZ).toFixed(2)} m above the top tread`, 'headroom');
+  for (const t of CL.treads) for (const p of t.poly) if (!(UP.opening[0] - 1e-3 <= p[0] && p[0] <= UP.opening[2] + 1e-3 && UP.opening[1] - 1e-3 <= p[1] && p[1] <= UP.opening[3] + 1e-3)) report('stair', 'opening', p[0], p[1], `tread ${t.n} reaches outside the stairwell opening in the roof slab`, `opening ${t.n}`);
+  climb.max_jump_m = Math.round(climb.max_jump_m * 1000) / 1000;
 }
 
 // ------------------------------------------------------------------ out
@@ -323,7 +444,7 @@ const out = {
   min_eye_to_wall_m: Math.round(minWall * 1000) / 1000, min_eye_to_wall_at: minWallAt,
   probes: { ...counts, frames }, solids: solids.length, free_cells: freeCells,
   counts: Object.fromEntries(cls.map((c) => [c, findings.filter((f) => f.class === c).length])),
-  rooms, doors, stairs, findings, seconds: (Date.now() - t0) / 1000,
+  rooms, doors, stairs, climb, findings, seconds: (Date.now() - t0) / 1000,
 };
 const txt = JSON.stringify(out, null, 1);
 if (opt('--out')) fs.writeFileSync(opt('--out'), txt); else console.log(txt);
