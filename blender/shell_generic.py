@@ -30,7 +30,8 @@ def in_rect(x, y, q, pad=0.0):
     return q[0] - pad <= x <= q[2] + pad and q[1] - pad <= y <= q[3] + pad
 
 
-def build_shell(B):
+def shell_grid():
+    """The shell as an occupancy grid on the breakpoints of every solid and void: -> (xs, ys, zs, occ)."""
     solids, voids = [], []
     for q in PLAN["floor_slabs"]:
         solids.append((*q, GZ, 0.0))                            # plinth + floor slab: the house stands on it
@@ -49,6 +50,15 @@ def build_shell(B):
         solids.append((*c, 0.0, SLAB))
     for w in PLAN["windows"]:
         voids.append((*w["rect"], w["sill"], w["head"]))
+    UP = PLAN.get("upper")
+    if UP:                                                      # the roof terrace: stairwell, parapet, the stair head
+        for r in UP["parapet"]["rects"]:
+            solids.append((*r, SLAB + SLAB_T, SLAB + SLAB_T + UP["parapet"]["h"]))
+        for w in UP["head"]["walls"]:
+            solids.append((*w["rect"], w["z0"], w["z1"]))
+        hr = UP["head"]["roof"]
+        solids.append((*hr["rect"], hr["z0"], hr["z1"]))
+        voids.append((*UP["opening"], 2.2, SLAB + SLAB_T))      # the stair comes up through the slab (and any ceiling there)
 
     xs = sorted({round(v, 4) for b in solids + voids for v in (b[0], b[2])})
     ys = sorted({round(v, 4) for b in solids + voids for v in (b[1], b[3])})
@@ -66,7 +76,11 @@ def build_shell(B):
         occ[sl(b)] = True
     for b in voids:
         occ[sl(b)] = False
+    return xs, ys, zs, occ
 
+
+def build_shell(B):
+    xs, ys, zs, occ = shell_grid()
     quads = {}
 
     def emit(group, mat, pts, n):
@@ -107,6 +121,8 @@ def build_shell(B):
                     r = room_at(px, py)
                     if cz < 0:
                         mat = "ext_dado"                                        # plinth
+                    elif cz >= SLAB + SLAB_T and r is None:
+                        mat = "ext_wall"                                        # parapet and stair head, seen from the terrace
                     elif r is None:
                         mat = "wall" if in_rect(px, py, HOUSE, -0.02) else "ext_wall"
                     elif r.get("type") in WET and cz < 2.1:
@@ -230,8 +246,40 @@ def stair_treads(run, gz=GZ):
     return out
 
 
+def build_climb(B, st):
+    """A stair people can climb (plan.json stair["climb"], tools/stair_climb.py): every tread is a prism from the floor up to
+    its top (a masonry stair), the well between the two flights of a U is a guard wall 0.9 m above the treads beside it."""
+    cl = st["climb"]
+    mat = "stone_sill"
+    for t in cl["treads"]:
+        B.prism([tuple(p) for p in t["poly"]], 0.0, t["z"], mat, "walls")
+    if cl.get("well"):
+        wx0, wy0, wx1, wy1 = cl["well"]
+        vert = cl["from"] in "ns"                                    # the flights run along y when the foot is north or south
+        fl = lambda f: [t for t in cl["treads"] if t["flight"] == f]
+
+        def rng(t):
+            xs, ys = [p[0] for p in t["poly"]], [p[1] for p in t["poly"]]
+            return (min(ys), max(ys)) if vert else (min(xs), max(xs))
+        for a in fl("A"):
+            lo, hi = rng(a)
+            mid = (lo + hi) / 2
+            zb = max([b["z"] for b in fl("B") if rng(b)[0] <= mid <= rng(b)[1]] or [0.0])
+            top = max(a["z"], zb) + 0.9
+            if vert:
+                B.box(wx0, lo, 0.0, wx1, hi, top, "wall", "walls")
+            else:
+                B.box(lo, wy0, 0.0, hi, wy1, top, "wall", "walls")
+
+
 def build_stairs(B):
+    climbs = {st["id"] for st in PLAN.get("stairs", []) if st.get("climb")}
     for st in PLAN.get("stairs", []):
+        if st.get("climb"):
+            build_climb(B, st)
+            continue
+        if st["id"].removesuffix("_landing") in climbs:               # the landing is part of the climbable box
+            continue
         for run in st["runs"]:
             mat = "step_stone" if st.get("outside") else "stone_sill"
             if run["id"] == "landing":                      # a platform: solid from the floor to the top of the flight below
