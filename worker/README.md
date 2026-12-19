@@ -1,7 +1,9 @@
 # Build worker
 
-Runs on the **admin's own computer** (Mac or Linux; Windows through WSL2). Nothing heavy runs on Vercel and no paid
-build host is needed: the site only queues jobs and receives the finished files.
+Runs on the **admin's own computer** (Mac or Linux; Windows through WSL2), or for free on **GitHub Actions**
+(`.github/workflows/worker.yml`, set up in [docs/cloud-worker.md](../docs/cloud-worker.md): no computer needs to stay
+on). Nothing heavy runs on Vercel and no paid build host is needed: the site only queues jobs and receives the finished
+files. Plans can be PNG, JPEG, WebP, PDF (page 1) or DXF (drawn at the scale in its units).
 
 ## Start it (admin, one command)
 

@@ -98,7 +98,8 @@ jobs:
           python worker/doctor.py --skip-blender > "$RUNNER_TEMP/w/doctor.log" 2>&1
           d=$?
           if [ $d -ne 0 ]; then echo "worker check failed (exit $d); the details are not printed because this log is public"; exit 1; fi
-          python worker/run.py --drain > "$RUNNER_TEMP/w/run.log" 2>&1
+          q=""; if [ "$WORKER_QUALITY" = "fast" ]; then q="--fast"; fi
+          python worker/run.py --drain $q > "$RUNNER_TEMP/w/run.log" 2>&1
           code=$?
           echo "worker exit code $code"
           exit $code
