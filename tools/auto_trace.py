@@ -1601,6 +1601,9 @@ def _cover(strip, rects):
                for q in rects) / a
 
 
+OPEN_AIR = re.compile(r"verand|porch|sit ?out|balcon|terrace|garden|lawn|park|open|court|yard|wash|utility|o\.?t\.?s", re.I)
+
+
 def stair_access(doc, ppm, report=None):
     """Real-world check of every flight's direction: you walk onto a stair at its foot, so the foot must open onto floor (a room,
     a verandah, the open ground), not onto a wall. A drawn arrow can point from a sealed landing (a dog-leg: the arrow marks
@@ -1627,11 +1630,15 @@ def stair_access(doc, ppm, report=None):
             notes.append({"stair": st["id"], "flipped": True, "now_from": top, "why": "foot end faced a wall, the other end is open"})
         elif sealed[foot] and sealed[top]:
             notes.append({"stair": st["id"], "flipped": False, "why": "both ends face walls: no way onto the stair is drawn"})
-        # enclosed = a wall along both long sides (a stair room, not steps in the open): the build treats it as inside
+        # inside = a stair of the house, not steps in the open: walled along both long sides (a stair room), or walled
+        # along one side and standing in a room (an open-sided stair against a wall of the living or dining room)
         x0, y0, x1, y1 = box
         sides = ("n", "s") if run["from"] in "ew" else ("e", "w")
         cov = [_cover(_end_strip(_grow(box, sd, -0.05 * ppm), sd, 0.2 * ppm), walls) for sd in sides]
-        st["inside"] = bool(min(cov) >= 0.4)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        in_room = any(q[0] <= cx <= q[2] and q[1] <= cy <= q[3] for r in doc.get("rooms", []) if not OPEN_AIR.search(r.get("name", ""))
+                      for q in r["rects"])
+        st["inside"] = bool(min(cov) >= 0.4 or (max(cov) >= 0.4 and in_room))
     return notes
 
 

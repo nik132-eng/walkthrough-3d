@@ -1,5 +1,6 @@
 // Look at a built bundle the way a phone does, without the web app: serves viewer/dist with BUNDLE as /house/, opens it
-// at 390 x 844, stands at every room's view (and the terrace's), takes a screenshot each and reports, per shot, how dark it
+// at 390 x 844, stands at every room's view (and the terrace's, and at the foot and head of every climbable stair), takes a
+// screenshot each and reports, per shot, how dark it
 // is and how much detail it has (a black, blank or one-colour frame is a failure), plus every page error.
 //
 // usage: node tools/shoot_bundle.mjs BUNDLE_DIR OUT_DIR [--dist viewer/dist] [--mode day|evening]
@@ -50,6 +51,13 @@ try {
   const plan = JSON.parse(fs.readFileSync(path.join(bundle, 'plan.json'), 'utf8'));
   const views = Object.entries(plan.views || {}).map(([k, v]) => [k, v]);
   for (const [k, v] of Object.entries((plan.upper && plan.upper.views) || {})) views.push([k, v]);
+  // a climbable stair: at its foot looking up the flight, and at its head (terrace level) looking out of the stair head
+  for (const st of plan.stairs || []) {
+    const c = st.climb;
+    if (!c || !c.E || !c.walk || c.walk.length < 2) continue;
+    views.push([`${st.id}_foot`, { pos: c.E, look: c.walk[1].slice(0, 2), level: 'g' }]);
+    if (c.X && c.exit_dir) views.push([`${st.id}_head`, { pos: c.X, look: [c.X[0] + c.exit_dir[0] * 3, c.X[1] + c.exit_dir[1] * 3], level: 'u' }]);
+  }
   for (const [room, v] of views) {
     const level = v.level || 'g';
     await page.evaluate(([x, y, lx, ly, lv]) => {

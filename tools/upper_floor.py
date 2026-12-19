@@ -285,6 +285,14 @@ def build(plan, log=print):
             f"going {climb['going'] * 100:.0f} cm, {climb['winders']} winders, width {climb['width']:.2f} m; terrace "
             f"{len(par)} parapet pieces, stair head {len(walls)} walls")
         return True
+    # a stair drawn as linked flights (an L or a dog-leg: a flight that starts above the floor continues another one) is
+    # one stair, not boxes too small to climb: say that once, in an architect's words
+    chain = [st["id"] for _, st, _ in cands if any(r.get("h0", 0) > 0.05 for r in st["runs"])]
+    if chain:
+        ids = [st["id"] for _, st, _ in cands]
+        reasons = [r for r in reasons if r.split(":")[0] not in ids]
+        reasons.insert(0, f"{' + '.join(ids)}: an L-shaped or dog-leg stair drawn as {len(ids)} flights; it is built as solid "
+                          "steps at their true heights, but climbing it to the terrace is not supported yet")
     for r in reasons:
         plan["meta"].setdefault("warnings", []).append(f"No way up to the roof: {r}")
         log("upper floor: " + r)
