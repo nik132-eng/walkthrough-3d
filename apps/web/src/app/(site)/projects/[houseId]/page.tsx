@@ -29,7 +29,7 @@ export default async function Project({ params }: { params: Promise<{ houseId: s
   return (
     <ProjectClient
       id={h.id} name={h.name} slug={h.slug} version={version} frozen={Boolean(hv?.committedAt)} activeVersion={h.activeVersion}
-      hasImage={Boolean(trace?.imageKey)} hasExterior={Boolean(h.exteriorImageKey)} doc={doc}
+      hasImage={Boolean(trace?.imageKey)} imageShown={Boolean(trace?.workImageKey) || !/\.(pdf|dxf)$/.test(trace?.imageKey ?? "")} hasExterior={Boolean(h.exteriorImageKey)} doc={doc}
       intake={(h.intake ?? null) as Intake | null} shareMode={h.shareMode} shareUsername={h.shareUsername}
       storageBytes={usage ? usage.perHouse[h.id] ?? 0 : null} oldBuilds={versions.filter((v) => v.n !== h.activeVersion).length}
       viewers={h.access.filter((a) => a.userId !== h.ownerId).map((a) => a.user.username)}

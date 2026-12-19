@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, request as pwRequest, test, type APIRequestContext } from "@playwright/test";
 import { Client } from "pg";
@@ -194,4 +194,70 @@ test("rate limit per project, and a published version is never traced", async ()
   expect(pub.status()).toBe(409);
   expect((await pub.json()).error).toContain("published");
   expect((await w.post("/api/worker/jobs/claim")).status()).toBe(204);                  // nothing left in the queue
+});
+
+test("a DXF or PDF plan: stored as sent, drawn by the worker, the drawn image shown in the editor; a new upload drops it", async ({ browser }) => {
+  const r = await ana.post("/api/projects", { data: JSON.stringify({ name: "Ana CAD" }), headers: H() });
+  expect(r.status()).toBe(201);
+  const hid = (await r.json()).id as string;
+  const api = `/api/admin/trace/${hid}/1`;
+  const put = (body: Buffer | string, type: string) => ana.put(`${api}/image`, { data: body, headers: { Origin: origin, "Content-Type": type } });
+  const DXF = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nA-WALL\n10\n0\n20\n0\n11\n5000\n21\n0\n0\nENDSEC\n0\nEOF\n";
+  expect((await put("0\nSECTIONX", "application/dxf")).status()).toBe(415);                  // by content, not by name
+  const up = await put(DXF, "application/dxf");
+  expect(up.status()).toBe(200);
+  expect(await up.json()).toMatchObject({ kind: "dxf", shown: false });
+  expect(await (await ana.get(api)).json()).toMatchObject({ hasImage: true, planKind: "dxf", imageShown: false });
+  const none = await ana.get(`${api}/image`);
+  expect(none.status()).toBe(409);
+  expect((await none.json()).error).toContain("press Auto-trace");
+  const pdf = await put(Buffer.from("%PDF-1.4\n%\u00e2\u00e3\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n", "latin1"), "application/pdf");
+  expect(await pdf.json()).toMatchObject({ kind: "pdf", shown: false });
+  expect((await put(DXF, "application/dxf")).status()).toBe(200);
+  const files = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
+  const store = path.resolve(`.storage-test/traces/${hid}/v1`);
+  expect(files(store).sort()).toEqual(["plan.dxf"]);                                     // the replaced plan.pdf is gone
+
+  // the page says what happens next, and offers Auto-trace
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(ANA.username);
+  await page.getByLabel("Password").fill(ANA.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.goto(`/projects/${hid}`);
+  await expect(page.getByTestId("plan-file")).toContainText("Press Auto-trace");
+  await page.getByRole("button", { name: "Auto-trace my plan" }).click();
+  await expect(page.getByTestId("trace-status")).toContainText("Queued", { timeout: 10_000 });
+
+  // the worker: the DXF as sent, then the drawn PNG, then the draft
+  const c = await w.post("/api/worker/jobs/claim");
+  const { job } = await c.json();
+  expect(job).toMatchObject({ kind: "TRACE", houseId: hid });
+  const got = await w.get(`/api/worker/jobs/${job.id}/image`);
+  expect(got.headers()["content-type"]).toBe("application/dxf");
+  expect((await got.body()).toString()).toBe(DXF);
+  const stage = (body: Buffer, type = "image/png") => w.put(`/api/worker/jobs/${job.id}/trace-image`, { data: body, headers: { "Content-Type": type } });
+  expect((await stage(Buffer.from("<svg/>"))).status()).toBe(415);
+  expect((await stage(Buffer.alloc(4_500_000, 1))).status()).toBe(413);
+  expect((await ana.put(`/api/worker/jobs/${job.id}/trace-image`, { data: PLAN, headers: { "Content-Type": "image/png" } })).status()).toBe(401);
+  expect((await stage(PLAN)).status()).toBe(200);
+  expect((await ana.get(`${api}/image`)).status()).toBe(409);                            // staged only: the draft is not in yet
+  expect((await post(job.id, { trace: DRAFT.trace, report: DRAFT.report })).status()).toBe(200);
+  expect(await (await ana.get(api)).json()).toMatchObject({ planKind: "dxf", imageShown: true });
+  const shown = await ana.get(`${api}/image`);
+  expect(shown.status()).toBe(200);
+  expect(shown.headers()["content-type"]).toBe("image/png");
+  expect(Buffer.compare(await shown.body(), PLAN)).toBe(0);
+  const again = await w.get(`/api/worker/jobs/${job.id}/image`);
+  expect(again.status()).toBe(409);                                                        // the job is finished
+  await expect(page.getByTestId("trace-status")).toContainText("Draft ready", { timeout: 15_000 });
+  await expect(page.locator("img[alt='Floor plan']")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("plan-file")).toHaveCount(0);
+  await ctx.close();
+
+  // a new upload (an image) replaces both files: the editor shows the new image, the drawn one is deleted
+  expect((await put(PLAN, "image/png")).status()).toBe(200);
+  expect(await (await ana.get(api)).json()).toMatchObject({ planKind: "png", imageShown: true });
+  expect(files(store).sort()).toEqual(["plan.png"]);
 });

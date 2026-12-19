@@ -462,10 +462,13 @@ class Api:
         if code >= 300:
             raise RuntimeError(f"upload {rel} -> HTTP {code}: {why(raw, code)}")
 
-    def trace_image(self, jid, path):
+    def trace_image(self, jid, path, max_bytes=4_300_000):
         """Stage the PNG the draft's pixels belong to (a straightened photo, a PDF page, a drawn DXF); the trace POST then
         shows it in the editor. False when the web app is older than this route (404): the draft still goes up."""
-        code, raw, _ = self.req("PUT", f"/api/worker/jobs/{q(jid)}/trace-image", path.read_bytes(), "image/png", tries=4, timeout=120)
+        data, ctype = path.read_bytes(), "image/png"
+        if len(data) > max_bytes:                        # a large straightened photo: JPEG keeps every pixel where it is
+            data, ctype = jpeg_under(path, max_bytes), "image/jpeg"
+        code, raw, _ = self.req("PUT", f"/api/worker/jobs/{q(jid)}/trace-image", data, ctype, tries=4, timeout=120)
         if code == 409:
             raise JobGone(why(raw, code))
         if code == 404:
@@ -981,6 +984,19 @@ def flush_outbox(api, outbox):
 
 
 # ------------------------------------------------------------------------------------------------ auto-trace
+def jpeg_under(path, max_bytes):
+    """JPEG bytes of an image at its full size (the draft's pixel frame), the best quality under max_bytes. Pillow is a
+    plan-tools dependency: run in WALK_PY like auto_trace."""
+    code = ("import io, sys; from PIL import Image; im = Image.open(sys.argv[1]).convert('RGB'); m = int(sys.argv[2])\n"
+            "for q in (90, 82, 74, 66, 58, 50, 40):\n"
+            "    b = io.BytesIO(); im.save(b, 'JPEG', quality=q, optimize=True)\n"
+            "    if b.tell() <= m or q == 40: sys.stdout.buffer.write(b.getvalue()); break\n")
+    p = subprocess.run([PY, "-c", code, str(path), str(max_bytes)], capture_output=True, timeout=120)
+    if p.returncode != 0 or not p.stdout:
+        raise RuntimeError("could not compress the working image")
+    return p.stdout
+
+
 def auto_trace(image, work):
     """Draft plan_src.json and report for a plan image: tools/auto_trace.py with OCR, in its own process (WALK_PY has
     OpenCV and rapidocr; the Python running this script may be a bare 3.11). JobError with a short reason on failure."""

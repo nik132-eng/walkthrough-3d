@@ -11,7 +11,8 @@ class NotRunning extends Error {}
 /** A TRACE job's result: {"trace": <plan_src.json>, "report": {...auto_trace report}}. The draft becomes the version's
  *  Trace.data (same 512 kB cap and schema as the trace API) and the job READY with a summary of the report. Nothing is
  *  committed or activated: the owner reviews the draft in the editor and builds as usual. Refused (409) when the version
- *  is published, or when the trace or plan image changed after the auto-trace was queued (the owner's edits win). */
+ *  is published, or when the trace or plan image changed after the auto-trace was queued (the owner's edits win). A
+ *  working image staged by PUT trace-image becomes Trace.workImageKey in the same write. */
 export async function POST(req: Request, { params }: Ctx) {
   const g = await runningJob(req, (await params).id, "TRACE");
   if (g.error) return g.error;
@@ -28,7 +29,11 @@ export async function POST(req: Request, { params }: Ctx) {
   if (errs.length) return wjson({ error: "Not a valid plan_src.json", details: errs.slice(0, 10) }, 400);
   const doc = body.trace as PlanSrc;
   const summary = traceSummary(doc, body.report);
-  const queued = (job.report as { traceUpdatedAt?: string } | null)?.traceUpdatedAt;
+  const staged = (job.report ?? {}) as { traceUpdatedAt?: string; workImageKey?: string };
+  const queued = staged.traceUpdatedAt;
+  // the image the draft was drawn on (PUT trace-image), shown under it in the editor; none = the upload itself
+  const workImageKey = typeof staged.workImageKey === "string" && staged.workImageKey.startsWith(`traces/${job.houseId}/v${job.version}/work-${job.id}.`)
+    ? staged.workImageKey : null;
 
   const r = await db.$transaction(async (tx) => {
     const hv = await tx.houseVersion.findUnique({ where: { houseId_n: { houseId: job.houseId, n: job.version } } });
@@ -36,11 +41,11 @@ export async function POST(req: Request, { params }: Ctx) {
     // compare-and-set on the trace row: saved only if nobody touched it since the job was queued
     const saved = await tx.trace.updateMany({
       where: { houseId: job.houseId, version: job.version, ...(queued ? { updatedAt: new Date(queued) } : {}) },
-      data: { data: doc as object, updatedById: job.createdById },
+      data: { data: doc as object, workImageKey, updatedById: job.createdById },
     });
     if (saved.count !== 1) return { status: 409, error: "The trace or plan image changed while auto-tracing; press Auto-trace again" };
     const message = `Draft: ${summary.counts.walls} walls, ${summary.counts.doors} doors, ${summary.counts.windows} windows, ${summary.counts.rooms} rooms`;
-    const done = await tx.buildJob.updateMany({ where: { id: job.id, status: { in: RUNNING } }, data: { status: "READY", message, report: summary } });
+    const done = await tx.buildJob.updateMany({ where: { id: job.id, status: { in: RUNNING } }, data: { status: "READY", message, report: { ...summary, ...(workImageKey ? { workImage: true } : {}) } } });
     if (done.count !== 1) throw new NotRunning();                          // rolls the trace back (a concurrent fail won)
     return { status: 200, message };
   }).catch((e) => { if (e instanceof NotRunning) return { status: 409, error: "Job is no longer running" }; throw e; });

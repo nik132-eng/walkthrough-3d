@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { readCapped } from "@/lib/layout";
 import { LIMITS, validateDoc } from "@/lib/trace/model";
 import { guard, json } from "@/lib/trace/server";
+import { IMAGE_TYPE, keyKind } from "@/lib/upload";
 
 type Ctx = { params: Promise<{ houseId: string; v: string }> };
 
@@ -14,7 +15,10 @@ export async function GET(req: Request, { params }: Ctx) {
     db.trace.findUnique({ where: { houseId_version: { houseId, version: g.version } } }),
     db.houseVersion.findUnique({ where: { houseId_n: { houseId, n: g.version } } }),
   ]);
-  return json({ version: g.version, data: t?.data ?? null, lines: t?.lines ?? null, hasImage: Boolean(t?.imageKey), updatedAt: t?.updatedAt ?? null, frozen: Boolean(hv?.committedAt) });
+  const planKind = keyKind(t?.imageKey);
+  // imageShown: the editor has a background (an image upload, or the image auto-trace drew from a PDF or DXF)
+  const imageShown = Boolean(t?.workImageKey) || Boolean(planKind && planKind in IMAGE_TYPE);
+  return json({ version: g.version, data: t?.data ?? null, lines: t?.lines ?? null, hasImage: Boolean(t?.imageKey), planKind, imageShown, updatedAt: t?.updatedAt ?? null, frozen: Boolean(hv?.committedAt) });
 }
 
 /** Save the editor's document. Admin, same-origin JSON, at most 512 kB, schema-valid (schemas/plan_src.schema.json). */

@@ -14,7 +14,7 @@ type Job = { id: string; version: number; status: string; message: string | null
 type TraceJob = { id: string; version: number; status: string; message: string | null; updatedAt: string; summary: TraceSummary | null } | null;
 type Props = {
   id: string; name: string; slug: string; version: number; frozen: boolean; activeVersion: number;
-  hasImage: boolean; hasExterior: boolean; doc: PlanSrc | null; intake: Intake | null; viewers: string[];
+  hasImage: boolean; imageShown: boolean; hasExterior: boolean; doc: PlanSrc | null; intake: Intake | null; viewers: string[];
   shareMode: Mode; shareUsername: string | null;
   /** bytes stored for this project (all versions, plan images, photo) and the built versions besides the live one */
   storageBytes: number | null; oldBuilds: number;
@@ -32,6 +32,7 @@ const TRACE_LABEL: Record<string, string> = {
 const SCALE: Record<string, string> = {
   "room sizes": "from the room sizes written on the plan", "dimension line": "from a dimension line on the plan",
   "wall thickness": "guessed from the wall thickness (check it with the Scale tool)",
+  dxf: "exact, from the units of the DXF drawing", given: "as you set it",
 };
 
 export default function ProjectClient(p: Props) {
@@ -39,6 +40,7 @@ export default function ProjectClient(p: Props) {
   const traceApi = `/api/admin/trace/${p.id}/${p.version}`;
   const [msg, setMsg] = useState("");
   const [imgTick, setImgTick] = useState(p.hasImage ? 1 : 0);
+  const [planFile, setPlanFile] = useState<string | null>(p.hasImage && !p.imageShown ? "drawing" : null);   // a PDF/DXF not drawn yet
   const [extTick, setExtTick] = useState(p.hasExterior ? 1 : 0);
   const router = useRouter();
   const [job, setJob] = useState<Job>(null);
@@ -70,7 +72,10 @@ export default function ProjectClient(p: Props) {
     setJob(j.job); setLive(j.activeVersion); setTjob(j.trace ?? null);
     // an auto-trace finished while this page was open: reload the server data (trace counts, rooms in step 3)
     const key = j.trace ? `${j.trace.id}:${j.trace.status}` : null;
-    if (lastTrace.current && key !== lastTrace.current && j.trace?.status === "READY") router.refresh();
+    if (lastTrace.current && key !== lastTrace.current && j.trace?.status === "READY") {
+      router.refresh();
+      if (j.trace.summary?.workImage) { setPlanFile(null); setImgTick((t) => t + 1); }   // the drawn PDF/DXF or straightened photo
+    }
     lastTrace.current = key;
     return Boolean((j.job && ACTIVE.includes(j.job.status)) || (j.trace && ["QUEUED", "BUILDING"].includes(j.trace.status)));
   }, [api, router]);
@@ -93,12 +98,12 @@ export default function ProjectClient(p: Props) {
     return () => { stop = true; clearTimeout(t); };
   }, [poll]);
 
-  async function upload(url: string, file: File | undefined, done: () => void, what: string) {
+  async function upload(url: string, file: File | undefined, done: (j: { kind?: string; shown?: boolean }) => void, what: string) {
     if (!file) return;
     setMsg(`Uploading ${what}…`);
     const r = await fetch(url, { method: "PUT", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { done(); setMsg(`${what[0].toUpperCase()}${what.slice(1)} stored (${Math.round(j.bytes / 1024)} kB)`); }
+    if (r.ok) { done(j); setMsg(`${what[0].toUpperCase()}${what.slice(1)} stored (${Math.round(j.bytes / 1024)} kB)`); }
     else setMsg(`${what}: ${j.error ?? r.status}`);
   }
 
@@ -233,11 +238,13 @@ export default function ProjectClient(p: Props) {
       <p className="muted" role="status" data-testid="msg">{msg}</p>
 
       <h2>1. Floor plan</h2>
-      <label>Plan image (PNG, JPEG or WebP, up to 4 MB)
-        <input type="file" accept="image/png,image/jpeg,image/webp" disabled={p.frozen}
-          onChange={(e) => upload(`${traceApi}/image`, e.target.files?.[0], () => setImgTick((t) => t + 1), "plan image")} />
+      <label>Plan image or CAD file: a DXF or PDF export, a scan or a photo (PNG, JPEG, WebP), up to 4 MB
+        <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.dxf" disabled={p.frozen}
+          onChange={(e) => upload(`${traceApi}/image`, e.target.files?.[0], (j) => { setPlanFile(j.shown === false ? (j.kind ?? "drawing").toUpperCase() : null); setImgTick((t) => t + 1); }, "plan image")} />
       </label>
-      {imgTick > 0 && <img className="thumb" alt="Floor plan" src={`${traceApi}/image?t=${imgTick}`} />}
+      {imgTick > 0 && !planFile && <img className="thumb" alt="Floor plan" src={`${traceApi}/image?t=${imgTick}`} />}
+      {imgTick > 0 && planFile && <p className="muted" data-testid="plan-file">Your {planFile === "drawing" ? "PDF or DXF" : planFile} is stored. Press Auto-trace:
+        it reads the drawing (a DXF at its exact scale) and the editor then shows it as an image.</p>}
       <label>Exterior photo (optional)
         <input type="file" accept="image/png,image/jpeg,image/webp"
           onChange={(e) => upload(`${api}/exterior`, e.target.files?.[0], () => setExtTick((t) => t + 1), "exterior photo")} />
@@ -252,7 +259,7 @@ export default function ProjectClient(p: Props) {
         <button type="button" onClick={autoTrace} disabled={p.frozen || imgTick === 0 || running}>Auto-trace my plan</button>{" "}
         <a className="button" href={`/admin/trace/${p.id}?v=${p.version}`}>Open the trace editor</a>
       </p>
-      {imgTick === 0 && !p.frozen && <p className="muted">Upload the plan image first to use Auto-trace. It works best on clear CAD-style plans.</p>}
+      {imgTick === 0 && !p.frozen && <p className="muted">Upload the plan first to use Auto-trace. It works best on a DXF or PDF straight from CAD, then on clear scans; photos are straightened first.</p>}
       {tjob && tjob.version === p.version && (
         <div data-testid="trace-status">
           <p>Auto-trace: <strong>{TRACE_LABEL[tjob.status] ?? tjob.status}</strong>

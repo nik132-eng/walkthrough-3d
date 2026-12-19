@@ -16,7 +16,7 @@ export async function POST(req: Request, { params }: Ctx) {
   const t = await db.trace.findUniqueOrThrow({ where: { houseId_version: { houseId, version: v } } });
   const next = v + 1;
   if (next > 9999) return json({ error: "Too many versions" }, 409);
-  await db.trace.create({ data: { houseId, version: next, data: t.data as object, lines: (t.lines ?? undefined) as object | undefined, imageKey: t.imageKey, updatedById: g.user.id } });
+  await db.trace.create({ data: { houseId, version: next, data: t.data as object, lines: (t.lines ?? undefined) as object | undefined, imageKey: t.imageKey, workImageKey: t.workImageKey, updatedById: g.user.id } });
   await db.auditLog.create({ data: { userId: g.user.id, houseId, action: `version-start v${next}` } });
   return json({ ok: true, version: next }, 201);
 }

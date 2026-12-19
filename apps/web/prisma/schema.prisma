@@ -41,30 +41,30 @@ model User {
 }
 
 model House {
-  id            String      @id @default(cuid())
-  slug          String      @unique
-  name          String
-  activeVersion Int         @default(0)
-  versions      HouseVersion[]
-  status        HouseStatus @default(DRAFT)
-  access        HouseAccess[]
-  layouts       Layout[]
-  traces        Trace[]
-  jobs          BuildJob[]
+  id                String         @id @default(cuid())
+  slug              String         @unique
+  name              String
+  activeVersion     Int            @default(0)
+  versions          HouseVersion[]
+  status            HouseStatus    @default(DRAFT)
+  access            HouseAccess[]
+  layouts           Layout[]
+  traces            Trace[]
+  jobs              BuildJob[]
   /// SaaS: the user who created this house in /projects (null for houses made by an admin). The owner may trace and build it.
-  ownerId       String?
-  owner         User?       @relation("HouseOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId           String?
+  owner             User?          @relation("HouseOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   /// SaaS intake: { levels, style, roomTypes: { roomId: type }, notes } (src/lib/project.ts validateIntake)
-  intake        Json?
+  intake            Json?
   /// optional exterior photo, storage key projects/<houseId>/exterior.<ext>
-  exteriorImageKey String?
+  exteriorImageKey  String?
   /// set by the owner on /projects/<id> (PUT /api/projects/<id>/share); OPEN = anyone with the link may view the live version
-  shareMode     ShareMode   @default(PRIVATE)
+  shareMode         ShareMode      @default(PRIVATE)
   /// CREDENTIALS only (cleared when the mode changes): the username a link visitor types, and the argon2id hash of the
   /// password. A visitor's unlock cookie is signed with a key derived from this hash, so a new password revokes them all.
   shareUsername     String?
   sharePasswordHash String?
-  createdAt     DateTime    @default(now())
+  createdAt         DateTime       @default(now())
 
   @@index([ownerId])
 }
@@ -83,8 +83,8 @@ model HouseAccess {
   userId    String
   houseId   String
   expiresAt DateTime?
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  house     House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  house     House     @relation(fields: [houseId], references: [id], onDelete: Cascade)
 
   @@id([userId, houseId])
 }
@@ -99,9 +99,9 @@ model Session {
 }
 
 model LoginAttempt {
-  id        String   @id @default(cuid())
-  key       String
-  at        DateTime @default(now())
+  id  String   @id @default(cuid())
+  key String
+  at  DateTime @default(now())
 
   @@index([key, at])
 }
@@ -136,14 +136,17 @@ model Layout {
 /// (schemas/plan_src.schema.json) as the editor holds it; lines is tools/scan_lines.py output for the plan image; the
 /// image itself lives in storage under traces/<houseId>/v<version>/plan.<ext>. Frozen once that house version is committed.
 model Trace {
-  houseId     String
-  version     Int
-  data        Json
-  lines       Json?
-  imageKey    String?
-  updatedById String?
-  updatedAt   DateTime @updatedAt
-  house       House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
+  houseId      String
+  version      Int
+  data         Json
+  lines        Json?
+  imageKey     String?
+  /// the image the draft's pixels belong to, when it is not the upload itself: a straightened photo, page 1 of a PDF,
+  /// a drawn DXF (PNG staged by the auto-trace worker). The editor shows this one; the worker always reads imageKey.
+  workImageKey String?
+  updatedById  String?
+  updatedAt    DateTime @updatedAt
+  house        House    @relation(fields: [houseId], references: [id], onDelete: Cascade)
 
   @@id([houseId, version])
 }

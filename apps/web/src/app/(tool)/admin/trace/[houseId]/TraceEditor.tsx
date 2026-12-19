@@ -73,8 +73,9 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
       const t = await r.json();
       if (t.data) setDocRaw(t.data as PlanSrc);
       if (t.lines) setLines(t.lines as Lines);
-      if (t.hasImage) loadImage(`${api}/image?t=${Date.now()}`);
-      setMsg(t.data ? `Loaded the saved trace of v${version}.` : `New trace for v${version}: upload the plan image, then set the scale.`);
+      if (t.hasImage && t.imageShown !== false) loadImage(`${api}/image?t=${Date.now()}`);
+      if (t.hasImage && t.imageShown === false) setMsg(`Your plan is a ${String(t.planKind).toUpperCase()}: press Auto-trace on the project page and the editor shows it here as an image.`);
+      else setMsg(t.data ? `Loaded the saved trace of v${version}.` : `New trace for v${version}: upload the plan image, then set the scale.`);
     })();
     return () => { live = false; };
   }, [api, version]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -329,10 +330,15 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
     else setMsg(`Save failed (${r.status}): ${j.error ?? ""} ${(j.details ?? []).join("; ")}`);
   }
   async function uploadImage(f: File) {
-    if (f.size > 4_000_000) { setMsg("The image must be at most 4 MB."); return; }
+    if (f.size > 4_000_000) { setMsg("The plan file must be at most 4 MB."); return; }
     const r = await fetch(`${api}/image`, { method: "PUT", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setMsg(`Image upload failed (${r.status}): ${j.error ?? ""}`); return; }
+    if (j.shown === false) {
+      setImg(null);
+      setMsg(`${String(j.kind).toUpperCase()} stored (${Math.round(f.size / 1024)} kB). Press Auto-trace on the project page: it reads the drawing and shows it here.`);
+      return;
+    }
     loadImage(`${api}/image?t=${Date.now()}`);
     setDoc((x) => ({ ...x, image: `plan/${f.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120)}` }), false);
     setMsg(`Plan image stored (${Math.round(f.size / 1024)} kB). Next: Scale.`);
@@ -432,7 +438,7 @@ export default function TraceEditor(props: { houseId: string; houseName: string;
           </div>
           <div className="panel">
             <h2>Files</h2>
-            <label>Plan image (PNG, JPEG, WebP; at most 4 MB)<input type="file" accept="image/png,image/jpeg,image/webp" disabled={frozen} onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0])} /></label>
+            <label>Plan image or CAD file (PNG, JPEG, WebP, PDF, DXF; at most 4 MB)<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf,.dxf" disabled={frozen} onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0])} /></label>
             <label>Snap lines (tools/scan_lines.py JSON)<input type="file" accept="application/json,.json" disabled={frozen} onChange={(e) => e.target.files?.[0] && uploadLines(e.target.files[0])} /></label>
             <p className="muted">{lines ? `${lines.h.length + lines.v.length} snap lines` : "No snap lines: run .venv/bin/python tools/scan_lines.py PLAN.png lines.json"}</p>
             <label>Import plan_src.json<input type="file" accept="application/json,.json" disabled={frozen} onChange={(e) => e.target.files?.[0] && importDoc(e.target.files[0])} /></label>
