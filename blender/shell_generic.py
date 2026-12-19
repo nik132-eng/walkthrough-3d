@@ -81,6 +81,7 @@ def shell_grid():
 
 def build_shell(B):
     xs, ys, zs, occ = shell_grid()
+    UP = PLAN.get("upper")
     quads = {}
 
     def emit(group, mat, pts, n):
@@ -99,6 +100,10 @@ def build_shell(B):
                     if abs(z1) < 1e-6:
                         r = room_at(cx, cy)
                         emit("fc", r["floor"] if r else "floor_main" if in_rect(cx, cy, HOUSE) else "floor_out", pts, (0, 0, 1))
+                    elif UP and abs(z1 - (SLAB + SLAB_T)) < 1e-6:
+                        emit("fc", "floor_out", pts, (0, 0, 1))                 # the roof terrace people walk on
+                    elif UP and z1 <= SLAB + SLAB_T + UP["parapet"]["h"] + 1e-6:
+                        emit("walls", "stone_sill", pts, (0, 0, 1))             # parapet coping, seen from the terrace
                     elif z1 >= SLAB + SLAB_T - 1e-6:
                         emit("occ", "roof", pts, (0, 0, 1))
                     else:
