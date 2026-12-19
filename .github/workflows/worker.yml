@@ -1,0 +1,104 @@
+name: Build worker
+
+# The cloud build machine (docs/cloud-worker.md): GitHub's Linux runner does what worker/start.sh does on the admin's
+# computer (auto-trace, Blender scene, light bake, packing) for every queued job, then stops. No Mac or paid host.
+# Woken by the site the moment a job is queued (optional GITHUB_DISPATCH_TOKEN on Vercel) and every 10 minutes.
+#
+# This repository is public, so its Actions logs are public: nothing about a client's project may be printed here.
+# The queue check prints only a number; the worker's own output (project slugs, room names, errors) goes to a file
+# that is never printed or uploaded, and only "N jobs, exit code" reaches the log.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "why it was woken (from the site)"
+        required: false
+        default: ""
+
+concurrency:
+  group: build-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WALK_API: ${{ vars.WALK_API }}
+      WORKER_TOKEN: ${{ secrets.WORKER_TOKEN }}
+      WORKER_QUALITY: ${{ vars.WORKER_QUALITY || 'best' }}
+    steps:
+      - name: Anything queued?
+        id: queue
+        run: |
+          if [ -z "$WALK_API" ] || [ -z "$WORKER_TOKEN" ]; then
+            echo "Set the repository variable WALK_API and the secret WORKER_TOKEN (docs/cloud-worker.md)."; echo "n=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          n=$(curl -fsS --max-time 30 -H "Authorization: Bearer $WORKER_TOKEN" "$WALK_API/api/worker/ping" | python3 -c "import json,sys; print(int(json.load(sys.stdin).get('queued', 0)))" 2>/dev/null || echo "error")
+          if [ "$n" = "error" ]; then echo "The site did not answer the worker check (URL or token wrong?)."; exit 1; fi
+          echo "queued jobs: $n"
+          echo "n=$n" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository with Git LFS
+        if: steps.queue.outputs.n != '0'
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up Python 3.11
+        if: steps.queue.outputs.n != '0'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache the Python environments (Blender as a module is about 400 MB)
+        if: steps.queue.outputs.n != '0'
+        uses: actions/cache@v4
+        with:
+          path: |
+            .venv
+            .venv-bpy
+          key: worker-venvs-${{ runner.os }}-py311-bpy501-v1
+
+      - name: Install the plan tools and Blender
+        if: steps.queue.outputs.n != '0'
+        run: |
+          if [ ! -x .venv/bin/python ]; then
+            python -m venv .venv
+            .venv/bin/pip install -q --no-cache-dir pillow numpy scipy opencv-python-headless pypdfium2 ezdxf
+            .venv/bin/pip install -q --no-cache-dir --no-deps rapidocr-onnxruntime==1.2.3
+            .venv/bin/pip install -q --no-cache-dir onnxruntime pyclipper shapely pyyaml six
+          fi
+          if [ ! -x .venv-bpy/bin/python ]; then
+            python -m venv .venv-bpy
+            .venv-bpy/bin/pip install -q --no-cache-dir bpy==5.0.1 numpy
+          fi
+
+      - name: Set up Node 20
+        if: steps.queue.outputs.n != '0'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install the packing tools
+        if: steps.queue.outputs.n != '0'
+        run: cd tools && npm ci --no-audit --no-fund >/dev/null
+
+      - name: Build every queued job (output kept off the public log)
+        if: steps.queue.outputs.n != '0'
+        run: |
+          mkdir -p "$RUNNER_TEMP/w"
+          set +e
+          python worker/doctor.py --skip-blender > "$RUNNER_TEMP/w/doctor.log" 2>&1
+          d=$?
+          if [ $d -ne 0 ]; then echo "worker check failed (exit $d); the details are not printed because this log is public"; exit 1; fi
+          python worker/run.py --drain > "$RUNNER_TEMP/w/run.log" 2>&1
+          code=$?
+          echo "worker exit code $code"
+          exit $code

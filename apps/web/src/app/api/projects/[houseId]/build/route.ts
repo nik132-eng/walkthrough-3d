@@ -3,6 +3,7 @@ import { ACTIVE, buildProblems, workingVersion } from "@/lib/project";
 import { projectGuard, withHouseLock } from "@/lib/project-server";
 import { storageCapError } from "@/lib/quota";
 import { json } from "@/lib/trace/server";
+import { wakeWorker } from "@/lib/dispatch";
 
 type Ctx = { params: Promise<{ houseId: string }> };
 
@@ -30,5 +31,6 @@ export async function POST(req: Request, { params }: Ctx) {
   const { job } = r;
   await db.house.update({ where: { id: houseId }, data: { status: "BUILDING" } });
   await db.auditLog.create({ data: { userId: g.user.id, houseId, action: `job-create v${version} ${job.id}` } });
+  await wakeWorker(`build ${job.id}`);
   return json({ ok: true, job: { id: job.id, status: job.status, version } }, 201);
 }

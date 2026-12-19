@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { ACTIVE, hasTraceContent, TRACES_PER_DAY, workingVersion } from "@/lib/project";
 import { projectGuard, readJson, withHouseLock } from "@/lib/project-server";
 import { json } from "@/lib/trace/server";
+import { wakeWorker } from "@/lib/dispatch";
 
 type Ctx = { params: Promise<{ houseId: string }> };
 
@@ -36,5 +37,6 @@ export async function POST(req: Request, { params }: Ctx) {
   if ("error" in r) return r.error;
   const { job } = r;
   await db.auditLog.create({ data: { userId: g.user.id, houseId, action: `autotrace-create v${version} ${job.id}` } });
+  await wakeWorker(`trace ${job.id}`);
   return json({ ok: true, job: { id: job.id, kind: job.kind, status: job.status, version } }, 201);
 }

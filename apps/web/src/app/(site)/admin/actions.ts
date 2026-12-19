@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { SLUG } from "@/lib/access";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { wakeWorker } from "@/lib/dispatch";
 import { ACTIVE } from "@/lib/project";
 import { projectCapError } from "@/lib/quota";
 
@@ -72,6 +73,7 @@ export async function retryJob(f: FormData) {
   if (r.count === 1) {
     if (job.kind === "BUILD") await db.house.update({ where: { id: job.houseId }, data: { status: "BUILDING" } });
     await db.auditLog.create({ data: { userId: admin.id, houseId: job.houseId, action: `job-retry ${job.kind} v${job.version} ${job.id}` } });
+    await wakeWorker(`retry ${job.id}`);
   }
   done();
 }
