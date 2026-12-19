@@ -586,6 +586,129 @@ def _sub(mask, x0, y0, x1, y1):
     return mask[y0:y1, x0:x1], x0, y0
 
 
+# ------------------------------------------------------------------------------------------------ black-and-white plans
+def is_mono(m, rgb):
+    """True for a drawing whose ink carries no usable colour (a black-and-white print, a CAD export in black): door leaves
+    and glazing cannot be told by colour, so openings are read by their shape (mono_openings)."""
+    f = rgb.astype(np.int16)
+    vivid = m["ink"] & ((f.max(2) - f.min(2)) >= 60)
+    return bool(vivid.sum() < 0.02 * max(1, m["ink"].sum()))
+
+
+def mono_split(m, rgb):
+    """A black-and-white plan: walls are drawn in the blackest ink, door leaves, glazing and furniture usually in grey
+    (a colour plan printed or exported in grey). Strokes whose darkest pixel is near black are walls ("dark"); the grey
+    strokes become the leaf colour ("orange"), so the colour rules keep working; when every stroke is black (a pure
+    black CAD export) nothing changes but the openings are read by shape (mono_openings). Changes m in place."""
+    g = rgb.min(2)
+    core = cv2.erode(g, np.ones((3, 3), np.uint8))               # a stroke's darkest pixel nearby (anti-aliased edges)
+    black = m["ink"] & (core < 120)
+    grey = m["ink"] & ~black
+    if grey.sum() >= 0.15 * max(1, m["ink"].sum()):
+        m["dark"] = black
+        m["orange"] = grey
+        m["blue"] = grey
+        m["grey_split"] = True
+    m["mono_shape"] = True
+
+
+def _wall_mask(walls, shape, pad=1):
+    wm = np.zeros(shape, bool)
+    for b in walls:
+        x0, y0, x1, y1 = b.rect()
+        wm[max(0, int(y0) - pad):int(math.ceil(y1)) + pad, max(0, int(x0) - pad):int(math.ceil(x1)) + pad] = True
+    return wm
+
+
+def _arc_score(thin, hx, hy, ux, uy, vx, vy, r):
+    """Share of a quarter arc (centre hinge, from direction u to direction v, radius r .. 0.8 r) that has ink within 2 px."""
+    H, W = thin.shape
+    hits = n = 0
+    for k in range(3, 18):
+        t = math.radians(5 * k)
+        c, s_ = math.cos(t), math.sin(t)
+        n += 1
+        for rr in (r, 0.95 * r, 0.9 * r, 0.85 * r, 0.8 * r):
+            x, y = int(round(hx + rr * (c * ux + s_ * vx))), int(round(hy + rr * (c * uy + s_ * vy)))
+            if 2 <= x < W - 2 and 2 <= y < H - 2 and thin[y - 2:y + 3, x - 2:x + 3].any():
+                hits += 1
+                break
+    return hits / max(1, n)
+
+
+def mono_openings(gs, walls, m, T):
+    """Doors, passages and windows of a black-and-white plan, by shape: a door is a gap 2 T .. 7 T with a quarter-circle
+    swing drawn from one of its ends (or two half-width swings: a double door); a window is a gap whose wall faces are
+    joined by two or more thin lines running along the wall (the glazing), and it becomes a wall piece with a window in it."""
+    ink = m["ink"]
+    thin = ink & ~_wall_mask(walls, ink.shape)
+    doors, passages, windows = [], [], []
+    for g in gs:
+        L = g["s1"] - g["s0"]
+        h = g["axis"] == "h"
+        best = (0.0, None, None)
+        if 2 * T <= L <= 7 * T:
+            for sgn in (-1, 1):
+                face = g["a0"] if sgn < 0 else g["a1"]
+                for e in (0, 1):
+                    along = g["s0"] if e == 0 else g["s1"]
+                    du = 1 if e == 0 else -1                       # from the hinge towards the other jamb
+                    if h:
+                        hx, hy, ux, uy, vx, vy = along, face, du, 0, 0, sgn
+                    else:
+                        hx, hy, ux, uy, vx, vy = face, along, 0, du, sgn, 0
+                    sc = _arc_score(thin, hx, hy, ux, uy, vx, vy, L)
+                    if sc < 0.6:                                   # a double door: two half swings
+                        sc2 = _arc_score(thin, hx, hy, ux, uy, vx, vy, L / 2)
+                        if sc2 >= 0.6:
+                            o = g["s1"] if e == 0 else g["s0"]
+                            hx2, hy2 = (o, face) if h else (face, o)
+                            sc = min(sc2, _arc_score(thin, hx2, hy2, -ux, -uy, vx, vy, L / 2))
+                    if sc > best[0]:
+                        best = (sc, sgn, e)
+        if best[0] >= 0.6:
+            g.update(side=best[1], hinge_end=best[2])
+            doors.append(g)
+            continue
+        if L >= 1.5 * T:                                           # glazing: lines along the wall across the opening
+            box = (g["s0"] + 0.15 * L, g["a0"] - 1, g["s1"] - 0.15 * L, g["a1"] + 1) if h else \
+                  (g["a0"] - 1, g["s0"] + 0.15 * L, g["a1"] + 1, g["s1"] - 0.15 * L)
+            sub, _, _ = _sub(ink, *box)
+            if sub.size:
+                cover = sub.mean(axis=1) if h else sub.mean(axis=0)
+                lines = _runs1d(cover >= 0.7)[0]
+                if len(lines) >= 2:
+                    b = Band(g["axis"], g["a0"], g["a1"], g["s0"], g["s1"])
+                    b.free = [False, False]
+                    walls.append(b)
+                    windows.append({"band": b, "s0": g["s0"], "s1": g["s1"], "a0": g["a0"], "a1": g["a1"], "axis": g["axis"]})
+                    continue
+        passages.append(g)
+    return doors, passages, windows
+
+
+def _glazed(mask, w):
+    """A window span whose glazing is two or more lines running its whole length (furniture against a wall is not)."""
+    if w["axis"] == "h":
+        sub, _, _ = _sub(mask, w["s0"], w["a0"] + 1, w["s1"], w["a1"] - 1)
+        cover = sub.mean(axis=1) if sub.size else np.zeros(0)
+    else:
+        sub, _, _ = _sub(mask, w["a0"] + 1, w["s0"], w["a1"] - 1, w["s1"])
+        cover = sub.mean(axis=0) if sub.size else np.zeros(0)
+    return len(_runs1d(cover >= 0.75)[0]) >= 2
+
+
+def openings(gs, walls, m, T):
+    """(doors, passages, windows): by colour, or by shape for a black-and-white plan (m["mono_shape"])."""
+    if m.get("mono_shape"):
+        d0, rest = classify_doors(gs, m, T) if m.get("grey_split") else ([], gs)   # grey leaves read like the colour ones
+        w0 = [w for w in find_windows(walls, m, T) if _glazed(m["blue"], w)] if m.get("grey_split") else []   # grey glazing in a band
+        doors, passages, windows = mono_openings(rest, walls, m, T)
+        return d0 + doors, passages, w0 + windows
+    doors, passages = classify_doors(gs, m, T)
+    return doors, passages, find_windows(walls, m, T)
+
+
 def prune_stubs(bands, gs, T):
     """Short bands (< 3 T) with an end that meets no wall and opens on no gap: legs of symbol boxes (sunshades,
     furniture), not walls. Returns the kept bands."""
@@ -1360,6 +1483,8 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     H, W = rgb.shape[:2]
     m0 = colours(rgb)
     mono = prep.photo and mono_fallback(m0, rgb)
+    if not prep.photo and is_mono(m0, rgb):
+        mono_split(m0, rgb)
     passes = ocr_passes(rgb) if use_ocr else None
     items = dedupe_text(passes[0] + passes[1]) if passes else None
     texts = read_texts(items) if items is not None else None
@@ -1381,8 +1506,7 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     walls = connect(select_walls(allruns, T, m), T, m["ink"])
     walls = drop_islands(prune_stubs(walls, gaps(walls, T), T), T)
     gs = gaps(walls, T)
-    doors, passages = classify_doors(gs, m, T)
-    windows = find_windows(walls, m, T)
+    doors, passages, windows = openings(gs, walls, m, T)
     extend_exterior(walls, doors, windows, T, W, H)
     if items is None:
         report["warnings"].append("OCR not available (pip install rapidocr-onnxruntime): generic room names, scale from walls"
@@ -1402,8 +1526,7 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     if inner:                       # a wardrobe or stair outline taken for a wall: drop it, then rooms again
         walls = [b for b in walls if b not in inner]
         gs = gaps(walls, T)
-        doors, passages = classify_doors(gs, m, T)
-        windows = find_windows(walls, m, T)
+        doors, passages, windows = openings(gs, walls, m, T)
         extend_exterior(walls, doors, windows, T, W, H)
         rooms, beams = build_rooms(walls, doors, windows, passages, texts, m, T, W, H)
         doc = to_doc(walls, doors, windows, rooms, beams, texts, ppm, T, W, H, src)

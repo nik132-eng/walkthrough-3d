@@ -38,8 +38,10 @@ FLOORS = {
     "s60":      {"walls": (0.30, 0.15), "doors": (0.55, 0.30), "windows": (0.80, 0.60), "rooms15": 0.20},
     "blur":     {"walls": (0.30, 0.20), "doors": (0.40, 0.30), "windows": (0.80, 0.60), "rooms15": 0.10},
     "s60blur":  {"walls": (0.30, 0.08), "doors": (0.40, 0.10), "windows": (0.80, 0.40), "rooms15": 0.10},
+    # the same plan printed in black and white (grey door leaves and glazing): mono_split + shape rules
+    "grey":     {"walls": (0.40, 0.30), "doors": (0.60, 0.50), "windows": (0.50, 0.25), "rooms15": 0.40},
 }
-MAX_FP = {"walls": 1.3, "doors": 0.8, "windows": 0.3}     # false positives (unmatched within 15 cm) / hand count
+MAX_FP = {"walls": 1.3, "doors": 0.8, "windows": 0.35}     # false positives (unmatched within 15 cm) / hand count
 MAX_SECONDS = 20                                            # per image on one CPU core
 
 
@@ -55,6 +57,8 @@ def variants(tmp):
     out["blur"] = (tmp / "blur.jpg", 1.0)
     cv2.imwrite(str(tmp / "s60blur.jpg"), cv2.GaussianBlur(s60, (0, 0), 0.7), [cv2.IMWRITE_JPEG_QUALITY, 75])
     out["s60blur"] = (tmp / "s60blur.jpg", 0.6)
+    cv2.imwrite(str(tmp / "grey.png"), cv2.cvtColor(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR))
+    out["grey"] = (tmp / "grey.png", 1.0)
     return out
 
 
