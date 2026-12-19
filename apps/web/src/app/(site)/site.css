@@ -34,3 +34,12 @@ progress { width: 100%; max-width: 32rem; height: .9rem; accent-color: #2e7d32; 
 details.danger { border: 1px solid #c0392b66; border-radius: 6px; padding: .5rem .75rem; margin: .5rem 0; }
 button.danger { background: #c0392b; color: #fff; }
 button.danger:disabled { opacity: .45; }
+/* signed-out landing page (phone first: one column, big tap targets) */
+.landing .kicker { margin: 0 0 .3rem; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+.landing h1 { font-size: clamp(1.6rem, 6vw, 2.3rem); line-height: 1.15; margin: 0 0 .8rem; }
+.landing .lead { font-size: 1.05rem; }
+.landing .cta { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.2rem 0 .5rem; }
+.landing .cta a.button { min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; }
+a.button.quiet { background: transparent; color: inherit; border: 1px solid #8886; }
+.landing ol.steps, .landing ul.gets { padding-left: 1.2rem; display: grid; gap: .5rem; }
+.landing table.send th { width: 4.5rem; color: var(--accent); }
