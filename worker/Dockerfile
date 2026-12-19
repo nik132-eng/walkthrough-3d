@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 # two interpreters, as on a laptop: .venv (plan tools) and .venv-bpy (Blender as a Python module)
-RUN python -m venv .venv && .venv/bin/pip install --no-cache-dir pillow numpy scipy opencv-python-headless \
+RUN python -m venv .venv && .venv/bin/pip install --no-cache-dir pillow numpy scipy opencv-python-headless pypdfium2 ezdxf \
  && .venv/bin/pip install --no-cache-dir --no-deps rapidocr-onnxruntime==1.2.3 \
  && .venv/bin/pip install --no-cache-dir onnxruntime pyclipper shapely pyyaml six \
  && python -m venv .venv-bpy && .venv-bpy/bin/pip install --no-cache-dir bpy==5.0.1 numpy

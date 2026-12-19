@@ -44,6 +44,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import auto_enclosure as EN  # noqa: E402
 import auto_symbols as SY  # noqa: E402
+import plan_input as PI  # noqa: E402
 import plan_photo as PP  # noqa: E402
 import plan_src_json as P  # noqa: E402
 
@@ -58,7 +59,7 @@ def load_rgb(src):
     data = src if isinstance(src, (bytes, bytearray)) else pathlib.Path(src).read_bytes()
     im = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
     if im is None or im.size == 0:
-        raise ValueError("not a readable PNG/JPEG/WebP image")
+        raise ValueError("not a readable plan file (PNG, JPEG, WebP, PDF or DXF)")
     if im.dtype != np.uint8:
         im = (im / (256 if im.dtype == np.uint16 else 1)).astype(np.uint8)
     if im.ndim == 2:
@@ -1472,12 +1473,18 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
     px_per_m is in working pixels; known_dim = {"a": [x, y], "b": [x, y], "m": metres} in input pixels is the easier way
     to give the scale for a photo (one known length on the plan)."""
     t0 = time.time()
-    rgb0 = load_rgb(src)
+    rgb0, inp = PI.load(src)                 # a PDF page or a drawn DXF; None for an image file
+    if rgb0 is None:
+        rgb0 = load_rgb(src)
+    if inp["kind"] == "dxf":
+        mode = "scan"                        # drawn here, square to the page: never a photo
     prep = PP.prepare(rgb0, use_ocr=use_ocr, force=mode)
     rgb = prep.rgb
     given = None
     if px_per_m:
         given = "px_per_m"
+    elif inp.get("px_per_m"):
+        px_per_m, given = inp["px_per_m"], "dxf"
     elif known_dim:
         px_per_m, given = known_scale(known_dim, prep), "known_dim"
     H, W = rgb.shape[:2]
@@ -1555,6 +1562,12 @@ def trace(src, px_per_m=None, use_ocr=True, log=None, known_dim=None, mode=None)
         report["warnings"] += [f"photo: {n}" for n in prep.info["notes"]]
     if given:
         report["scale"]["given_as"] = given
+    if given == "dxf":
+        report["scale"]["source"] = "dxf"
+        report["scale"]["units"] = inp["units"]
+    if inp["kind"] != "raster":
+        report["input"] = {k: v for k, v in inp.items() if k != "warnings"}
+        report["warnings"] = [f"{inp['kind']}: {w}" for w in inp.get("warnings", [])] + report["warnings"]
     report["seconds"] = round(time.time() - t0, 2)
     errs = P.validate(doc)
     if errs:
@@ -1996,6 +2009,7 @@ def main(argv=None):
     ap.add_argument("--mode", choices=("scan", "photo"), help="skip the scan/photo decision")
     ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--report", help="write the report JSON here (also printed)")
+    ap.add_argument("--work-image", help="PNG of the image the draft's pixels belong to (a straightened photo, a PDF page, a drawn DXF)")
     ap.add_argument("--compare", help="reference plan_src.json of the same image: print match rates")
     ap.add_argument("--ref-image-scale", type=float, default=1.0, help="this image's size / the reference image's size")
     a = ap.parse_args(argv)
@@ -2012,6 +2026,8 @@ def main(argv=None):
         print(f"auto_trace: {a.image}: {e}", file=sys.stderr)
         return 2
     pathlib.Path(a.out).write_text(json.dumps(doc, indent=1))
+    if a.work_image:
+        cv2.imwrite(a.work_image, cv2.cvtColor(dbg["rgb"], cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 9])
     if a.debug_overlay:
         overlay(dbg["rgb"], doc, a.debug_overlay, dbg.get("symbols"))
     if a.compare:

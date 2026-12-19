@@ -102,7 +102,7 @@ Where things go: `worker/jobs/<job id>/` holds `plan_src.json`, `intake.json`, `
 
 ```bash
 git lfs install && git lfs pull
-python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy opencv-python-headless
+python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy opencv-python-headless pypdfium2 ezdxf   # PDF and DXF plans too
 uv venv --python 3.11 .venv-bpy && uv pip install --python .venv-bpy/bin/python bpy numpy     # Blender 5.0 as a module
 (cd tools && npm ci)                                                                            # Node 20+: gltf-transform, sharp, basisu
 # auto-trace jobs read room names and sizes with OCR (as in the Dockerfile; without it: generic names, scale guessed from walls)

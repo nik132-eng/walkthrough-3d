@@ -21,7 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "worker"))
 import run as W  # noqa: E402  (same interpreter defaults as the worker)
 
-VENV_FIX = ("python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy opencv-python-headless "
+VENV_FIX = ("python3 -m venv .venv && .venv/bin/pip install pillow numpy scipy opencv-python-headless pypdfium2 ezdxf "
             "&& .venv/bin/pip install --no-deps rapidocr-onnxruntime==1.2.3 && .venv/bin/pip install onnxruntime pyclipper shapely pyyaml six")
 BPY_FIX = "uv venv --python 3.11 .venv-bpy && uv pip install --python .venv-bpy/bin/python bpy==5.0.1 numpy   (Blender 5.0 as a Python module; needs Python 3.11)"
 
@@ -57,6 +57,10 @@ def check_tools_python():
     out.append(item("auto-trace OCR (rapidocr)", "ok" if rc == 0 else "warn",
                     "" if rc == 0 else "missing: auto-trace then names rooms 'Room N' and guesses the scale from the walls",
                     "" if rc == 0 else ".venv/bin/pip install --no-deps rapidocr-onnxruntime==1.2.3 && .venv/bin/pip install onnxruntime pyclipper shapely pyyaml six"))
+    rc, txt = run([W.PY, "-c", "import pypdfium2, ezdxf"], timeout=60)
+    out.append(item("PDF and DXF plans (pypdfium2, ezdxf)", "ok" if rc == 0 else "warn",
+                    "" if rc == 0 else "missing: auto-trace refuses PDF and DXF uploads (PNG, JPEG and WebP still work)",
+                    "" if rc == 0 else ".venv/bin/pip install pypdfium2 ezdxf"))
     return out
 
 

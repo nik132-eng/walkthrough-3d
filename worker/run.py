@@ -58,6 +58,8 @@ UPLOAD_ALLOW = re.compile(r"^(assets\.json|house\.glb|plan\.json|materials\.json
 NEED = ("assets.json", "house.glb", "plan.json", "materials.json", "lightmaps.json")
 STAGE_TIMEOUT = 2.5 * 3600            # the web app re-queues a job claimed more than 3 h ago
 LOG_TAIL = 1800
+PLAN_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "application/pdf": ".pdf",
+            "application/dxf": ".dxf", "image/vnd.dxf": ".dxf", "image/x-dxf": ".dxf"}
 TRACE_TIMEOUT = 600                   # auto_trace takes 1-3 s per plan (plus OCR model load); a hung one is killed
 BACKOFF = float(os.environ.get("WORKER_BACKOFF", "2"))        # seconds; doubles per retry, capped at BACKOFF_MAX
 BACKOFF_MAX = float(os.environ.get("WORKER_BACKOFF_MAX", "60"))
@@ -459,6 +461,18 @@ class Api:
             raise JobGone(why(raw, code))
         if code >= 300:
             raise RuntimeError(f"upload {rel} -> HTTP {code}: {why(raw, code)}")
+
+    def trace_image(self, jid, path):
+        """Stage the PNG the draft's pixels belong to (a straightened photo, a PDF page, a drawn DXF); the trace POST then
+        shows it in the editor. False when the web app is older than this route (404): the draft still goes up."""
+        code, raw, _ = self.req("PUT", f"/api/worker/jobs/{q(jid)}/trace-image", path.read_bytes(), "image/png", tries=4, timeout=120)
+        if code == 409:
+            raise JobGone(why(raw, code))
+        if code == 404:
+            return False
+        if code >= 300:
+            raise RuntimeError(f"trace image -> HTTP {code}: {why(raw, code)}")
+        return True
 
     def done(self, jid):
         """{"ok": true, ...}, or {"missing": [...]} when the web app answers 422 (files it did not get; the job stays running).
@@ -972,7 +986,8 @@ def auto_trace(image, work):
     OpenCV and rapidocr; the Python running this script may be a bare 3.11). JobError with a short reason on failure."""
     draft, report = work / "draft.json", work / "report.json"
     try:
-        p = subprocess.run([PY, "tools/auto_trace.py", str(image), "--out", str(draft), "--report", str(report)],
+        p = subprocess.run([PY, "tools/auto_trace.py", str(image), "--out", str(draft), "--report", str(report),
+                            "--work-image", str(work / "work.png")],
                            cwd=ROOT, capture_output=True, text=True, timeout=TRACE_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise JobError(f"auto-trace took longer than {TRACE_TIMEOUT // 60} minutes")
@@ -984,11 +999,6 @@ def auto_trace(image, work):
     doc, rep = json.loads(draft.read_text()), json.loads(report.read_text())
     doc.pop("$schema", None)                     # the trace API's documents carry neither (image = the stored file)
     doc.pop("image", None)
-    if rep.get("photo"):
-        # the draft's pixels are those of the straightened working image (report photo.H), not of the uploaded photo,
-        # which is what the editor shows under it: say so until the web app can store the straightened image
-        rep.setdefault("warnings", []).insert(0, "Traced from a photo: the draft is drawn on a straightened copy, so in the "
-                                                 "editor it will not sit exactly on your photo. Check sizes, not positions on the image.")
     if not doc.get("walls"):
         warn = "; ".join(rep.get("warnings") or []) or "no walls found"
         raise JobError(f"auto-trace found no walls ({warn}). It needs walls drawn as two parallel lines; trace this plan by hand")
@@ -1004,10 +1014,16 @@ def run_trace_job(api, job, work):
         if got is None:
             raise JobError("the project has no plan image: upload it, then press Auto-trace again")
         raw, ctype = got
-        ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(ctype.split(";")[0].strip(), ".img")
-        image = work / f"plan{ext}"
+        image = work / f"plan{PLAN_EXT.get(ctype.split(';')[0].strip(), '.img')}"
         image.write_bytes(raw)
         doc, rep = auto_trace(image, work)
+        # the draft's pixels are those of the working image (a straightened photo, a PDF page, a drawn DXF): the editor
+        # must show that image under it, not the upload
+        if (rep.get("photo") or rep.get("input")) and (work / "work.png").is_file():
+            if not api.trace_image(jid, work / "work.png"):
+                if rep.get("photo"):
+                    rep.setdefault("warnings", []).insert(0, "Traced from a photo: the draft is drawn on a straightened copy, so in the "
+                                                             "editor it will not sit exactly on your photo. Check sizes, not positions on the image.")
         res = api.trace(jid, doc, rep)
         c = rep.get("counts", {})
         say(f"job {jid} auto-trace done in {time.time() - t:.1f}s ({res.get('status')}): {c.get('walls')} walls, {c.get('doors')} doors, "
@@ -1147,8 +1163,7 @@ def run_build_job(api, job, args, outbox, work, hb):
                     if got is None:
                         raise LookupError("the project has no plan image (404)")
                     raw, ctype = got
-                    ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(ctype.split(";")[0].strip(), ".img")
-                    image = work / f"plan{ext}"
+                    image = work / f"plan{PLAN_EXT.get(ctype.split(';')[0].strip(), '.img')}"
                     image.write_bytes(raw)
                 except (JobGone, NetworkError):
                     raise

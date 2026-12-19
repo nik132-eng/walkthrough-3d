@@ -28,7 +28,7 @@ jobs:
         # rapidocr-onnxruntime (Apache-2.0, OCR models inside the wheel, no download) for tools/auto_trace.py; --no-deps
         # keeps its opencv-python (GUI build) out so cv2 stays the headless one
         run: |
-          pip install --no-cache-dir pillow numpy scipy opencv-python-headless
+          pip install --no-cache-dir pillow numpy scipy opencv-python-headless pypdfium2 ezdxf
           pip install --no-cache-dir --no-deps rapidocr-onnxruntime==1.2.3
           pip install --no-cache-dir onnxruntime pyclipper shapely pyyaml six
 
@@ -52,6 +52,7 @@ jobs:
           python tools/test_auto_trace.py
           # auto-trace from phone photos: 17 synthetic photos of both plans, recovery floors + confidence flag (~50 s)
           python tools/test_auto_trace_photo.py
+          python tools/test_plan_input.py
           # auto-trace fidelity vs the hand trace (recall/precision per element class, full + 60 %, ~8 s)
           python tools/test_audit_fidelity.py
           # stair rules: landing mark, foot at the open end, enclosed stair room, room joined to the foot (~2 s)

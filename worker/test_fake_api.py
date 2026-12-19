@@ -10,7 +10,8 @@ delivered on the next run; resume skips files already uploaded; a requeued job r
 answer is recognised; heartbeat 409 (failed by an admin) stops the bake; Ctrl-C releases the job to the queue; the 30 MB
 budget; doctor's API/token checks.
 TRACE jobs (auto-trace, real tools/auto_trace.py on plan/floor-plan.png): claim -> image -> trace POST with a valid draft,
-no status/files/done; an unreadable image, a missing image and a refused POST (409) -> fail with a short reason."""
+no status/files/done; an unreadable image, a missing image and a refused POST (409) -> fail with a short reason; a DXF is
+drawn at its own scale and the drawn image staged (PUT trace-image) before the draft, also against an older web app."""
 import json
 import os
 import pathlib
@@ -44,13 +45,15 @@ class Stub:
         self.delete_after_hb = {}  # job id -> its project is deleted at this heartbeat (the job row vanishes)
         self.hb_bodies = {}        # job id -> heartbeat bodies (progress)
 
-    def add(self, jid, trace, intake=None, image=b"\x89PNG\r\n\x1a\nfake", miss_once=False, kind="BUILD", refuse_trace=False):
+    def add(self, jid, trace, intake=None, image=b"\x89PNG\r\n\x1a\nfake", miss_once=False, kind="BUILD", refuse_trace=False,
+            image_type="image/png", old_app=False):
         job = {"id": jid, "kind": kind, "houseId": "h_" + jid, "slug": "test-" + jid, "version": 1, "trace": trace,
                "intake": intake or {"stylePreset": "cool"}, "hasImage": image is not None}
         self.queue.append(job)
         job["hasImage"] = True                         # job3 says it has one but the web app answers 404
         self.jobs[jid] = {"job": job, "status": "QUEUED", "image": image, "error": None, "miss_once": miss_once, "done": 0,
-                          "refuse_trace": refuse_trace, "draft": None, "report": None}
+                          "refuse_trace": refuse_trace, "draft": None, "report": None,
+                          "image_type": image_type, "old_app": old_app, "work_image": None}
 
 
 STUB = Stub()
@@ -117,7 +120,7 @@ class H(BaseHTTPRequestHandler):
                 STUB.events.append(("image", jid, 404))
                 return self.reply(404, {"error": "No image"})
             STUB.events.append(("image", jid, 200))
-            return self.reply(200, j["image"], "image/png")
+            return self.reply(200, j["image"], j["image_type"])
         if action == "release" and method == "POST":
             j["status"] = "QUEUED"
             STUB.queue.append(j["job"])
@@ -127,6 +130,12 @@ class H(BaseHTTPRequestHandler):
         if action in ("status", "files", "done") and kind != "BUILD" or action == "trace" and kind != "TRACE":
             STUB.events.append((action, jid, 409))                     # contract: a TRACE job never builds, a BUILD never traces
             return self.reply(409, {"error": f"Not a {'BUILD' if action != 'trace' else 'TRACE'} job"})
+        if action == "trace-image" and method == "PUT" and kind == "TRACE":
+            if j["old_app"]:                                           # a web app older than this route
+                return self.reply(404, {"error": "not found"})
+            j["work_image"] = (data, self.headers.get("Content-Type"))
+            STUB.events.append(("trace-image", jid, 200))
+            return self.reply(200, {"ok": True})
         if action == "trace" and method == "POST":
             body = json.loads(data)
             if j["refuse_trace"]:
@@ -389,6 +398,24 @@ def main():
     err = STUB.jobs["trace4"]["error"] or ""
     check("trace4 (web app refuses the draft, 409): FAILED with its reason", rc == 1 and "changed while auto-tracing" in err
           and ("trace", "trace4", 409) in STUB.events[n0:], err[:300])
+    # a DXF (synthetic, written like a CAD export): drawn at its exact scale, the drawn image staged for the editor
+    import test_plan_input as TPI
+    import gen_layouts
+    dxf = pathlib.Path(work) / "gen.dxf"
+    TPI.write_dxf(gen_layouts.make(3, "rect")[0], dxf)
+    STUB.add("trace5", None, image=dxf.read_bytes(), kind="TRACE", image_type="application/dxf")
+    n0 = len(STUB.events)
+    rc = W.main(["--api", api, "--once", "--workdir", work])
+    ev = [e[0] for e in STUB.events[n0:] if e[0] != "heartbeat"]
+    j = STUB.jobs["trace5"]
+    wi = j["work_image"] or (b"", None)
+    check("trace5 (DXF): claim -> image -> trace-image (PNG) -> trace, scale from the DXF", rc == 0 and j["status"] == "READY"
+          and ev == ["claim", "image", "trace-image", "trace"] and wi[0][:8] == b"\x89PNG\r\n\x1a\n" and wi[1] == "image/png"
+          and (j["report"] or {}).get("scale", {}).get("source") == "dxf", (rc, j["status"], ev, (j["report"] or {}).get("scale")))
+    STUB.add("trace6", None, image=dxf.read_bytes(), kind="TRACE", image_type="application/dxf", old_app=True)
+    rc = W.main(["--api", api, "--once", "--workdir", work])
+    check("trace6 (DXF, web app without the trace-image route): the draft still goes up", rc == 0 and STUB.jobs["trace6"]["status"] == "READY",
+          (rc, STUB.jobs["trace6"]["status"], STUB.jobs["trace6"]["error"]))
     code, _, _ = W.Api(api, TOKEN).req("POST", "/api/worker/jobs/job1/trace", {"trace": {}, "report": {}})
     check("trace POST on a BUILD job -> 409", code == 409, code)
 

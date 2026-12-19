@@ -16,3 +16,6 @@ Notes:
   package `rapidocr-onnxruntime==1.2.3` (Apache-2.0; its bundled PP-OCRv3 ONNX models come from PaddleOCR, Apache-2.0),
   which pulls `onnxruntime` (MIT), `pyclipper` (MIT), `shapely` (BSD-3-Clause), `pyyaml` (MIT), `six` (MIT). Optional: without it
   the tracer still runs (generic room names, scale from the wall thickness). Not shipped to the viewer.
+- `tools/plan_input.py` (PDF and DXF plans -> an image for auto_trace): written for this repo, no code copied. PDF pages are
+  rendered by the pip package `pypdfium2` (Apache-2.0 or BSD-3-Clause; it bundles PDFium, BSD-3-Clause), DXF files are
+  read by `ezdxf` (MIT). Build-machine dependencies only, not shipped to the viewer.
