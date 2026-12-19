@@ -349,6 +349,81 @@ def free_views(plan, clear=0.45, step=0.1):
                 v["look"] = [round((main[0] + main[2]) / 2, 3), round((main[1] + main[3]) / 2, 3)]
 
 
+HERO = {"bed": 3.0, "sofa": 3.0, "dining_table": 3.0, "mandir": 2.5, "tv_unit": 2.0, "wardrobe": 1.5, "base_cabinet": 2.0,
+        "wc": 2.0, "vanity": 2.0, "coffee_table": 1.5, "study_table": 2.0, "desk": 2.0, "armchair": 1.5}
+HALF_FOV = math.radians(22.0)         # the viewer's horizontal half angle on a phone held upright (84 deg vertical, 390 x 844)
+
+
+def compose_views(plan, clear=0.45, step=0.25, yaws=24):
+    """Where a room's view stands and looks, chosen like a photographer would: among the standable spots of the room
+    (clear of walls, leaves and solid furniture by `clear`), the spot and direction that see the most of the room's floor
+    (seen = inside the phone's narrow upright view cone and in line of sight inside the room) and of its main pieces
+    (a bed, a sofa, the dining table count most), from as far back as the room allows; a spot near the door it is entered
+    by wins ties (the natural first look). Deterministic. Rooms too small to have a standable spot keep their view."""
+    walls = [w["rect"] for w in plan["walls"] if w["z0"] < BODY[1] and w["z1"] > BODY[0]] + [w["rect"] for w in plan["windows"]]
+    walls += [[min(d["hinge"][0], d["leaf_end"][0]) - 0.02, min(d["hinge"][1], d["leaf_end"][1]) - 0.02,
+               max(d["hinge"][0], d["leaf_end"][0]) + 0.02, max(d["hinge"][1], d["leaf_end"][1]) + 0.02]
+              for d in plan["doors"] if d["state"] != "closed"]
+    walls += [list(c) for c in plan.get("columns", [])] + [run["rect"] for st in plan.get("stairs", []) for run in st["runs"]]
+    sol = [[f["x"] - f["w"] / 2, f["y"] - f["d"] / 2, f["x"] + f["w"] / 2, f["y"] + f["d"] / 2] for f in plan["furniture"] if f.get("solid")]
+    blocked = lambda x, y: any(q[0] - clear < x < q[2] + clear and q[1] - clear < y < q[3] + clear for q in sol + walls)
+    for r in plan["rooms"]:
+        v = plan["views"].get(r["id"])
+        if not v:
+            continue
+        rects = r["rects"]
+        inside = lambda x, y: in_rects(x, y, rects, 0.02)
+
+        def sight(a, b):
+            n = max(2, min(60, int(math.dist(a, b) / 0.15)))
+            return all(inside(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(1, n))
+
+        cands, samples = [], []
+        area = sum((q[2] - q[0]) * (q[3] - q[1]) for q in rects)
+        st = max(step, math.sqrt(area / 400))                # a hall of a huge drawing: coarser grids, same choice
+        sg = max(0.35, math.sqrt(area / 250))
+        for q in rects:
+            nx, ny = int((q[2] - q[0]) / st), int((q[3] - q[1]) / st)
+            for i in range(nx + 1):
+                for j in range(ny + 1):
+                    x, y = q[0] + i * st, q[1] + j * st
+                    if in_rects(x, y, rects, -clear + 0.05) and not blocked(x, y):
+                        cands.append((round(x, 3), round(y, 3)))
+            sx, sy = max(1, int((q[2] - q[0]) / sg)), max(1, int((q[3] - q[1]) / sg))
+            for i in range(sx):
+                for j in range(sy):
+                    samples.append((q[0] + (i + 0.5) * (q[2] - q[0]) / sx, q[1] + (j + 0.5) * (q[3] - q[1]) / sy, (q[2] - q[0]) * (q[3] - q[1]) / (sx * sy)))
+        if not cands or not samples:
+            continue
+        cands = sorted(set(cands))
+        pieces = [(f["x"], f["y"], HERO.get(f["type"], 0.6 if f.get("solid") else 0.0)) for f in plan["furniture"]
+                  if f.get("room") == r["id"] and f["type"] not in ("curtain", "curtain_rod", "blind", "fan", "pendant", "drain")]
+        pieces = [p for p in pieces if p[2] > 0]
+        doors = [c for d in plan["doors"] for c in door_sides(d, 0.6) if in_rects(c[0], c[1], rects, 0.05)]
+        total = sum(s[2] for s in samples)
+        near = 0.9 if total > 6 else 0.5                     # in a toilet the WC is never far away
+        best = None
+        for c in cands:
+            vis = [(s, math.atan2(s[1] - c[1], s[0] - c[0]), math.dist(c, s[:2])) for s in samples if math.dist(c, s[:2]) > 0.6 and sight(c, s[:2])]
+            pv = [(p, math.atan2(p[1] - c[1], p[0] - c[0]), math.dist(c, p[:2])) for p in pieces if math.dist(c, p[:2]) > near and sight(c, p[:2])]
+            near_door = min((math.dist(c, d) for d in doors), default=9.0)
+            for k in range(yaws):
+                a = -math.pi + 2 * math.pi * k / yaws
+                inc = lambda ang: abs((ang - a + math.pi) % (2 * math.pi) - math.pi) < HALF_FOV
+                seen = sum(s[2] for s, ang, d in vis if inc(ang)) / total
+                hero = sum(p[2] for p, ang, d in pv if inc(ang) and d < 7.0)
+                depth = max((d for s, ang, d in vis if inc(ang)), default=0.0)
+                score = seen * 10 + hero + min(depth, 6.0) * 0.4 - min(near_door, 4.0) * 0.15
+                key = (round(score, 6), -c[0], -c[1], -k)
+                if best is None or key > best[0]:
+                    best = (key, c, a, depth)
+        if best and best[3] > 1.2:
+            _, c, a, depth = best
+            look_d = max(1.0, min(depth, 4.0))
+            v["pos"] = [c[0], c[1]]
+            v["look"] = [round(c[0] + math.cos(a) * look_d, 3), round(c[1] + math.sin(a) * look_d, 3)]
+
+
 def rule_failures(plan):
     import check_rules
     return [m for m in check_rules.run(plan, repo=False)]
@@ -466,6 +541,7 @@ def complete(plan, S, preset=None, log=print):
     free_views(plan)
     repair_access(plan, build_plan, log)
     free_views(plan)
+    compose_views(plan)
     plan["collision"] = collision(plan, build_plan)
     plan["meta"].setdefault("warnings", []).extend(owner_warnings(plan))
     return plan

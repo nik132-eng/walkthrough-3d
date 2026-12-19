@@ -481,7 +481,7 @@ def architecture(plan):
             n = max(1, int(run.get("treads", 1)))
             rise = (run.get("h1") or 0) - (run.get("h0") or 0)
             riser, going = rise / n, length / n
-            if riser > RISER_MAX + 1e-6 or riser < RISER_MIN:
+            if riser > RISER_MAX + 1e-6 or riser < RISER_MIN - 1e-6:
                 add("error", "stair_riser", f"{sid}: riser {riser * 1000:.0f} mm (allowed {RISER_MIN * 1000:.0f}-{RISER_MAX * 1000:.0f})")
             if going < GOING_HARD:
                 add("error", "stair_going", f"{sid}: tread {going * 1000:.0f} mm is a ladder, not a stair (minimum {GOING_MIN * 1000:.0f})")
@@ -520,7 +520,7 @@ def climb_rules(plan, stair, add):
     if max(steps) - min(steps) > 0.006:
         add("error", "stair_uneven", f"{sid}: risers differ by {(max(steps) - min(steps)) * 1000:.0f} mm (equal risers: a stumble on the stair)")
     r = cl["riser"]
-    if r > RISER_MAX + 1e-6 or r < RISER_MIN:
+    if r > RISER_MAX + 1e-6 or r < RISER_MIN - 1e-6:
         add("error", "stair_riser", f"{sid}: riser {r * 1000:.0f} mm (allowed {RISER_MIN * 1000:.0f}-{RISER_MAX * 1000:.0f})")
     g = cl["going"]
     if g < GOING_HARD:
